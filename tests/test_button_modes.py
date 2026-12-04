@@ -37,6 +37,7 @@ def _mgr(panel: PanelConfig):
     mgr._publish = AsyncMock()
     mgr._publish_panel_status = AsyncMock()
     mgr._publish_panel_device_config = AsyncMock()
+    mgr._publish_screensaver = AsyncMock()  # P380: the register re-asserts it
     mgr._maybe_trigger_firmware_ota_cooled = AsyncMock()
     return mgr
 
@@ -156,6 +157,7 @@ def test_send_panel_config_delivers_button_config():
     mgr._publish = AsyncMock()
     mgr._publish_panel_status = AsyncMock()
     mgr._publish_panel_device_config = AsyncMock()
+    mgr._publish_screensaver = AsyncMock()  # P380: the register re-asserts it
     mgr._maybe_trigger_firmware_ota_cooled = AsyncMock()
 
     _run(M.NSPanelCoreManager._send_panel_config(mgr, panel))

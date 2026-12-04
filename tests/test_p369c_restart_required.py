@@ -33,7 +33,7 @@ def _run(coro):
 
 
 def test_on_disk_version_reads_the_manifest():
-    v = D._on_disk_version()
+    v = D._ON_DISK_VERSION
     assert v.startswith("v") and v[1:].count(".") >= 1, v
     manifest = json.loads((REPO / "custom_components" / "nspanel_core" /
                            "manifest.json").read_text())
@@ -43,9 +43,11 @@ def test_on_disk_version_reads_the_manifest():
 def test_render_context_flags_when_disk_is_ahead(monkeypatch):
     # the on-disk version is ahead of the (stale) running one
     monkeypatch.setattr(D, "_DASHBOARD_VERSION", "v0.3.15")
+    monkeypatch.setattr(D, "_ON_DISK_VERSION", "v" + __import__("json").loads(
+        (REPO / "custom_components" / "nspanel_core" / "manifest.json").read_text())["version"])
     ctx = {}
     # _render needs a template; exercise the context logic via setdefault path:
-    disk = D._on_disk_version()
+    disk = D._ON_DISK_VERSION
     ctx.setdefault("restart_required", disk if disk and disk != "v0.3.15" else None)
     assert ctx["restart_required"] == "v" + json.loads(
         (REPO / "custom_components" / "nspanel_core" /
@@ -53,7 +55,7 @@ def test_render_context_flags_when_disk_is_ahead(monkeypatch):
 
 
 def test_render_context_flags_nothing_when_current(monkeypatch):
-    disk = D._on_disk_version()
+    disk = D._ON_DISK_VERSION
     ctx = {}
     ctx.setdefault("restart_required",
                    disk if disk and disk != disk else None)

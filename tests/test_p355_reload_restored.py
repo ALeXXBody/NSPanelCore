@@ -37,6 +37,7 @@ def _mgr(panel):
     mgr._publish = AsyncMock()
     mgr._publish_panel_status = AsyncMock()
     mgr._publish_panel_device_config = AsyncMock()
+    mgr._publish_screensaver = AsyncMock()
     mgr._maybe_trigger_firmware_ota_cooled = AsyncMock()
     mgr.dash = None
     return mgr

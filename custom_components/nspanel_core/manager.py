@@ -1283,6 +1283,14 @@ class NSPanelCoreManager:
         # dead at every layer. Sent on accept AND after every settings save
         # (both paths run through here) — and re-asserted at every register.
         await self._publish_panel_device_config(panel)
+        # P380 (user: "the layout shown in the studio is not the same as the
+        # one from the panel"): re-assert the RETAINED screensaver payload
+        # at every register. It was published on SAVE only — after a
+        # manager update/restart the panels kept consuming the STALE
+        # retained payload from the last save (the old centered alignment,
+        # the old flags) while the studio rendered the current model: the
+        # two sides genuinely disagreed until the next save.
+        await self._publish_screensaver(panel)
         # The stored checksums (from registration) decide OTA here: accept is
         # the consent gate, so a newly accepted panel updates on the spot
         # instead of waiting for its next register. Cooldown-guarded (see

@@ -66,7 +66,7 @@ _TEMPLATE_CACHE = {}
 _DASHBOARD_VERSION = "v0.0.0"
 
 
-def _on_disk_version() -> str:
+def _read_on_disk_version() -> str:
     """P369c: the manifest.json version ON DISK (what the next restart
     loads) — the running _DASHBOARD_VERSION is what the CURRENT process
     loaded at startup. When they differ, an update has been deployed but
@@ -78,6 +78,14 @@ def _on_disk_version() -> str:
         return "v" + str(_json.loads(manifest.read_text()).get("version", ""))
     except Exception:  # noqa: BLE001
         return ""
+
+
+# P380 (the test instance caught it): _on_disk_version did blocking file
+# I/O INSIDE the event loop on every page render - HA's loop-protection
+# flagged it. The on-disk version is a per-process constant (it changes
+# only when the integration files are replaced, which a restart loads) -
+# read it ONCE at import.
+_ON_DISK_VERSION = _read_on_disk_version()
 
 
 def _static_cache_version() -> str:
@@ -189,7 +197,7 @@ def _render(template_name: str, request=None, **context) -> str:
     context.setdefault("static_ver", _STATIC_VERSION)
     # P369c: the restart-required banner — the on-disk manifest vs the
     # running code. Shown in the navbar with a one-click restart.
-    _disk = _on_disk_version()
+    _disk = _ON_DISK_VERSION
     if _disk and _disk != _DASHBOARD_VERSION:
         context.setdefault("restart_required", _disk)
     else:
