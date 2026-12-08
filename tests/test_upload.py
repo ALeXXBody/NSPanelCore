@@ -116,7 +116,7 @@ def test_pin_overwrites_overlay_and_cache(tmp_path):
     overlay_file.write_bytes(b"STALE-RELEASE-BYTES")
     mgr._ota_overlay = {"tft/gui.tft": str(overlay_file)}
     proof = mgr.note_custom_tft("gui.tft")
-    bundled = Path(M.__file__).parent / "tft" / "gui.tft"
+    bundled = Path(M.__file__).parent / "engine" / "tft" / "gui.tft"
     assert proof["md5"] == hashlib.md5(bundled.read_bytes()).hexdigest()
     assert overlay_file.read_bytes() == bundled.read_bytes()
     assert mgr._ota_md5["tft/gui.tft"] == proof["md5"]
@@ -131,7 +131,7 @@ def test_served_proof_prefers_manual_upload(tmp_path):
     mgr.note_custom_tft("gui.tft")
     info = mgr.served_tft_info()["eu"]
     assert info["md5"] == hashlib.md5(
-        (Path(M.__file__).parent / "tft" / "gui.tft").read_bytes()
+        (Path(M.__file__).parent / "engine" / "tft" / "gui.tft").read_bytes()
     ).hexdigest()
     assert info["source"].startswith("manual upload"), info["source"]
     mgr._ota_overlay = {}
@@ -264,7 +264,7 @@ def test_maybe_repin_custom_tft(tmp_path):
     # No custom TFT recorded -> no-op.
     assert FS.maybe_repin_custom_tft(mgr) == ""
     # Recorded TFT whose bundled bytes still match -> re-pins.
-    real_gui = Path(FS.__file__).parent / "tft" / "gui.tft"
+    real_gui = Path(FS.__file__).parent / "engine" / "tft" / "gui.tft"
     mgr.config.settings.custom_tft_name = "gui.tft"
     mgr.config.settings.custom_tft_md5 = hashlib.md5(real_gui.read_bytes()).hexdigest()
     assert FS.maybe_repin_custom_tft(mgr) == "gui.tft"

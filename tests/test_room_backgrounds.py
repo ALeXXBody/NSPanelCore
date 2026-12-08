@@ -16,7 +16,7 @@ from nspanel_core import dashboard_design as dd  # noqa: E402
 from nspanel_core import bg_process as bgp  # noqa: E402
 from nspanel_core import hmi_generate as hg  # noqa: E402
 
-KIT = REPO / "custom_components" / "nspanel_core" / "hmi_kit"
+KIT = REPO / "custom_components" / "nspanel_core" / "engine" / "hmi_kit"
 
 
 def _photo(path, color=(90, 120, 150), size=(800, 600)):

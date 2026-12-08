@@ -27,10 +27,17 @@
 <div class="flex flex-wrap justify-between items-center">
   <div class="flex justify-between items-center">
     <span class="font-medium text-2xl me-2">NSPanels</span>
-    <!-- P397: the instant self-update — the ONE bulk directory swap that
-         bypasses the Marketplace's per-file copy (the 2-minute install). -->
-    <button class="btn btn-sm" id="app_update_btn" onclick="appSelfUpdate(this)">
-      <span class="mdi mdi-arrow-up-bold-circle me-1"></span>Update app
+    <!-- P403: the SPLIT update channels — the integration (the whole
+         app) via the Marketplace / this instant swap; the PANEL ENGINE
+         (nxwright + the HMI kit + the compiler runtime + the stock
+         TFTs) via the integration's own bulk swap. -->
+    <button class="btn btn-sm" id="app_update_btn" onclick="appSelfUpdate(this)"
+            title="Update the NSPanel Core integration itself">
+      <span class="mdi mdi-arrow-up-bold-circle me-1"></span>Update integration
+    </button>
+    <button class="btn btn-sm" id="engine_update_btn" onclick="engineSelfUpdate(this)"
+            title="Update the panel engine (the compiler, the HMI kit, the stock graphics)">
+      <span class="mdi mdi-cog-outline me-1"></span>Update panel engine
     </button>
   </div>
 </div>
@@ -134,6 +141,27 @@ function nspanelDiscoveredAction(action, p, btn) {
 }
 /* P397: the app's own self-update — the bulk swap, no Marketplace copy.
  * The manager's gated HTTP endpoint: the session cookie authenticates it. */
+async function engineSelfUpdate(btn) {
+  btn.disabled = true;
+  btn.textContent = "Checking…";
+  try {
+    const st = await nspanelFetch("/nspanel_core/api/engine_status").then(function (x) { return x.json(); });
+    if (!st.update_available) {
+      btn.textContent = "Engine is current (v" + (st.disk || "?") + ")";
+      setTimeout(function () { location.reload(); }, 2500);
+      return;
+    }
+    btn.textContent = "Updating engine…";
+    const r = await nspanelFetch("/nspanel_core/api/engine_update", { method: "POST" }).then(function (x) { return x.json(); });
+    btn.textContent = "Engine v" + (r.version || st.latest) + " — the next compile uses it";
+    setTimeout(function () { location.reload(); }, 4000);
+  } catch (e) {
+    btn.disabled = false;
+    btn.textContent = "Update panel engine";
+    alert("The engine update failed: " + (e && e.message || e));
+  }
+}
+
 async function appSelfUpdate(btn) {
   btn.disabled = true;
   btn.textContent = "Updating…";

@@ -16,8 +16,8 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 
-KIT = REPO / "custom_components" / "nspanel_core" / "hmi_kit"
-HMI = REPO / "custom_components/nspanel_core/hmi_kit"
+KIT = REPO / "custom_components" / "nspanel_core" / "engine" / "hmi_kit"
+HMI = REPO / "custom_components/nspanel_core/engine/hmi_kit"
 # The proven set: the original compiled NotoSans24/64 pair.
 FONTS = ["NotoSans24", "NotoSans64"]
 WEATHER = ["wOutTemp", "wRoomTemp", "wWind", "wRain", "wSun", "wForecast"]
@@ -55,7 +55,7 @@ def test_no_weather_components_in_the_panel_pages():
 
 
 def test_the_served_tft_is_the_proven_release_bytes():
-    served = REPO / "custom_components" / "nspanel_core" / "tft"
+    served = REPO / "custom_components" / "nspanel_core" / "engine" / "tft"
     import hashlib
     for name in ("gui.tft", "gui_us.tft"):
         digest = hashlib.md5((served / name).read_bytes()).hexdigest()

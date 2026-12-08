@@ -30,7 +30,7 @@ def _svc(pre_seq=0):
     svc._pushed_map = {}  # P361: the send populates it now (the audit fix)
     svc._serving = {
         "mac": "aabbccddeeff",
-        "path": os.path.join(str(REPO), "custom_components", "nspanel_core", "tft", "gui.tft"),
+        "path": os.path.join(str(REPO), "custom_components", "nspanel_core", "engine", "tft", "gui.tft"),
         "md5": "expected_md5",
         "ts": time.time(),
         "pre_seq": pre_seq,
@@ -122,7 +122,7 @@ def test_send_slot_snapshots_the_panel_seq():
 def test_tft_override_sliding_expiry_keeps_a_live_transfer_served():
     """A slot near its expiry must still serve — and extend its window."""
     svc = object.__new__(DashboardService)
-    path = os.path.join(str(REPO), "custom_components", "nspanel_core", "tft", "gui.tft")
+    path = os.path.join(str(REPO), "custom_components", "nspanel_core", "engine", "tft", "gui.tft")
     old_ts = time.time() - 590  # 10 s left on the fixed clock
     svc._serving = {"mac": "aabbccddeeff", "path": path,
                     "md5": "expected_md5", "ts": old_ts}

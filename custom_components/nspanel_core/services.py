@@ -33,9 +33,17 @@ from .const import DOMAIN
 _LOGGER = logging.getLogger(__name__)
 
 SERVICE_UPDATE_APP = "update_app"
+SERVICE_UPDATE_ENGINE = "update_panel_engine"
 
+# P403: the STABLE alias asset (release_app.sh uploads the versioned zip
+# twice: nspanel_core-<ver>.zip for the Marketplace + nspanel_core.zip —
+# latest/download/<fixed-name> always resolves to the newest release).
 _LATEST_ASSET = ("https://github.com/ALeXXBody/NSPanelCore/"
                  "releases/latest/download/nspanel_core.zip")
+_ENGINE_MANIFEST = ("https://github.com/ALeXXBody/NSPanelCore/"
+                    "releases/latest/download/engine-manifest.json")
+_ENGINE_ASSET = ("https://github.com/ALeXXBody/NSPanelCore/"
+                 "releases/latest/download/nspanel_core_engine.zip")
 
 
 async def async_setup_services(hass: HomeAssistant) -> None:
@@ -49,6 +57,92 @@ async def async_setup_services(hass: HomeAssistant) -> None:
 
     hass.services.async_register(
         DOMAIN, SERVICE_UPDATE_APP, _update_app, schema=vol.Schema({}))
+
+    # P403: the PANEL ENGINE channel — the engine (nxwright + the HMI kit +
+    # the compiler runtime + the stock TFTs: ~620 files) updates through
+    # the integration's own bulk swap, independently of the Marketplace.
+    async def _update_engine(call: ServiceCall) -> None:
+        component_dir = os.path.dirname(__file__)
+        version = await hass.async_add_executor_job(_do_engine_update, component_dir)
+        _LOGGER.info("NSPanel Core panel engine updated to %s — the next "
+                     "compile uses it (no restart needed)", version)
+
+    hass.services.async_register(
+        DOMAIN, SERVICE_UPDATE_ENGINE, _update_engine, schema=vol.Schema({}))
+
+
+def engine_version(component_dir: str) -> str:
+    """The on-disk engine version (the manifest inside the engine dir)."""
+    import json
+    try:
+        with open(os.path.join(component_dir, "engine", "manifest.json")) as f:
+            return str(json.load(f).get("version", ""))
+    except OSError:
+        return ""  # missing (a Marketplace update removed it) — P403
+
+
+def latest_engine_version() -> str:
+    """The newest engine version published on the releases (a tiny asset)."""
+    import json
+    with urllib.request.urlopen(_ENGINE_MANIFEST, timeout=30) as resp:
+        return str(json.loads(resp.read().decode("utf-8")).get("version", ""))
+
+
+def _do_engine_update(component_dir: str) -> str:
+    """The engine bulk update (the executor): the same download -> stage ->
+    atomic-swap pattern as the self-update, scoped to the engine dir.
+
+    Returns the new engine version. The engine runs as a SUBPROCESS (the
+    nxwright compile) — the swap is live for the next compile, no restart."""
+    latest = latest_engine_version()
+    if not latest:
+        raise RuntimeError("the latest engine version is not published")
+    current = engine_version(component_dir)
+    if current == latest:
+        return current  # already current — the UI says so
+
+    # 1. download the engine bundle (one HTTP op)
+    tmp_zip = tempfile.NamedTemporaryFile(suffix=".zip", delete=False)
+    try:
+        with urllib.request.urlopen(_ENGINE_ASSET, timeout=300) as resp, \
+                open(tmp_zip.name, "wb") as f:
+            shutil.copyfileobj(resp, f, 1024 * 1024)
+
+        # 2. extract into a staging dir; the bundle root IS the engine dir
+        staging = os.path.join(component_dir, "engine.staging")
+        if os.path.isdir(staging):
+            shutil.rmtree(staging)
+        os.makedirs(staging)
+        with zipfile.ZipFile(tmp_zip.name) as zf:
+            zf.extractall(staging)
+
+        # 3. validate: the manifest matches the advertised version and the
+        # compiler entry point exists (a truncated/corrupt bundle never swaps)
+        import json
+        with open(os.path.join(staging, "manifest.json")) as f:
+            staged = str(json.load(f).get("version", ""))
+        if staged != latest:
+            raise RuntimeError(f"the engine bundle version mismatch: {staged} != {latest}")
+        if not os.path.isfile(os.path.join(staging, "nxwright", "__main__.py")):
+            raise RuntimeError("the engine bundle is incomplete (no nxwright)")
+
+        # 4. the atomic-ish swap: the live engine out, the staging in
+        engine_dir = os.path.join(component_dir, "engine")
+        backup = os.path.join(component_dir, "engine.old")
+        if os.path.isdir(backup):
+            shutil.rmtree(backup)
+        if os.path.isdir(engine_dir):
+            os.rename(engine_dir, backup)
+        os.rename(staging, engine_dir)
+        if os.path.isdir(backup):
+            shutil.rmtree(backup)
+        _LOGGER.info("Panel engine swap done: %s -> %s", current or "missing", latest)
+        return latest
+    finally:
+        try:
+            os.unlink(tmp_zip.name)
+        except OSError:
+            pass
 
 
 def _do_self_update(component_dir: str) -> str:
@@ -78,6 +172,14 @@ def _do_self_update(component_dir: str) -> str:
             raise RuntimeError("the release zip has an unexpected layout")
         shutil.rmtree(staging)
         os.rename(inner, staging)  # the staging = the new component dir
+
+        # P403: the engine rides ACROSS the swap — the release zip excludes
+        # the engine (its own update channel), so move the live engine dir
+        # into the staging before the swap (one rename, no copies).
+        engine_src = os.path.join(component_dir, "engine")
+        engine_dst = os.path.join(staging, "engine")
+        if os.path.isdir(engine_src) and not os.path.isdir(engine_dst):
+            os.rename(engine_src, engine_dst)
 
         # 3. the atomic-ish swap: the live dir out, the staging in
         backup = component_dir + ".old"

@@ -28,7 +28,7 @@ _LOGGER = logging.getLogger(__name__)
 
 STORE_KEY = "nspanel_core_dashboard_designs"
 STORE_VERSION = 1
-KIND = os.path.join(os.path.dirname(__file__), "hmi_kit")
+KIND = os.path.join(os.path.dirname(__file__), "engine", "hmi_kit")
 
 # widgets that toggle (dual-state buttons carry on/off state as .val)
 _TOGGLE_WIDGETS = ("switch", "light", "rgb_light")

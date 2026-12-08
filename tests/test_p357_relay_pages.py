@@ -22,7 +22,7 @@ sys.path.insert(0, str(REPO / "custom_components"))
 from nspanel_core import dashboard_design as dd  # noqa: E402
 from nspanel_core import hmi_generate as hg  # noqa: E402
 
-KIT = REPO / "custom_components" / "nspanel_core" / "hmi_kit"
+KIT = REPO / "custom_components" / "nspanel_core" / "engine" / "hmi_kit"
 
 
 def _design():

@@ -589,7 +589,11 @@ class NSPanelCoreManager:
         overlay = self._ota_overlay.get(key)
         if overlay and os.path.isfile(overlay):
             return overlay
+        # P403: the TFT bundled files moved under engine/ (the panel engine
+        # split — the engine updates via the integration, not the Marketplace)
         base = os.path.join(os.path.dirname(__file__), kind)
+        if kind == "tft":
+            base = os.path.join(os.path.dirname(__file__), "engine", "tft")
         path = os.path.join(base, name)
         return path if os.path.isfile(path) else None
 
@@ -629,7 +633,10 @@ class NSPanelCoreManager:
         import shutil as _shutil
         from datetime import datetime, timezone
 
-        bundled = _os.path.join(_os.path.dirname(__file__), kind, name)
+        base = _os.path.dirname(__file__)
+        if kind == "tft":
+            base = _os.path.join(base, "engine")
+        bundled = _os.path.join(base, kind, name)
         # Overlay would shadow the upload — overwrite it with the exact bytes.
         overlay = self._ota_overlay.get(f"{kind}/{name}", "")
         if overlay and _os.path.abspath(overlay) != _os.path.abspath(bundled):
@@ -2024,7 +2031,7 @@ class NSPanelCoreManager:
                 out[f"firmware/{model}/{filename}"] = md5_file(
                     os.path.join(base, model, filename)
                 )
-        tft_dir = os.path.join(os.path.dirname(__file__), "tft")
+        tft_dir = os.path.join(os.path.dirname(__file__), "engine", "tft")
         for filename in ("gui.tft", "gui_us.tft"):
             out[f"tft/{filename}"] = md5_file(os.path.join(tft_dir, filename))
         return out

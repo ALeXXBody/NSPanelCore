@@ -7,7 +7,7 @@ import pathlib
 import subprocess
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-HMI = ROOT / "custom_components/nspanel_core/hmi_kit"
+HMI = ROOT / "custom_components/nspanel_core/engine/hmi_kit"
 
 
 def test_hmi_source_layout():

@@ -1487,7 +1487,7 @@ def _tft_file(region: str) -> str | None:
     if region not in ("eu", "us"):
         return None
     filename = "gui_us.tft" if region == "us" else "gui.tft"
-    path = _os.path.join(_os.path.dirname(__file__), "tft", filename)
+    path = _os.path.join(_os.path.dirname(__file__), "engine", "tft", filename)
     return path if _os.path.exists(path) else None
 
 def _ota_checksum(request, kind: str, name: str, path: str) -> str:
@@ -1870,7 +1870,7 @@ class SaveTftFileView(OtaUploadView):
             filename = "gui.tft"
         else:
             return web.Response(text="Unknown TFT variant", status=400)
-        dest = _os.path.join(_os.path.dirname(__file__), "tft", filename)
+        dest = _os.path.join(_os.path.dirname(__file__), "engine", "tft", filename)
         err = await self._save_upload(request, "tft_file", dest)
         if err is not None:
             return err
@@ -2511,6 +2511,49 @@ class SelfUpdateView(HomeAssistantView):
         return web.json_response({"ok": True, "version": version})
 
 
+class EngineStatusView(HomeAssistantView):
+    """GET: the panel engine's version state — on disk vs the latest
+    published (P403: the engine has its OWN update channel)."""
+
+    url = f"{URL_BASE}/api/engine_status"
+    name = "nspanel_core:api:engine_status"
+    requires_auth = False  # the no-auth model
+
+    async def get(self, request, **kwargs):
+        manager = _manager(request)
+        from .services import engine_version, latest_engine_version
+        component_dir = _os.path.dirname(__file__)
+        disk = await manager.hass.async_add_executor_job(engine_version, component_dir)
+        latest = ""
+        try:
+            latest = await manager.hass.async_add_executor_job(latest_engine_version)
+        except Exception as err:  # noqa: BLE001 — no internet / rate limit
+            _LOGGER.debug("the engine latest check failed: %s", err)
+        return web.json_response({"disk": disk, "latest": latest,
+                                  "update_available": bool(latest and disk != latest)})
+
+
+class EngineUpdateView(HomeAssistantView):
+    """POST: update the PANEL ENGINE (P403 — the user: "split the update
+    process in 2... 1 for the integration [Marketplace], the other for
+    panel app (graphics)"): the engine (nxwright + the HMI kit + the
+    compiler runtime + the stock TFTs) via the integration's own bulk
+    swap — independent of the Marketplace."""
+
+    url = f"{URL_BASE}/api/engine_update"
+    name = "nspanel_core:api:engine_update"
+    requires_auth = False  # the no-auth model
+
+    async def post(self, request, **kwargs):
+        manager = _manager(request)
+        from .services import _do_engine_update
+        component_dir = _os.path.dirname(__file__)
+        version = await manager.hass.async_add_executor_job(
+            _do_engine_update, component_dir)
+        return web.json_response({"ok": True, "version": version,
+                                  "note": "the next compile uses the new engine"})
+
+
 class MessagesView(HomeAssistantView):
     url = f"{URL_BASE}/api/messages"
     name = "nspanel_core:api:messages"
@@ -2932,6 +2975,8 @@ def async_register_ui(hass: HomeAssistant, entry_id: str) -> None:
         DownloadSpecialFullView,
         TasmotaMigrationView,
         SelfUpdateView,
+        EngineStatusView,
+        EngineUpdateView,
         ReorderRoomsView,
         GetIpByHostnameView,
         MessagesView,

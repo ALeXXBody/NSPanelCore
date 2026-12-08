@@ -32,7 +32,7 @@ from nspanel_core.const import DOMAIN  # noqa: E402
 from nspanel_core.models import (  # noqa: E402
     IntegrationConfig, PanelConfig, SS_LAYOUT_GROUPS, normalize_ss_layout)
 
-KIT = os.path.join(REPO, "custom_components", "nspanel_core", "hmi_kit")
+KIT = os.path.join(REPO, "custom_components", "nspanel_core", "engine", "hmi_kit")
 
 
 def _run(coro):

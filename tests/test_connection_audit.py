@@ -209,7 +209,7 @@ def test_send_toolchain_is_vendored_and_compiles():
     path. A REAL compile of the bundled kit, in this venv which has no
     nxwright installed."""
     import os, sys, tempfile
-    vendored = REPO / "custom_components/nspanel_core/nxwright"
+    vendored = REPO / "custom_components/nspanel_core/engine/nxwright"
     assert vendored.is_dir(), "the vendored nxwright toolchain is missing"
     assert (vendored / "cli.py").is_file() and (vendored / "__main__.py").is_file()
     src = (REPO / "custom_components/nspanel_core/hmi_generate.py").read_text()
@@ -217,7 +217,7 @@ def test_send_toolchain_is_vendored_and_compiles():
         "compile_tft must invoke the vendored toolchain, not the PATH"
 
     # the Nextion runtime firmware is vendored too (no download/Editor)
-    fw = REPO / "custom_components/nspanel_core/nxwright_firmware/firmware/1.68.2"
+    fw = REPO / "custom_components/nspanel_core/engine/nxwright_firmware/firmware/1.68.2"
     assert fw.is_dir() and (fw / "input.bin").is_file(), "vendored firmware missing"
 
     # a REAL compile: the cache is FORCED to the vendored dir (the test env
@@ -235,7 +235,7 @@ def test_send_toolchain_is_vendored_and_compiles():
     })
     design.validate()
     wd = tempfile.mkdtemp(prefix="nspvendored")
-    hg.generate_source(design, str(REPO / "custom_components/nspanel_core/hmi_kit"), wd)
+    hg.generate_source(design, str(REPO / "custom_components/nspanel_core/engine/hmi_kit"), wd)
     tft = hg.compile_tft(wd, os.path.join(wd, "panel.tft"))
     assert os.path.isfile(tft) and os.path.getsize(tft) > 500000, \
         "the vendored compile produced no real TFT"
