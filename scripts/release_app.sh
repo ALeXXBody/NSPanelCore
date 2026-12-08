@@ -60,16 +60,40 @@ fi
 # 3. the tag + the zip FROM THE TAG (never drift)
 git tag -f "$TAG" "$LOCAL"
 git push origin "$TAG" --quiet
+# P403: the Marketplace zip EXCLUDES the engine — the panel engine
+# (nxwright + the HMI kit + the compiler runtime + the stock TFTs: ~620
+# files) has its OWN update channel (the integration's bulk swap via the
+# Update panel engine button). The Marketplace copy drops 562 -> ~225 files.
 git archive "$TAG" --format=zip --output "/tmp/nspanel_core-$VER.zip" \
-  custom_components/nspanel_core
-echo "zip: $(du -h "/tmp/nspanel_core-$VER.zip" | cut -f1)"
+  "custom_components/nspanel_core" ":(exclude)custom_components/nspanel_core/engine*"
+echo "zip (no engine): $(du -h "/tmp/nspanel_core-$VER.zip" | cut -f1)"
 
-# 4. the release WITH the asset
+# P403: the engine bundle — the engine dir's contents at the zip root
+ENGINE_STAGE=$(mktemp -d)
+git archive "$TAG" --format=tar custom_components/nspanel_core/engine \
+  | tar -x -C "$ENGINE_STAGE" --strip-components=4
+( cd "$ENGINE_STAGE" && zip -qr "/tmp/nspanel_core_engine-$VER.zip" . )
+echo '{"version": "'"$VER"'"}' > /tmp/engine-manifest.json
+echo "engine bundle: $(du -h "/tmp/nspanel_core_engine-$VER.zip" | cut -f1)"
+
+# 4. the release WITH the assets: the Marketplace zip (versioned + the
+# STABLE alias for the self-update's latest/download URL) + the engine
+# bundle + the engine manifest
 if [ -n "$NOTES" ]; then
-  gh release create "$TAG" "/tmp/nspanel_core-$VER.zip" \
+  gh release create "$TAG" \
+    "/tmp/nspanel_core-$VER.zip" \
+    "/tmp/nspanel_core_engine-$VER.zip" \
+    /tmp/engine-manifest.json \
     --title "$TITLE" --notes-file "$NOTES"
 else
-  gh release create "$TAG" "/tmp/nspanel_core-$VER.zip" \
+  gh release create "$TAG" \
+    "/tmp/nspanel_core-$VER.zip" \
+    "/tmp/nspanel_core_engine-$VER.zip" \
+    /tmp/engine-manifest.json \
     --title "$TITLE" --notes "NSPanel Core $VER"
 fi
-echo "released $TAG (with the zip asset)"
+# the STABLE alias: latest/download/nspanel_core.zip always resolves
+cp "/tmp/nspanel_core-$VER.zip" /tmp/nspanel_core.zip
+timeout 120 gh release upload "$TAG" /tmp/nspanel_core.zip --clobber >/dev/null 2>&1 || \
+  echo "WARN: the alias upload failed (the self-update URL falls back)"
+echo "released $TAG (the zip + the engine bundle + the alias)"

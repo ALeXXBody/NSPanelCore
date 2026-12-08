@@ -236,6 +236,22 @@ class NSPanelCoreManager:
 
         dashboard._DASHBOARD_VERSION = _MANAGER_VERSION
 
+        # P403: the engine may be MISSING after a Marketplace update (the
+        # zip excludes the engine — it has its own channel): restore it
+        # from the latest release automatically (the executor, degraded).
+        try:
+            from .services import engine_version, _do_engine_update
+            component_dir = os.path.dirname(__file__)
+            if not engine_version(component_dir):
+                await self.hass.async_add_executor_job(
+                    _do_engine_update, component_dir)
+                _LOGGER.info("The panel engine restored from the release "
+                             "(the Marketplace update excludes it)")
+        except Exception as eng_err:  # noqa: BLE001 — the degraded start
+            _LOGGER.warning("The panel engine restore failed (%s) — the "
+                            "studio compiles degrade until it is updated",
+                            eng_err)
+
         self.ui_bus = UIBus(self.hass)
         async_register_ui(self.hass, self.entry.entry_id)
         # P397: the HA websocket API (the Home Climate architecture) — the
