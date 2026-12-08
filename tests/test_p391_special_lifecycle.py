@@ -63,9 +63,13 @@ def test_the_panel_list_shows_both_offers():
 
 
 def test_the_serving_is_family_aware():
+    """P405: the SAFE rule — the Special is the DEFAULT for the OTA
+    serving; only a positively-identified Core-family panel gets the
+    normal build (the old manager-family-only match failed open when the
+    panel's stored IP was empty and wedged a foreign panel)."""
     src = (REPO / "custom_components" / "nspanel_core" / "dashboard.py").read_text()
-    # the nspanel_manager requesters receive the Special app
-    assert 'pr.firmware_family == "nspanel_manager"' in src
+    assert 'pr.firmware_family in ("nspanel_core", "special")' in src
+    assert 'identified_core is None and special' in src
     assert 'special-app.bin' in src
 
 

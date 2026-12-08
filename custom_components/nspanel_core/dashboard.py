@@ -1544,16 +1544,29 @@ class OtaFileView(HomeAssistantView):
                 # which replaces it. The requester is identified by its IP
                 # (P216: every status report carries it).
                 if self._kind == "file" and self._filename == "firmware.bin":
-                    requester = next(
+                    # P405 (the Dressing panel's wedge): the SAFE rule.
+                    # The OLD rule matched the requester by the stored IP
+                    # and served the Special only on a manager-family
+                    # match — a panel with NO stored IP (the manager-family
+                    # telemetry never carries one) fell through and got
+                    # the NORMAL Core binary: flashed onto a foreign
+                    # panel it boots with no config and wedges. Now the
+                    # default is the SPECIAL (the migration build — safe
+                    # on ANY panel); only a requester POSITIVELY
+                    # identified as a Core-family panel (its IP matches a
+                    # record with the nspanel_core/special family) gets
+                    # the normal binary.
+                    identified_core = next(
                         (pr for pr in manager.config.panels
                          if pr.ip_address and pr.ip_address == request.remote
-                         and pr.firmware_family == "nspanel_manager"),
+                         and pr.firmware_family in ("nspanel_core", "special")),
                         None)
-                    if requester:
-                        special = _special_file("special-app.bin")
-                        if special:
-                            _LOGGER.info("OTA firmware for %s: serving the NSPanel Core Special (the migration build)", requester.name)
-                            path = special
+                    special = _special_file("special-app.bin")
+                    if identified_core is None and special:
+                        _LOGGER.info("OTA firmware: serving the NSPanel Core Special (the safe migration build — the requester is not an identified Core panel: %s)", request.remote)
+                        path = special
+                    elif identified_core is not None:
+                        _LOGGER.info("OTA firmware for %s: serving the normal Core build (the identified Core-family panel)", identified_core.name)
         if path is None:
             if model not in ("sonoff", "custom") and self._filename not in ("eu", "us"):
                 return web.Response(status=400, text="Unknown model")
@@ -1576,18 +1589,25 @@ class OtaFileView(HomeAssistantView):
             # Manager family gets the SPECIAL app's md5 so its own OTA
             # sees a difference and pulls the migration build.
             if self._kind == "checksum" and self._filename == "firmware.bin":
-                requester = next(
+                # P405: the SAME safe rule as the download — the Special
+                # md5 for everyone except a positively-identified
+                # Core-family requester (the old rule failed open on the
+                # missing IP and pointed a foreign panel at the normal
+                # binary).
+                identified_core = next(
                     (pr for pr in manager.config.panels
                      if pr.ip_address and pr.ip_address == request.remote
-                     and pr.firmware_family == "nspanel_manager"),
+                     and pr.firmware_family in ("nspanel_core", "special")),
                     None)
-                if requester:
-                    special = _special_file("special-app.bin")
-                    if special:
-                        import hashlib as _h
-                        md5 = _h.md5(open(special, "rb").read()).hexdigest()
-                        _LOGGER.info("OTA checksum %s/%s = %s (the migration build for %s)",
-                                     self._kind, self._filename, md5, requester.name)
+                special = _special_file("special-app.bin")
+                if identified_core is None and special:
+                    import hashlib as _h
+                    md5 = _h.md5(open(special, "rb").read()).hexdigest()
+                    _LOGGER.info("OTA checksum %s/%s = the SPECIAL build's md5 (the requester %s is not an identified Core panel)",
+                                 self._kind, self._filename, request.remote)
+                elif identified_core is not None:
+                    _LOGGER.info("OTA checksum %s/%s = the normal build's md5 (for %s)",
+                                 self._kind, self._filename, identified_core.name)
             _LOGGER.info("OTA checksum %s/%s = %s (requested by %s)", self._kind, self._filename, md5, request.remote)
             return web.Response(text=md5)
         _LOGGER.info("OTA %s/%s served from %s (requested by %s)", self._kind, self._filename, path, request.remote)

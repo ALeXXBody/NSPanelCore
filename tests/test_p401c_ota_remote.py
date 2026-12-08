@@ -54,16 +54,32 @@ def test_no_view_uses_remote_addr():
 
 
 def test_checksum_view_survives_and_serves():
-    """A manager-family requester gets the SPECIAL md5 — no 500."""
+    """P405: a requester whose IP matches NO Core-family record (the
+    Dressing panel's case — the manager-family telemetry never stores an
+    IP) gets the SPECIAL md5 — never the normal binary."""
     mgr = _mgr()
-    req = _req("10.0.0.77", mgr)  # the panel's own IP
+    req = _req("10.0.0.77", mgr)  # matches no record's IP
     resp = _run(D.ChecksumFirmwareView().get(req))
     assert resp.status == 200
     assert "31b153194fe64e9a245a761b5f4e8a72" in resp.text  # the Special md5
 
 
+def test_an_identified_core_panel_gets_the_normal_md5():
+    """P405: a Core-family panel whose IP MATCHES its record gets the
+    normal build's md5 (its own updates keep working)."""
+    mgr = _mgr()
+    mgr.config.panels = [SimpleNamespace(
+        mac=PANEL_MAC, name="CorePanel", firmware_family="nspanel_core",
+        ip_address="10.0.0.77", accepted=True, denied=False)]
+    req = _req("10.0.0.77", mgr)
+    resp = _run(D.ChecksumFirmwareView().get(req))
+    assert resp.status == 200
+    assert "31b153194fe64e9a245a761b5f4e8a72" not in resp.text
+
+
 def test_download_view_survives_without_a_match():
-    """A requester that matches NO panel gets the normal binary — no 500."""
+    """P405: an unidentified requester gets the SPECIAL binary — never the
+    normal one (the safe default)."""
     mgr = _mgr()
     req = _req("10.0.0.99", mgr)
     resp = _run(D.DownloadFirmwareView().get(req))
