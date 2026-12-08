@@ -237,6 +237,15 @@ class NSPanelCoreManager:
 
         self.stomp = StompServer(self.hass)
         async_register_ui(self.hass, self.entry.entry_id)
+        # P397: the HA websocket API (the Home Climate architecture) — the
+        # frontend component calls the data/commands through HA's own
+        # authenticated channel; no HTTP auth layer needed.
+        try:
+            from .websocket_api import async_setup_ws
+            await async_setup_ws(self.hass)
+        except Exception as ws_err:  # noqa: BLE001 — the degraded start
+            _LOGGER.warning("The websocket API registration failed (%s) - "
+                            "the frontend panel degrades", ws_err)
 
         # Panel-facing topics. The firmware speaks JSON on hostname-based
         # topics (wifi_hostname, NOT the MAC): status reports, relay states,

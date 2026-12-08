@@ -2520,6 +2520,27 @@ class RestartView(HomeAssistantView):
         return web.Response(text="", status=200)
 
 
+class SelfUpdateView(HomeAssistantView):
+    """POST: the app's OWN self-update — the ONE bulk directory swap that
+    bypasses the Marketplace's per-file copy (the user's evidence: the
+    2-minute install REGARDLESS of the payload; the other apps: instant).
+    The swap: the download -> the staging -> the rename out/in. The reload
+    prompt afterwards (the code loads at the restart)."""
+
+    url = f"{URL_BASE}/api/self_update"
+    name = "nspanel_core:api:self_update"
+    requires_auth = False  # @_gated below
+
+    @_gated
+    async def post(self, request, **kwargs):
+        manager = _manager(request)
+        from .services import _do_self_update
+        component_dir = _os.path.dirname(__file__)
+        version = await manager.hass.async_add_executor_job(
+            _do_self_update, component_dir)
+        return web.json_response({"ok": True, "version": version})
+
+
 class MessagesView(HomeAssistantView):
     url = f"{URL_BASE}/api/messages"
     name = "nspanel_core:api:messages"
@@ -2998,6 +3019,7 @@ def async_register_ui(hass: HomeAssistant, entry_id: str) -> None:
         ChecksumSpecialFirmwareView,
         DownloadSpecialFullView,
         TasmotaMigrationView,
+        SelfUpdateView,
         ReorderRoomsView,
         GetIpByHostnameView,
         MessagesView,

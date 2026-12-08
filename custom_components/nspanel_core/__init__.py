@@ -54,6 +54,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     # wrapped - the app survives any start failure and the panels still
     # render (the state/telemetry arrive with the next cycle).
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = manager
+    # P397: the self-update service — the ONE bulk directory swap that
+    # bypasses the Marketplace's per-file copy (the 628-file x ~190ms/file
+    # = the user's 2-minute install; the other apps: ~50 files = instant).
+    from .services import async_setup_services
+    await async_setup_services(hass)
     try:
         await manager.async_start()
         _LOGGER.info("NSPanel Core integration started")

@@ -27,6 +27,11 @@
 <div class="flex flex-wrap justify-between items-center">
   <div class="flex justify-between items-center">
     <span class="font-medium text-2xl me-2">NSPanels</span>
+    <!-- P397: the instant self-update — the ONE bulk directory swap that
+         bypasses the Marketplace's per-file copy (the 2-minute install). -->
+    <button class="btn btn-sm" id="app_update_btn" onclick="appSelfUpdate(this)">
+      <span class="mdi mdi-arrow-up-bold-circle me-1"></span>Update app
+    </button>
   </div>
 </div>
 <div>
@@ -127,6 +132,24 @@ function nspanelDiscoveredAction(action, p, btn) {
     }
   }).catch(function () { if (btn) btn.disabled = false; });
 }
+/* P397: the app's own self-update — the bulk swap, no Marketplace copy.
+ * The manager's gated HTTP endpoint: the session cookie authenticates it. */
+async function appSelfUpdate(btn) {
+  btn.disabled = true;
+  btn.textContent = "Updating…";
+  try {
+    const r = await nspanelFetch("/nspanel_core/api/self_update", {
+      method: "POST", credentials: "same-origin"
+    }).then(function (x) { return x.json(); });
+    btn.textContent = "Updated to v" + (r.version || "?") + " — reload to activate";
+    setTimeout(function () { location.reload(); }, 4000);
+  } catch (e) {
+    btn.disabled = false;
+    btn.textContent = "Update app";
+    alert("The update failed: " + (e && e.message || e));
+  }
+}
+
 function nspanelRefreshDiscovery() {
   nspanelFetch("/nspanel_core/api/discovered_panels", { credentials: "same-origin" })
     .then(function (r) { return r.json(); })
