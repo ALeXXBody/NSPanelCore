@@ -288,6 +288,12 @@ class PanelConfig:
 
     # runtime
     online: bool = False
+    # P409 (the user: "WHO IS UPDATING THE KITCHEN PANEL FIRMWARE?!??!?!"
+    # — the manager's automatic OTA evaluation was). THE SPLIT: the panel
+    # firmware/graphics update ONLY via the explicit actions (the edit
+    # page / the accept flow). auto_update=True restores the coupled
+    # behavior per panel — the default is OFF.
+    auto_update: bool = False
     firmware_md5: str = ""
     tft_md5: str = ""
     # P352: the panel's md5-record counter (the firmware bumps it at every

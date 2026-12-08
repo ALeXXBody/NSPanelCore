@@ -1318,7 +1318,9 @@ class NSPanelCoreManager:
         # seen) panel would replace its firmware without any consent.
         # Cooldown-guarded: a panel mid-download re-registers on reconnect and
         # must not be re-triggered into an update loop.
-        if panel.accepted and not panel.denied:
+        if panel.accepted and not panel.denied and panel.auto_update:
+            # P409: the automatic OTA evaluation ONLY with auto_update —
+            # the manager must NEVER flash a panel on its own initiative
             await self._maybe_trigger_firmware_ota_cooled(panel, self._normalize_ota_report(data))
 
         if created and not panel.accepted:
@@ -1637,7 +1639,8 @@ class NSPanelCoreManager:
             )
         # Legacy reports carry checksums: evaluate OTA here too (accepted
         # panels only, cooldown-guarded). JSON reports don't include md5s.
-        if md5s and any(md5s.values()):
+        if md5s and any(md5s.values()) and panel.auto_update:
+            # P409: gated (see above) — no silent panel updates
             await self._maybe_trigger_firmware_ota_cooled(panel, md5s)
 
     async def _maybe_trigger_firmware_ota_cooled(self, panel: PanelConfig, report: dict) -> None:
