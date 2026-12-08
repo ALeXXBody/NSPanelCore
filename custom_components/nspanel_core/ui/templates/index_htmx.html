@@ -167,7 +167,13 @@ function nspanelRefreshDiscovery() {
       var authed = false;
       try {
         authed = !!(window._nspanelBootstrapDone || window._nspanelSessionEstablished ||
-                    (typeof nspanelGetToken === "function" && nspanelGetToken()));
+                    (typeof nspanelGetToken === "function" && nspanelGetToken()) ||
+                    /* P394 (user: "up to 30sec until KitchenPanel properly
+                     * shows"): the STANDALONE manager page rides the
+                     * session cookie — the wait must not burn 10 seconds
+                     * waiting for an HA token that only arrives when the
+                     * page is embedded in the HA frontend. */
+                    document.cookie.indexOf("nspanel_session") !== -1);
       } catch (e) {}
       if (authed || tries >= 20) { start(); return; }
       setTimeout(wait, 500);

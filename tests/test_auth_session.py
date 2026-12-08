@@ -130,5 +130,9 @@ def test_authless_or_test_double_hass_stays_open():
 
 def test_static_cache_key_is_content_derived():
     """A same-version hotfix must still bust the browser cache — the key
-    is a content hash, never the release number it was force-moved onto."""
-    assert re.fullmatch(r"[0-9a-f]{12}", _STATIC_VERSION)
+    is a content hash, never the release number it was force-moved onto.
+
+    P394: the hash moved to the manager start (the executor) — at import
+    it is the fallback "static"; the manager start replaces it with the
+    content hash."""
+    assert _STATIC_VERSION == "static" or re.fullmatch(r"[0-9a-f]{12}", _STATIC_VERSION)

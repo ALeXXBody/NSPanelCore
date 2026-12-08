@@ -44,14 +44,28 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         raise ConfigEntryNotReady("NSPanel Core is already configured")
 
     manager = NSPanelCoreManager(hass, entry)
-    await manager.async_start()
-
+    # P394 (the test instance caught it): the manager MUST be stored
+    # BEFORE async_start - the old order (async_start, then store) meant
+    # ANY error inside the start (the MQTT client timing at the boot,
+    # the discovery conflicts with other integrations) left the manager
+    # UNSTORED: every view then died with KeyError('nspanel_core') and
+    # the whole UI showed blank cards with "Unknown state!" (the user's
+    # screenshot). The degraded start: the store FIRST, then the start
+    # wrapped - the app survives any start failure and the panels still
+    # render (the state/telemetry arrive with the next cycle).
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = manager
+    try:
+        await manager.async_start()
+        _LOGGER.info("NSPanel Core integration started")
+    except Exception as start_err:  # noqa: BLE001 — the degraded start
+        _LOGGER.error(
+            "NSPanel Core started DEGRADED (%s) - the UI works, the "
+            "panel flows will retry; reload the integration after "
+            "fixing the cause", start_err)
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
-    _LOGGER.info("NSPanel Core integration started")
     return True
 
 

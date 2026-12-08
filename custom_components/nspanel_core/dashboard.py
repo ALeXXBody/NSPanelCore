@@ -111,7 +111,11 @@ def _static_cache_version() -> str:
         return "static"
 
 
-_STATIC_VERSION = _static_cache_version()
+# P394 (the test instance caught it): the import-time hash over the whole
+# static tree (7.4MB) blocked the event loop at every boot — the same
+# defect class as _ON_DISK_VERSION. The manager start sets it via the
+# executor; until then the asset URLs carry the fallback.
+_STATIC_VERSION = "static"
 
 UI_DIR = pathlib.Path(__file__).parent / "ui"
 TEMPLATES_DIR = UI_DIR / "templates"

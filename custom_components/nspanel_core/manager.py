@@ -223,6 +223,10 @@ class NSPanelCoreManager:
         from . import dashboard as _dash
         _dash._ON_DISK_VERSION = await self.hass.async_add_executor_job(
             _dash._read_on_disk_version)
+        # P394: the static cache-buster too - the whole static tree's hash
+        # (7.4MB of files) on the loop blocked every boot.
+        _dash._STATIC_VERSION = await self.hass.async_add_executor_job(
+            _dash._static_cache_version)
 
         # Original manager UI: STOMP server (live updates) + converted pages.
         from .stomp_server import StompServer
@@ -307,7 +311,7 @@ class NSPanelCoreManager:
         # loop, never passed to the executor (that schedules the coroutine
         # object itself and _ota_md5 becomes unusable → every later upload
         # 500s with "'coroutine' object does not support item assignment").
-        self._restore_firmware_overlay()
+        await self._restore_firmware_overlay()
         await self.refresh_ota_cache()
         self._reschedule_firmware_check()
         # P311: start the continuous discovery browser — unprovisioned panels
@@ -800,7 +804,7 @@ class NSPanelCoreManager:
 
         self._ota_md5 = await self.hass.async_add_executor_job(_rehash)
 
-    def _restore_firmware_overlay(self) -> None:
+    async def _restore_firmware_overlay(self) -> None:
         """Re-activate a previously downloaded firmware set (no I/O on loop)."""
         from . import firmware_store as _fs
 
@@ -812,7 +816,14 @@ class NSPanelCoreManager:
             key: os.path.join(target, key.replace("/", "__")) for key in _fs.SERVABLE_FILES
         }
         recorded = dict(getattr(self.config.settings, "firmware_active_md5s", {}) or {})
-        if _fs.validate_manifest_against(paths, {"files": {k: {"md5": v} for k, v in recorded.items()}}):
+        # P394: the overlay hash verification does file I/O (the whole
+        # firmware set) - the executor (the loop protection flagged it).
+        ok = await self.hass.async_add_executor_job(
+            _fs.validate_manifest_against,
+            paths,
+            {"files": {k: {"md5": v} for k, v in recorded.items()}},
+        )
+        if ok:
             self._ota_overlay = paths
             self._ota_active_version = version
             _LOGGER.info("Restored firmware overlay %s (md5-verified)", version)
@@ -983,7 +994,17 @@ class NSPanelCoreManager:
     # ------------------------------------------------------------------
 
     async def _publish(self, topic: str, payload: str | bytes, retain: bool = False) -> None:
-        await mqtt.async_publish(self.hass, topic, payload, 0, retain)
+        """Publish over MQTT + mirror to the UI's STOMP feed.
+
+        P393 (the test instance caught it): with no broker configured the
+        HA mqtt publish RAISED out of every caller - the setup died, every
+        view 500'd, the whole app was unusable. Without a broker the
+        publish degrades: the STOMP mirror still runs (the UI stays live),
+        the MQTT send is skipped and retried by the next cycle."""
+        try:
+            await mqtt.async_publish(self.hass, topic, payload, 0, retain)
+        except Exception as mqtt_err:  # noqa: BLE001 — the degraded publish
+            _LOGGER.debug("MQTT publish to %s skipped (no broker): %s", topic, mqtt_err)
         if self.stomp is not None:
             self.stomp.mirror_mqtt(topic, payload, retain)
 

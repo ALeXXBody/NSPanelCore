@@ -1588,6 +1588,9 @@ function studioBoot() {
     var frontend = null;
     try {
       authed = !!(window._nspanelBootstrapDone || window._nspanelSessionEstablished ||
+                  /* P394: the standalone page rides the session cookie —
+                   * no 30-second wait for an HA token that never comes. */
+                  document.cookie.indexOf("nspanel_session") !== -1 ||
                   (typeof nspanelGetToken === "function" && nspanelGetToken()));
       // P312: a page opened DIRECTLY (no same-origin frontend anywhere in
       // the chain) can never gain a credential — waiting 30 s would leave
