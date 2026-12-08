@@ -251,13 +251,47 @@ class NSPanelCoreManager:
         # zip excludes the engine — it has its own channel): restore it
         # from the latest release automatically (the executor, degraded).
         try:
-            from .services import engine_version, _do_engine_update
+            import shutil as _shutil
+            from .services import (engine_version, engine_version_at,
+                                   engine_fingerprint, version_is_newer,
+                                   _do_engine_update)
             component_dir = os.path.dirname(__file__)
+            runtime_dir = get_engine_dir(component_dir)
+            intree_dir = os.path.join(component_dir, "engine")
+
             if not engine_version(component_dir):
+                # P403: the engine missing entirely (a fresh install) —
+                # restore from the release
                 await self.hass.async_add_executor_job(
                     _do_engine_update, component_dir)
                 _LOGGER.info("The panel engine restored from the release "
                              "(the Marketplace update excludes it)")
+            else:
+                # P407: the release SHIPS its own engine — when the in-tree
+                # version differs from the runtime's, the runtime is stale
+                # (the shipped templates fix bugs the runtime never saw).
+                # Copy the in-tree engine over it (local, instant).
+                intree_ver = engine_version_at(intree_dir)
+                runtime_ver = engine_version_at(runtime_dir)
+                # P407: the refresh fires on a CONTENT drift too (the same
+                # version with stale files — the live trap), but never
+                # reverts a NEWER downloaded engine (the user's engine
+                # button updated the runtime past the shipped build).
+                newer_or_equal = (not runtime_ver) or version_is_newer(
+                    intree_ver, runtime_ver) is False
+                content_drift = (engine_fingerprint(intree_dir) !=
+                                 engine_fingerprint(runtime_dir))
+                if intree_ver and newer_or_equal and content_drift:
+                    def _refresh():
+                        _shutil.copytree(intree_dir, runtime_dir,
+                                         dirs_exist_ok=True)
+                    await self.hass.async_add_executor_job(_refresh)
+                    from . import dashboard as _dash
+                    _dash.reset_render_cache()
+                    _LOGGER.info("The panel engine refreshed from the "
+                                 "integration build (the content drift): "
+                                 "%s -> %s", runtime_ver or "missing",
+                                 intree_ver)
         except Exception as eng_err:  # noqa: BLE001 — the degraded start
             _LOGGER.warning("The panel engine restore failed (%s) — the "
                             "studio compiles degrade until it is updated",

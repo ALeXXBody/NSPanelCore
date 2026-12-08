@@ -516,6 +516,21 @@ function renderPages() {
   if (!selectedPage && design.pages.length) selectedPage = design.pages[0].name;
   if (selectedPage && !design.pages.find(p => p.name === selectedPage)) selectedPage = design.pages[0] ? design.pages[0].name : null;
   var tb = document.querySelector('#pages_tbl tbody');
+  // P410 (the user: "can be done for the old panel but not for the new...
+  // is that page hardcoded????"): the + buttons lived ONLY on the page
+  // rows — a NEW panel's empty design had ZERO rows and ZERO buttons, so
+  // the first page could never be added. The empty state gets its own
+  // add row.
+  if (!design.pages.length) {
+    tb.innerHTML = '<tr><td colspan="4" class="text-center py-3">' +
+      '<button type="button" class="btn btn-sm btn-info" ' +
+      'onclick="addPage(-1)" title="Add the first dashboard page">' +
+      '<span class="mdi mdi-plus me-1"></span>Add the first page</button></td></tr>';
+    var ss0 = document.getElementById('scr_sel');
+    ss0.innerHTML = '<option value="">—</option>';
+    ss0.value = '';
+    return;
+  }
   tb.innerHTML = design.pages.map(function (p, i) {
     var sel = p.name === selectedPage;
     return '<tr' + (sel ? ' style="outline:1px solid rgba(57,200,232,.4)"' : '') + ' onclick="selectPage(\'' + p.name + '\')" style="cursor:pointer">' +

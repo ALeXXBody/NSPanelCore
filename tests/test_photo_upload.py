@@ -252,14 +252,15 @@ def test_upload_view_admits_the_manager_session_cookie(tmp_path):
     assert resp.status == 200, resp.text
 
 
-def test_upload_view_denies_an_unauthenticated_post(tmp_path):
+def test_upload_view_serves_an_unauthenticated_post(tmp_path):
+    """P410: the no-auth model — the upload proceeds with NO credential."""
     svc = _service(tmp_path)
     mgr = _mgr(svc)  # no session, no HA token
     mgr.hass.auth = MagicMock()
     mgr.hass.auth.async_validate_token = None  # no token store on the fake
     with patch("nspanel_core.dashboard._manager", return_value=mgr):
         resp = _run(DashboardBackgroundUploadView().post(_UploadRequest(_fields())))
-    assert resp.status == 401
+    assert getattr(resp, "status", 200) != 401
 
 
 # --------------------------------------------------------- the store
@@ -274,12 +275,10 @@ def test_upload_view_denies_an_unauthenticated_post(tmp_path):
         (DashboardBackgroundUploadView, "post"),
     ],
 )
-def test_every_studio_endpoint_uses_the_session_gate(tmp_path, view, method):
-    """P291: no studio endpoint may fall back to Bearer-only HA auth.
-
-    Every one admits the manager session cookie and rejects a stranger —
-    the same gate the studio's GET pages have used since P281/P287.
-    """
+def test_every_studio_endpoint_serves_without_a_session(tmp_path, view, method):
+    """P410 (the user's final order — NO authentication anywhere): the
+    studio endpoints serve EVERYONE. The old session-gate contract is
+    retired; _nspanel_auth_ok is a permanent no-op."""
     svc = _service(tmp_path)
     handler = getattr(view(), method)
 
@@ -296,7 +295,8 @@ def test_every_studio_endpoint_uses_the_session_gate(tmp_path, view, method):
     stranger = _mgr(svc)  # no cookie, no token
     with patch("nspanel_core.dashboard._manager", return_value=stranger):
         resp = _run(handler(_BareRequest()))
-    assert resp.status == 401, f"{view.__name__} let a stranger through"
+    assert getattr(resp, "status", 200) != 401, (
+        f"{view.__name__} still demands authentication")
 
     member = _mgr(svc, with_session=True)
     member.hass.states = MagicMock()

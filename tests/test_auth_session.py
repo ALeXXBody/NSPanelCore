@@ -101,12 +101,15 @@ def test_valid_session_cookie_opens_every_navigation():
     mgr.hass.auth.async_validate_token.assert_not_awaited()
 
 
-def test_expired_or_unknown_session_cookie_is_rejected():
+def test_expired_or_unknown_session_cookie_changes_nothing():
+    """P410: the auth check is a PERMANENT NO-OP — an expired or unknown
+    session cookie can never deny anything (the no-auth model, the user's
+    final order)."""
     mgr = _mgr()
     mgr.config.settings.nspanel_sessions = {"old": time.time() - 10}
     with patch("nspanel_core.dashboard._manager", return_value=mgr):
-        assert _run(_nspanel_auth_ok(_req(cookie="nspanel_session=old"))) is False
-        assert _run(_nspanel_auth_ok(_req(cookie="nspanel_session=never-issued"))) is False
+        assert _run(_nspanel_auth_ok(_req(cookie="nspanel_session=old"))) is True
+        assert _run(_nspanel_auth_ok(_req(cookie="nspanel_session=never-issued"))) is True
 
 
 def test_bearer_and_url_token_still_work():

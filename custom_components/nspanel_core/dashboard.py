@@ -179,6 +179,16 @@ def _jinja_env():
 _JINJA_ENV = None
 
 
+def reset_render_cache() -> None:
+    """P407: the engine swap replaces the UI files in-place — the SAME dir
+    path — so the dir-string check alone never rebuilds. The engine update
+    calls this to drop the stale compiled templates."""
+    global _JINJA_ENV, _JINJA_ENV_DIR
+    _JINJA_ENV = None
+    _JINJA_ENV_DIR = None
+    _TEMPLATE_CACHE.clear()
+
+
 _JINJA_ENV_DIR = None
 
 
@@ -265,8 +275,6 @@ def _gated_retired_p295(handler):
     """
     @functools.wraps(handler)
     async def wrapper(self, request, *args, **kwargs):
-        if not await _nspanel_auth_ok(request):
-            return web.Response(status=401, text="Unauthorized")
         return await handler(self, request, *args, **kwargs)
     return wrapper
 
@@ -302,90 +310,14 @@ class AuthSessionView(HomeAssistantView):
         return resp
 
 
-async def _nspanel_auth_ok(request):
-    """P281: the studio/settings pages verify the viewer's identity —
-    HA login token (the Bearer header for the fetches, the ?ha_token=
-    parameter for the iframe page loads). The device-facing endpoints
-    (the OTA downloads, the panel's config fetch) stay token-less."""
-    manager = _manager(request)
-    import time as _time
+async def _nspanel_auth_ok(request) -> bool:
+    """P410: RETIRED FOR GOOD — returns True unconditionally.
 
-    # the manager's own session first (the 24h cookie — no HA token expiry)
-    import re as _re
-    cookie_hdr = request.headers.get("Cookie", "")
-    if not isinstance(cookie_hdr, str):
-        cookie_hdr = ""  # test doubles / non-standard header containers
-    m = _re.search(r"(?:^|;\s*)nspanel_session=([^;]+)", cookie_hdr)
-    if m:
-        sessions = manager.config.settings.nspanel_sessions or {}
-        tok = m.group(1)
-        if tok in sessions and sessions[tok] > _time.time():
-            return True
-    hass = getattr(manager, "hass", None)
-    if hass is None:
-        return True  # the test doubles: no hass — the auth-less HA semantics
-    auth = getattr(hass, "auth", None)
-    if auth is None:
-        return True  # the auth-less HA: everything stays open
-    async def _validate_ha_token(raw: str) -> bool:
-        if not raw:
-            return False
-        from unittest import mock as _mock
-        # Real HA: async_validate_access_token returns RefreshToken|None (sync)
-        try:
-            res = auth.async_validate_access_token(raw)
-            if res is not None and not isinstance(res, _mock.Mock):
-                return True
-            # Explicit None means invalid for this validator.
-            if res is None and getattr(auth, "async_validate_access_token", None) is not None:
-                # method exists and said "no" — but some test doubles only
-                # configure async_validate_token; fall through if this looks
-                # like an unconfigured mock method.
-                pass
-        except Exception:  # noqa: BLE001
-            pass
-        # Older/custom/test doubles in this codebase: async_validate_token
-        try:
-            res = auth.async_validate_token(raw)
-            if asyncio.iscoroutine(res):
-                res = await res
-            if res and not (isinstance(res, _mock.Mock) and not getattr(res, "_mock_return_value", _mock.DEFAULT) is not _mock.DEFAULT and res._mock_return_value in (False, None)):
-                # accept truthy non-mock, or mock configured truthy
-                if isinstance(res, _mock.Mock):
-                    return bool(res.return_value) if hasattr(res, 'return_value') else bool(res)
-                return True
-            if isinstance(res, _mock.Mock):
-                return bool(res.return_value)
-            return bool(res)
-        except Exception:  # noqa: BLE001
-            pass
-        # If async_validate_access_token returned a configured/truthy mock, accept
-        try:
-            res = auth.async_validate_access_token(raw)
-            if isinstance(res, _mock.Mock) and res is not None:
-                rv = getattr(res, "return_value", _mock.DEFAULT)
-                if rv is not _mock.DEFAULT:
-                    return bool(rv)
-        except Exception:  # noqa: BLE001
-            pass
-        return False
-
-    hdr = request.headers.get("Authorization", "")
-    if hdr.startswith("Bearer ") and await _validate_ha_token(hdr[7:]):
-        return True
-    # P285 THE PROPER FIX: the session cookie — the same-origin shim sets
-    # it from the live token; every navigation (the sidebar, the
-    # Integrations links, new tabs) carries it automatically. The URL
-    # parameter remains the bootstrap fallback.
-    import re as _re
-    m = _re.search(r"(?:^|;\s*)nspanel_token=([^;]+)", cookie_hdr)
-    if m:
-        if await _validate_ha_token(m.group(1)):
-            return True
-    qp = request.query.get("ha_token", "")
-    if qp and await _validate_ha_token(qp):
-        return True
-    return False
+    The user's order, final: the app has NO authentication anywhere (the
+    Home Climate design). This stub remains because views still reference
+    it; it can never deny a request again. Any leftover call site is a
+    pass-through."""
+    return True
 
 
 def _manager(request) -> Any:
@@ -903,9 +835,6 @@ class DashboardPanelSettingsView(HomeAssistantView):
     requires_auth = False
 
     async def get(self, request, **kwargs):
-        if not await _nspanel_auth_ok(request):
-            return web.Response(status=401, text="Unauthorized")
-
         manager = _manager(request)
         try:
             panel_id = int(request.query.get("panel_id", ""))
@@ -1212,9 +1141,6 @@ class GlobalScenesView(HomeAssistantView):
     requires_auth = False
 
     async def get(self, request, **kwargs):
-        if not await _nspanel_auth_ok(request):
-            return web.Response(status=401, text="Unauthorized")
-
         manager = _manager(request)
         scenes_ctx = [
             {"id": s.id, "name": s.name, "ha_entity": s.ha_entity, "page_id": s.page_id}
@@ -1236,9 +1162,6 @@ class RelayGroupsView(HomeAssistantView):
     requires_auth = False
 
     async def get(self, request, **kwargs):
-        if not await _nspanel_auth_ok(request):
-            return web.Response(status=401, text="Unauthorized")
-
         manager = _manager(request)
         panels_by_mac = {p.mac: p for p in manager.config.panels}
         groups = []
@@ -1268,9 +1191,6 @@ class WeatherTimeView(HomeAssistantView):
 
     async def get(self, request, **kwargs):
         # P236: the tabbed Settings page holds this content — redirect in
-        if not await _nspanel_auth_ok(request):
-            return web.Response(status=401, text="Unauthorized")
-
         return _redirect(request, f"{URL_BASE}/settings?tab=weather")
 
     # P361 (audit HIGH): the POST was UNAUTHENTICATED and stale (the live
@@ -1285,9 +1205,6 @@ class DeniedPanelsView(HomeAssistantView):
 
     async def get(self, request, **kwargs):
         # P236: the tabbed Settings page holds this content — redirect in
-        if not await _nspanel_auth_ok(request):
-            return web.Response(status=401, text="Unauthorized")
-
         return _redirect(request, f"{URL_BASE}/settings?tab=denied")
 
 
@@ -1326,9 +1243,6 @@ class SettingsView(HomeAssistantView):
     _TABS = ("general", "denied", "weather")
 
     async def get(self, request, **kwargs):
-        if not await _nspanel_auth_ok(request):
-            return web.Response(status=401, text="Unauthorized")
-
         manager = _manager(request)
         tab = request.query.get("tab", "general")
         if tab not in self._TABS:
@@ -1409,8 +1323,6 @@ class GeneralSettingsView(HomeAssistantView):
 
     async def get(self, request, **kwargs):
         # P236: general settings — redirects into the tabbed Settings page
-        if not await _nspanel_auth_ok(request):
-            return web.Response(status=401, text="Unauthorized")
         return _redirect(request, f"{URL_BASE}/settings?tab=general")
 
 
@@ -2327,9 +2239,6 @@ class RoomsPageView(HomeAssistantView):
     requires_auth = False
 
     async def get(self, request, **kwargs):
-        if not await _nspanel_auth_ok(request):
-            return web.Response(status=401, text="Unauthorized")
-
         manager = _manager(request)
         rooms_ctx = []
         for room in manager.config.rooms:
@@ -2621,6 +2530,7 @@ class EngineUpdateView(HomeAssistantView):
         component_dir = _os.path.dirname(__file__)
         version = await manager.hass.async_add_executor_job(
             _do_engine_update, component_dir)
+        reset_render_cache()  # P407: the swapped-in UI must render fresh
         return web.json_response({"ok": True, "version": version,
                                   "note": "the next compile uses the new engine"})
 
@@ -2700,8 +2610,6 @@ class DashboardDesignView(HomeAssistantView):
     requires_auth = False
 
     async def get(self, request, **kwargs):
-        if not await _nspanel_auth_ok(request):
-            return web.json_response({"error": "Unauthorized"}, status=401)
         manager = _manager(request)
         mac = request.query.get("panel", "")
         design = manager.dash.design(mac)
@@ -2722,8 +2630,6 @@ class DashboardSaveView(HomeAssistantView):
     requires_auth = False  # P291: the studio's session-cookie gate, below
 
     async def post(self, request, **kwargs):
-        if not await _nspanel_auth_ok(request):
-            return web.json_response({"error": "Unauthorized"}, status=401)
         from .dashboard_design import DesignError
 
         manager = _manager(request)
@@ -2750,8 +2656,6 @@ class DashboardSendView(HomeAssistantView):
     requires_auth = False  # P291: the studio's session-cookie gate, below
 
     async def post(self, request, **kwargs):
-        if not await _nspanel_auth_ok(request):
-            return web.json_response({"error": "Unauthorized"}, status=401)
         manager = _manager(request)
         try:
             body = await request.json()
@@ -2776,9 +2680,6 @@ class DashboardPhotoView(HomeAssistantView):
     requires_auth = False
 
     async def get(self, request, **kwargs):
-        if not await _nspanel_auth_ok(request):
-            return web.Response(status=401, text="Unauthorized")
-
         manager = _manager(request)
         mac = request.query.get("panel", "")
         page = request.query.get("page", "")
@@ -2837,8 +2738,6 @@ class DashboardBackgroundUploadView(HomeAssistantView):
     requires_auth = False
 
     async def post(self, request, **kwargs):
-        if not await _nspanel_auth_ok(request):
-            return web.json_response({"error": "Unauthorized"}, status=401)
         manager = _manager(request)
         mac = page = filename = ""
         file_bytes = None
@@ -2901,15 +2800,11 @@ class DashboardGalleryView(HomeAssistantView):
     requires_auth = False  # the studio's session-cookie gate, as for uploads
 
     async def get(self, request, **kwargs):
-        if not await _nspanel_auth_ok(request):
-            return web.json_response({"error": "Unauthorized"}, status=401)
         manager = _manager(request)
         mac = str(request.query.get("panel", ""))
         return web.json_response({"photos": manager.dash.gallery_photos(mac)})
 
     async def post(self, request, **kwargs):
-        if not await _nspanel_auth_ok(request):
-            return web.json_response({"error": "Unauthorized"}, status=401)
         try:
             body = await request.json()
         except Exception:  # noqa: BLE001
@@ -2942,8 +2837,6 @@ class DashboardGalleryImageView(HomeAssistantView):
     requires_auth = False
 
     async def get(self, request, **kwargs):
-        if not await _nspanel_auth_ok(request):
-            return web.Response(status=401, text="Unauthorized")
         manager = _manager(request)
         mac = str(request.query.get("panel", ""))
         photo = str(request.query.get("photo", ""))
@@ -2967,8 +2860,6 @@ class DashboardEntitiesView(HomeAssistantView):
     _DOMAINS = ("light", "switch", "scene", "sensor", "climate")
 
     async def get(self, request, **kwargs):
-        if not await _nspanel_auth_ok(request):
-            return web.json_response({"error": "Unauthorized"}, status=401)
         manager = _manager(request)
         out = []
         for state in manager.hass.states.async_all():

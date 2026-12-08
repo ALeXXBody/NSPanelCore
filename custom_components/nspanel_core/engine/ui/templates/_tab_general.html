@@ -190,6 +190,14 @@
       </li>
       {% endfor %}
     </ul>
-    <a href="/nspanel_core/save_new_room" class="btn btn-sm btn-info">Add room</a>
+    <!-- P410: the button was a GET link to a POST-only endpoint — every
+         click 405'd ("the app is unable to add a room"). A real form. -->
+    <form method="POST" data-authed action="/nspanel_core/save_new_room"
+          class="flex items-center gap-2 mt-2">
+      <input type="text" name="friendly_name" required
+             placeholder="New room name" maxlength="64"
+             class="input input-sm input-bordered flex-1 min-w-0">
+      <button type="submit" class="btn btn-sm btn-info">Add room</button>
+    </form>
   </div>
 </div>

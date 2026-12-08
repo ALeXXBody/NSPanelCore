@@ -73,6 +73,38 @@ async def async_setup_services(hass: HomeAssistant) -> None:
         DOMAIN, SERVICE_UPDATE_ENGINE, _update_engine, schema=vol.Schema({}))
 
 
+def engine_fingerprint(engine_dir: str) -> str:
+    """P407: the CONTENT digest of an engine dir — the version string alone
+    cannot catch a stale same-version copy (the live trap: the runtime said
+    0.4.4 but its UI files predated the fixes; equal versions = the refresh
+    never fired)."""
+    import hashlib
+
+    h = hashlib.sha256()
+    for root, dirs, files in os.walk(engine_dir):
+        dirs.sort()
+        for fn in sorted(files):
+            fp = os.path.join(root, fn)
+            rel = os.path.relpath(fp, engine_dir)
+            try:
+                with open(fp, "rb") as f:
+                    h.update(rel.encode("utf-8"))
+                    h.update(f.read())
+            except OSError:
+                h.update(rel.encode("utf-8"))
+    return h.hexdigest()[:16]
+
+
+def engine_version_at(engine_dir: str) -> str:
+    """The manifest version of a GIVEN engine dir (no engine_loc fallback)."""
+    import json
+    try:
+        with open(os.path.join(engine_dir, "manifest.json")) as f:
+            return str(json.load(f).get("version", ""))
+    except OSError:
+        return ""
+
+
 def engine_version(component_dir: str) -> str:
     """The on-disk engine version (the manifest inside the engine dir)."""
     import json

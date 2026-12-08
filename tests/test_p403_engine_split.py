@@ -76,3 +76,26 @@ def test_no_stale_engine_path_references():
     # (the fixtures above may still legitimately mention engine/)
     for line in bad.splitlines():
         assert "engine/" in line or "engine\\\\" in line, line
+
+
+def test_the_stale_same_version_engine_refreshes():
+    """P407 (the live trap): the runtime engine said 0.4.4 but its UI files
+    predated the fixes — the version-equal compare never refreshed it. The
+    refresh is driven by the CONTENT fingerprint (the version-guarded: a
+    NEWER downloaded engine is never reverted)."""
+    src = (REPO / "custom_components" / "nspanel_core" / "manager.py").read_text()
+    assert "engine_fingerprint" in src
+    assert "content_drift" in src
+    assert "version_is_newer" in src
+    services = (REPO / "custom_components" / "nspanel_core" / "services.py").read_text()
+    assert "def engine_fingerprint" in services
+
+
+def test_the_engine_update_resets_the_render_cache():
+    """The engine swap replaces the UI files IN PLACE (the same dir path) —
+    the Jinja env/template cache must be dropped or the studio serves the
+    OLD templates forever."""
+    src = (REPO / "custom_components" / "nspanel_core" / "dashboard.py").read_text()
+    assert "def reset_render_cache" in src
+    upd = src[src.find("class EngineUpdateView"):]
+    assert "reset_render_cache()" in upd

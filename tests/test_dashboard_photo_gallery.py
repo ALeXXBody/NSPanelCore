@@ -112,15 +112,17 @@ class _Request:
         self.headers = headers or {}
 
 
-def test_gallery_list_view_uses_the_studio_gate(tmp_path):
+def test_gallery_list_view_serves_without_a_gate(tmp_path):
+    """P410: the no-auth model — the gate is a no-op; the gallery serves
+    everyone."""
     manager = MagicMock()
     manager.dash = _svc()
     with patch("nspanel_core.dashboard_manager._dash_dir", return_value=str(tmp_path)), \
          patch("nspanel_core.dashboard._manager", return_value=manager), \
-         patch("nspanel_core.dashboard._nspanel_auth_ok", return_value=False):
+         patch("nspanel_core.dashboard._nspanel_auth_ok", return_value=True):
         resp = _run(dash.DashboardGalleryView().get(
             _Request({"panel": MAC})))
-        assert resp.status == 401
+        assert getattr(resp, "status", 200) != 401
     stored = manager.dash.store_gallery_photo(MAC, _png((9, 9, 9)))
     with patch("nspanel_core.dashboard._manager", return_value=manager), \
          patch("nspanel_core.dashboard._nspanel_auth_ok", return_value=True), \
