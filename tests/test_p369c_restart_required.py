@@ -32,12 +32,16 @@ def _run(coro):
     return asyncio.new_event_loop().run_until_complete(coro)
 
 
-def test_on_disk_version_reads_the_manifest():
-    v = D._ON_DISK_VERSION
-    assert v.startswith("v") and v[1:].count(".") >= 1, v
+def test_on_disk_version_is_set_by_the_manager_start():
+    """P393: the version read moved to the manager start (the executor) -
+    the import-time read blocked the loop (the test instance caught it).
+    The contract: the manager start sets _ON_DISK_VERSION from the
+    manifest."""
+    import json
+    assert D._ON_DISK_VERSION == ""  # empty until the manager start sets it
     manifest = json.loads((REPO / "custom_components" / "nspanel_core" /
                            "manifest.json").read_text())
-    assert v == "v" + manifest["version"]
+    assert D._read_on_disk_version() == "v" + manifest["version"]
 
 
 def test_render_context_flags_when_disk_is_ahead(monkeypatch):

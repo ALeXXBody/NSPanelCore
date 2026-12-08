@@ -80,12 +80,12 @@ def _read_on_disk_version() -> str:
         return ""
 
 
-# P380 (the test instance caught it): _on_disk_version did blocking file
-# I/O INSIDE the event loop on every page render - HA's loop-protection
-# flagged it. The on-disk version is a per-process constant (it changes
-# only when the integration files are replaced, which a restart loads) -
-# read it ONCE at import.
-_ON_DISK_VERSION = _read_on_disk_version()
+# P380/P393 (the test instance caught BOTH generations of this defect):
+# the on-disk version must never be read inside the event loop - neither
+# per-render nor at IMPORT (the import runs on the loop too!). The
+# manager start sets it via the executor (the same pattern as
+# _MANAGER_VERSION); until then the banner simply doesn't render.
+_ON_DISK_VERSION = ""
 
 
 def _static_cache_version() -> str:

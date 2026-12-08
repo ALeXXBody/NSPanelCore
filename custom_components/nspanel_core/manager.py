@@ -217,6 +217,12 @@ class NSPanelCoreManager:
         # runs on the event loop.
         global _MANAGER_VERSION
         _MANAGER_VERSION = await self.hass.async_add_executor_job(_read_manifest_version)
+        # P393: the on-disk version for the restart-required banner - the
+        # executor (the import-time read blocked the loop; the test
+        # instance's loop protection flagged it).
+        from . import dashboard as _dash
+        _dash._ON_DISK_VERSION = await self.hass.async_add_executor_job(
+            _dash._read_on_disk_version)
 
         # Original manager UI: STOMP server (live updates) + converted pages.
         from .stomp_server import StompServer
@@ -231,24 +237,38 @@ class NSPanelCoreManager:
         # Panel-facing topics. The firmware speaks JSON on hostname-based
         # topics (wifi_hostname, NOT the MAC): status reports, relay states,
         # logs and light/scene commands. There is no protobuf on the wire.
-        for sub in (
-            (TOPIC_PANEL_STATUS, self._on_panel_status, None),
-            (TOPIC_PANEL_STATUS_REPORT, self._on_panel_status_report, None),
-            ("nspanel/+/touch", self._on_panel_touch, None),
-            (TOPIC_PANEL_BUTTON, self._on_panel_button, None),
-            (TOPIC_MANAGER_COMMAND, self._on_manager_command, None),
-            ("nspanel/+/r1_state", self._on_relay_state, None),
-            ("nspanel/+/r2_state", self._on_relay_state, None),
-            ("nspanel/+/log", self._on_panel_log, None),
-            # P387: the Tasmota-family NSPanel firmware discovery - the
-            # LWT (the retained birth/death) announces the panel on the
-            # shared broker; the Core recognizes the family and offers
-            # the migration (the OtaUrl/Upgrade bridge).
-            ("tele/+/LWT", self._on_tasmota_lwt, None),
-        ):
-            topic, handler, enc = sub
-            kwargs = {} if enc is None else {"encoding": enc}
-            self._mqtt_unsubs.append(await mqtt.async_subscribe(self.hass, topic, handler, **kwargs))
+        # P393 (the test instance caught it): the setup CRASHED when no
+        # MQTT broker was configured ("The client is not currently
+        # connected" raised out of async_subscribe) - the whole app died
+        # (every view 500'd) instead of degrading. The subscriptions are
+        # best-effort: without a broker the manager runs DEGRADED (the
+        # HTTP/UI works, the MQTT flows wait for the broker) and retries
+        # land on the next integration reload.
+        try:
+            for sub in (
+                (TOPIC_PANEL_STATUS, self._on_panel_status, None),
+                (TOPIC_PANEL_STATUS_REPORT, self._on_panel_status_report, None),
+                ("nspanel/+/touch", self._on_panel_touch, None),
+                (TOPIC_PANEL_BUTTON, self._on_panel_button, None),
+                (TOPIC_MANAGER_COMMAND, self._on_manager_command, None),
+                ("nspanel/+/r1_state", self._on_relay_state, None),
+                ("nspanel/+/r2_state", self._on_relay_state, None),
+                ("nspanel/+/log", self._on_panel_log, None),
+                # P387: the Tasmota-family NSPanel firmware discovery - the
+                # LWT (the retained birth/death) announces the panel on the
+                # shared broker; the Core recognizes the family and offers
+                # the migration (the OtaUrl/Upgrade bridge).
+                ("tele/+/LWT", self._on_tasmota_lwt, None),
+            ):
+                topic, handler, enc = sub
+                kwargs = {} if enc is None else {"encoding": enc}
+                self._mqtt_unsubs.append(await mqtt.async_subscribe(self.hass, topic, handler, **kwargs))
+        except Exception as mqtt_err:  # noqa: BLE001 — the degraded start
+            _LOGGER.warning(
+                "MQTT unavailable at startup (%s) - the manager runs "
+                "DEGRADED: the UI works, the panel flows wait for a "
+                "broker. Configure MQTT and reload the integration.",
+                mqtt_err)
 
         # Bridge UI actions (STOMP SEND from the browser, e.g. reboot and OTA
         # buttons) to MQTT. The UI cannot publish MQTT itself.
