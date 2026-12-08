@@ -188,7 +188,12 @@ async function nspanelBootstrapFromFrontend(force) {
     const fh = await nspanelFrontendHass();
     if (!fh) {
       // try direct extraction from chain even if hass.auth shape odd
-      return nspanelGetToken();
+      /* P401b: with a token in hand the bootstrap IS done — returning
+       * without marking it left the retry loop firing register_request
+       * every second (40 section reloads — the refresh storm). */
+      const tok0 = nspanelGetToken();
+      if (tok0) { _nspanelBootstrapDone = true; try { window._nspanelBootstrapDone = true; } catch (e0) {} }
+      return tok0;
     }
     let tok = nspanelGetToken();
     if (!tok) tok = await nspanelExtractTokenFromHass(fh);
@@ -204,11 +209,14 @@ async function nspanelBootstrapFromFrontend(force) {
 
 (function nspanelBootstrapRetry() {
   let tries = 0;
+  let _readyTriggered = false; // P401b: the trigger fires ONCE — the
+  // repeat triggers reloaded the section every second (the storm)
   const tick = async function () {
     tries++;
     try {
       const got = await nspanelBootstrapFromFrontend(false);
-      if (got) {
+      if (got && !_readyTriggered) {
+        _readyTriggered = true;
         try { htmx.trigger(document.body, "nspanel:auth-ready"); } catch (e1) {}
         // also trigger the nspanels section if waiting
         try { var sec = document.getElementById("nspanels_section"); if (sec) htmx.trigger(sec, "register_request"); } catch (e2) {}

@@ -88,10 +88,16 @@ function stomp_subscribe(topic, callback) {
     stomp_subscription_callbacks[topic].callbacks.push(callback);
   }
   if (_nsp_ws_ready) {
-    if (!stomp_subscription_destinations[topic]) {
-      stomp_subscription_destinations[topic] = true;
-      _nspWsFetchRetained(topic);
-    }
+    /* P401b (the user: "WHY IS STILL SHOWING THE PANEL AS UNKNOWN!!!!"):
+     * EVERY new subscription gets the current value delivered — the htmx
+     * section refreshes re-create the card elements (the components
+     * re-subscribe), and the fresh elements start EMPTY: without the
+     * retained delivery they sit on "Unknown state" forever. The old
+     * STOMP server re-delivered the retained value on every SUBSCRIBE;
+     * this bridge must do the same. The value goes to the NEW callback
+     * only — the earlier callbacks of the topic already hold it. */
+    var id = _nspWsSend({ type: "nspanel_core/get_topic", topic: topic });
+    if (id) _nsp_ws_awaiting[id] = { topic: topic, only: callback };
   } else {
     _nsp_ws_pending_topics[topic] = true; // flushed on connect
   }
@@ -199,11 +205,18 @@ function _nspWsHandle(msg) {
     return;
   }
   if (data.type === "result" && data.success && data.id in _nsp_ws_awaiting) {
-    var topic = _nsp_ws_awaiting[data.id];
+    var info = _nsp_ws_awaiting[data.id];
     delete _nsp_ws_awaiting[data.id];
+    var topic = info && info.topic ? info.topic : info;
     var value = data.result && data.result.message;
     if (value !== null && value !== undefined) {
-      stomp_message_callback({ headers: { destination: topic }, body: value });
+      if (info && info.only) {
+        // deliver to the NEW callback only (the fresh card element after
+        // an htmx refresh — the earlier callbacks already hold the value)
+        try { info.only({ headers: { destination: topic }, body: value }); } catch (e) { console.error(e); }
+      } else {
+        stomp_message_callback({ headers: { destination: topic }, body: value });
+      }
     }
   }
 }
