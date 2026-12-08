@@ -2531,6 +2531,38 @@ class SelfUpdateView(HomeAssistantView):
         return web.json_response({"ok": True, "version": version})
 
 
+class UpdateStatusView(HomeAssistantView):
+    """GET: BOTH update channels' state (P406 — the user: the buttons
+    "should show only when there is an update"): the integration (the
+    Marketplace channel) and the panel engine (the integration's own
+    channel). The header renders the buttons ONLY when one is behind."""
+
+    url = f"{URL_BASE}/api/update_status"
+    name = "nspanel_core:api:update_status"
+    requires_auth = False  # the no-auth model
+
+    async def get(self, request, **kwargs):
+        manager = _manager(request)
+        from .services import (app_version, engine_version,
+                               latest_app_version, latest_engine_version,
+                               version_is_newer)
+        component_dir = _os.path.dirname(__file__)
+        app_disk, engine_disk = await manager.hass.async_add_executor_job(
+            lambda: (app_version(component_dir), engine_version(component_dir)))
+        app_latest = engine_latest = ""
+        try:
+            app_latest, engine_latest = await manager.hass.async_add_executor_job(
+                lambda: (latest_app_version(), latest_engine_version()))
+        except Exception as err:  # noqa: BLE001 — no internet / rate limit
+            _LOGGER.debug("the update check failed: %s", err)
+        return web.json_response({
+            "app": {"disk": app_disk, "latest": app_latest,
+                    "update_available": version_is_newer(app_latest, app_disk)},
+            "engine": {"disk": engine_disk, "latest": engine_latest,
+                       "update_available": version_is_newer(engine_latest, engine_disk)},
+        })
+
+
 class EngineStatusView(HomeAssistantView):
     """GET: the panel engine's version state — on disk vs the latest
     published (P403: the engine has its OWN update channel)."""
@@ -2995,6 +3027,7 @@ def async_register_ui(hass: HomeAssistant, entry_id: str) -> None:
         DownloadSpecialFullView,
         TasmotaMigrationView,
         SelfUpdateView,
+        UpdateStatusView,
         EngineStatusView,
         EngineUpdateView,
         ReorderRoomsView,

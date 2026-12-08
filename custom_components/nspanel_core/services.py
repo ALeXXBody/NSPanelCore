@@ -42,6 +42,8 @@ _LATEST_ASSET = ("https://github.com/ALeXXBody/NSPanelCore/"
                  "releases/latest/download/nspanel_core.zip")
 _ENGINE_MANIFEST = ("https://github.com/ALeXXBody/NSPanelCore/"
                     "releases/latest/download/engine-manifest.json")
+_APP_MANIFEST = ("https://github.com/ALeXXBody/NSPanelCore/"
+                 "releases/latest/download/app-manifest.json")
 _ENGINE_ASSET = ("https://github.com/ALeXXBody/NSPanelCore/"
                  "releases/latest/download/nspanel_core_engine.zip")
 
@@ -79,6 +81,36 @@ def engine_version(component_dir: str) -> str:
             return str(json.load(f).get("version", ""))
     except OSError:
         return ""  # missing (a Marketplace update removed it) — P403
+
+
+def latest_app_version() -> str:
+    """The newest integration version published on the releases."""
+    import json
+    with urllib.request.urlopen(_APP_MANIFEST, timeout=30) as resp:
+        return str(json.loads(resp.read().decode("utf-8")).get("version", ""))
+
+
+def app_version(component_dir: str) -> str:
+    """The on-disk integration version (the component manifest)."""
+    import json
+    try:
+        with open(os.path.join(component_dir, "manifest.json")) as f:
+            return str(json.load(f).get("version", ""))
+    except OSError:
+        return ""
+
+
+def version_is_newer(latest: str, disk: str) -> bool:
+    """True when latest > disk (the numeric semver-ish compare)."""
+    try:
+        lp = [int(x) for x in str(latest).split(".")]
+        dp = [int(x) for x in str(disk).split(".")]
+    except ValueError:
+        return bool(latest and latest != disk)
+    n = max(len(lp), len(dp))
+    lp += [0] * (n - len(lp))
+    dp += [0] * (n - len(dp))
+    return lp > dp
 
 
 def latest_engine_version() -> str:

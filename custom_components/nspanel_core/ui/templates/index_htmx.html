@@ -27,15 +27,12 @@
 <div class="flex flex-wrap justify-between items-center">
   <div class="flex justify-between items-center">
     <span class="font-medium text-2xl me-2">NSPanels</span>
-    <!-- P403: the SPLIT update channels — the integration (the whole
-         app) via the Marketplace / this instant swap; the PANEL ENGINE
-         (nxwright + the HMI kit + the compiler runtime + the stock
-         TFTs) via the integration's own bulk swap. -->
-    <button class="btn btn-sm" id="app_update_btn" onclick="appSelfUpdate(this)"
-            title="Update the NSPanel Core integration itself">
-      <span class="mdi mdi-arrow-up-bold-circle me-1"></span>Update integration
-    </button>
+    <!-- P403/P406 (the user): THE SPLIT — the integration updates via
+         the MARKETPLACE ONLY (no button: "Update integration button is
+         useless"); the PANEL ENGINE updates via the integration, and
+         its button appears ONLY when there is an update. -->
     <button class="btn btn-sm" id="engine_update_btn" onclick="engineSelfUpdate(this)"
+            style="display:none"
             title="Update the panel engine (the compiler, the HMI kit, the stock graphics)">
       <span class="mdi mdi-cog-outline me-1"></span>Update panel engine
     </button>
@@ -141,6 +138,24 @@ function nspanelDiscoveredAction(action, p, btn) {
 }
 /* P397: the app's own self-update — the bulk swap, no Marketplace copy.
  * The manager's gated HTTP endpoint: the session cookie authenticates it. */
+/* P406 (the user: the buttons "should show only when there is an
+ * update"): both buttons start HIDDEN; the status check reveals only
+ * the channel that is actually behind. */
+(function nspanelUpdateStatusCheck() {
+  document.addEventListener("DOMContentLoaded", async function () {
+    try {
+      const st = await nspanelFetch("/nspanel_core/api/update_status").then(function (x) { return x.json(); });
+      // P406: ONLY the engine button — the integration's channel is the
+      // Marketplace (no button, the user's explicit design)
+      const engBtn = document.getElementById("engine_update_btn");
+      if (st.engine && st.engine.update_available && engBtn) {
+        engBtn.style.display = "";
+        engBtn.title = "Update the panel engine: v" + st.engine.disk + " -> v" + st.engine.latest;
+      }
+    } catch (e) { /* the status is best-effort — the buttons stay hidden */ }
+  });
+})();
+
 async function engineSelfUpdate(btn) {
   btn.disabled = true;
   btn.textContent = "Checking…";
@@ -162,21 +177,6 @@ async function engineSelfUpdate(btn) {
   }
 }
 
-async function appSelfUpdate(btn) {
-  btn.disabled = true;
-  btn.textContent = "Updating…";
-  try {
-    const r = await nspanelFetch("/nspanel_core/api/self_update", {
-      method: "POST", credentials: "same-origin"
-    }).then(function (x) { return x.json(); });
-    btn.textContent = "Updated to v" + (r.version || "?") + " — reload to activate";
-    setTimeout(function () { location.reload(); }, 4000);
-  } catch (e) {
-    btn.disabled = false;
-    btn.textContent = "Update app";
-    alert("The update failed: " + (e && e.message || e));
-  }
-}
 
 function nspanelRefreshDiscovery() {
   nspanelFetch("/nspanel_core/api/discovered_panels", { credentials: "same-origin" })
