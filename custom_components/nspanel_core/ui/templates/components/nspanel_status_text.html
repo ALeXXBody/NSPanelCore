@@ -7,13 +7,17 @@
     element.state = data.state;
     element.update_progress = data.update_progress;
   })
+  /* P391: the family is server-rendered (the version shape). */
+  var txt = document.getElementById(`nspanel-status-text-{{ nspanel.data.id }}`);
+  if (txt) txt.family = "{{ nspanel.data.firmware_family }}";
 
   define({
     tag: "nspanel-status-text",
     nspanel_id: '',
     state: '',
+    family: '',
     update_progress: '',
-    render: ({id, name, state, update_progress}) => {
+    render: ({id, name, state, family, update_progress}) => {
       if (state == "online") {
         return html``; // Nothing should be displayed when online.
       } else if (state == "offline") {
@@ -50,6 +54,14 @@
         return html`
             <span class="flex items-end justify-end text-right italic font-light text-sm">
                 Updating TFT, ${update_progress}%
+            </span>
+        `;
+      } else if (family == "nspanel_manager") {
+        /* P391 (user: the migration offer must be ON the card): the
+         * foreign firmware state - the flash offer is on the card. */
+        return html`
+            <span class="flex items-end justify-end text-right italic font-light text-sm text-error font-semibold">
+                Different firmware — flash Special to migrate
             </span>
         `;
       } else {

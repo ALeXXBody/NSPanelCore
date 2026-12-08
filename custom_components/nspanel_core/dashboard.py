@@ -392,6 +392,9 @@ def _panels_context(manager) -> list[dict]:
                 "ip_address": "",
                 "ip": (manager._last_telemetry.get(panel.mac, {}) or {}).get("ip", ""),
                 "fw_version": panel.version,
+                # P391 (user: the migration offer must be ON the card): the
+                # firmware family drives the red bar + the flash offer.
+                "firmware_family": panel.firmware_family,
             },
         })
     return out

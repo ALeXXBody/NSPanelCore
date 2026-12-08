@@ -7,14 +7,30 @@
     element.state = data.state;
     element.update_progress = data.update_progress;
   })
+  /* P391: the family is server-rendered (the panel's version shape). */
+  var hdr = document.getElementById(`nspanel-status-header-{{ nspanel.data.id }}`);
+  if (hdr) hdr.family = "{{ nspanel.data.firmware_family }}";
 
   define({
     tag: "nspanel-status-header",
     nspanel_id: '',
     name: '',
     state: '',
+    family: '',
     update_progress: '',
-    render: ({id, name, state, update_progress}) => {
+    render: ({id, name, state, family, update_progress}) => {
+      /* P391 (user: "the card should have a red upper bar"): the NSPanel
+       * Manager family = the migration-needed state -> the RED bar, so a
+       * new user sees it WITHOUT opening the card. */
+      if (family == "nspanel_manager") {
+        return html`
+            <div class="min-h-1 overflow-hidden w-full transition-all ease-linear duration-300 bg-error animate-pulse" id="panel_header-${id}"></div>
+        `;
+      } else if (family == "special") {
+        return html`
+            <div class="min-h-1 overflow-hidden w-full transition-all ease-linear duration-300 bg-info animate-pulse" id="panel_header-${id}"></div>
+        `;
+      }
       if (state == "online") {
         return html`
             <div class="min-h-1 overflow-hidden w-full transition-all ease-linear duration-300 bg-success" id="panel_header-${id}"></div>

@@ -49,7 +49,7 @@ def test_the_special_panel_offer_is_the_core_firmware():
 def test_the_panel_list_shows_both_offers():
     html = (REPO / "custom_components" / "nspanel_core" / "ui" /
             "templates" / "partial" / "nspanel_index_view_htmx.html").read_text()
-    assert "NSPanel Manager firmware — flash Special to migrate" in html
+    assert "Different firmware — flash Special to migrate" in html
     assert "NSPanel Core Special — flash Core to complete the migration" in html
 
 
