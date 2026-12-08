@@ -100,9 +100,14 @@ def test_edit_page_shows_the_migration_notice():
 
 
 def test_panel_list_shows_the_distinct_status_badge():
+    """P398 (user: the same-size cards): the badge block is GONE — the red
+    status text in the status-text component IS the offer."""
     html = (REPO / "custom_components" / "nspanel_core" / "ui" / "templates" /
-            "partial" / "nspanel_index_view_htmx.html").read_text()
-    assert "Different firmware — flash Special to migrate" in html  # P391: the offer is ON the card
+            "components" / "nspanel_status_text.html").read_text()
+    assert "Different firmware" in html  # the red status text IS the offer
+    partial = (REPO / "custom_components" / "nspanel_core" / "ui" / "templates" /
+               "partial" / "nspanel_index_view_htmx.html").read_text()
+    assert "badge-error" not in partial  # the height-adding badge block is gone
 
 
 def test_accept_adds_the_inbox_message_for_the_foreign_family():

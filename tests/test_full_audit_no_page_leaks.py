@@ -68,15 +68,19 @@ def _app_hass(mgr):
     ("/nspanel_core/edit/7", "EditPanelView"),
     ("/nspanel_core/rooms/1", "EditRoomView"),
 ])
-def test_no_panel_data_without_credential(path, cls):
+def test_page_serves_without_credential_p398(path, cls):
+    """P398 (the no-auth model): the pages serve WITHOUT a credential —
+    the auth layer is REMOVED by the user's explicit order (the Home
+    Climate pattern). No view may return 401 for a credential-less
+    request anymore."""
     mgr = _mgr()
     with __import__("unittest").mock.patch.object(D, "_manager", return_value=mgr):
         view = getattr(D, cls)()
         kwargs = {"panel_id": "7"} if cls == "EditPanelView" else {"room_id": "1"}
-        resp = _run(view.get(_req(path), **kwargs))
-    assert resp.status == 401
-    body = str(getattr(resp, "text", ""))
-    assert "KitchenPanel" not in body, f"{cls} leaked panel data without a credential"
+        # the match_info the views now reach (the 401 short-circuit is gone)
+        match = {"panel_id": "7", "room_id": "1"} if cls == "EditPanelView" else {"room_id": "1"}
+        resp = _run(view.get(_req(path, match=match), **kwargs))
+    assert resp.status != 401, f"{cls} still demands authentication"
 
 
 def test_settings_denied_tab_receives_ignored_macs():

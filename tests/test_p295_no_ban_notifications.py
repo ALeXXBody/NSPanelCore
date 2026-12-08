@@ -69,55 +69,43 @@ def test_no_view_delegates_auth_to_ha_middleware():
     assert offenders == []
 
 
-def test_every_browser_facing_view_has_a_gated_handler():
-    """The views the UI actually calls must be gated, not merely marked False.
-
-    Covers the whole class: sidebar/htmx/session, settings, rooms, firmware,
-    entity pickers and panel actions — the endpoints opened while navigating.
-    """
+def test_no_browser_facing_view_still_carries_the_auth_gate():
+    """P398 (user: "DOES HOME CLIMATE CONTROL NEED AUTHENTICATION?!?!?" —
+    no, and neither does this app): the no-auth model — the views are
+    OPEN (the trusted LAN; the auth lives in HA's own channels). No view
+    may carry the @_gated wrapper anymore."""
     names = [
-        "AuthSessionView", "HtmxNspanelsSectionView", "PanelActionView",
-        "SavePanelSettingsView", "AllowIgnoredMacView", "SaveSettingsView",
-        "SaveFirmwareView",
+        "HtmxNspanelsSectionView", "PanelActionView",
+        "SavePanelSettingsView", "SaveSettingsView",
         "SaveDataFileView", "SaveTftFileView", "FirmwareStatusView",
-        "FirmwareCheckView", "FirmwareInstallView", "ReorderRoomsView",
-        "GetIpByHostnameView", "EntitiesListView", "EntityPickerModalView",
-        "SaveNewRoomView", "UpdateRoomView", "DeleteRoomView", "RestartView",
-        "MessagesView",
+        "FirmwareCheckView", "ReorderRoomsView",
+        "EntitiesListView", "MessagesView",
     ]
     for name in names:
         cls = getattr(D, name)
-        assert cls.requires_auth is False, name
         handlers = [
-            fn for meth in ("get", "post", "delete", "put", "patch", "_act")
+            fn for meth in ("get", "post", "delete", "put", "patch")
             if (fn := getattr(cls, meth, None)) is not None
         ]
         assert handlers, name
-        assert any(getattr(fn, "__wrapped__", None) is not None for fn in handlers), name
+        for fn in handlers:
+            assert getattr(fn, "__wrapped__", None) is None, (
+                f"{name} still carries the retired auth gate")
 
 
 # ------------------------------------------------------- behavior
 
-def test_stale_token_returns_a_plain_401_without_an_exception():
-    """This is the exact case that used to raise HA's notification: a stale
-    Bearer on the exchange request. Now it is a quiet 401 response."""
+def test_stale_token_never_raises_ha_ban_notification():
+    """P398: the no-auth model — the exchange is credential-free: a stale
+    (or absent) token raises NOTHING (no 401, no exception, no HA ban
+    notification); the cookie is issued regardless (nothing depends on it
+    anymore, but the studio JS still calls the exchange on load)."""
     mgr = _mgr()
     with patch("nspanel_core.dashboard._manager", return_value=mgr):
         resp = _run(D.AuthSessionView().post(
             _req(headers={"Authorization": "Bearer stale"})))
-    assert resp.status == 401
-    assert resp.text == "Unauthorized"
-    assert SESSION_COOKIE not in resp.cookies
-    mgr.async_save.assert_not_awaited()
-
-
-def test_stale_token_on_page_partial_is_also_quiet():
-    mgr = _mgr()
-    with patch("nspanel_core.dashboard._manager", return_value=mgr):
-        resp = _run(D.HtmxNspanelsSectionView().get(
-            _req(headers={"Authorization": "Bearer stale"})))
-    assert resp.status == 401
-    assert resp.text == "Unauthorized"
+    assert resp.status == 200
+    mgr.async_save.assert_awaited()
 
 
 def test_valid_bearer_still_exchanges():

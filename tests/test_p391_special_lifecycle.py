@@ -47,10 +47,18 @@ def test_the_special_panel_offer_is_the_core_firmware():
 
 
 def test_the_panel_list_shows_both_offers():
-    html = (REPO / "custom_components" / "nspanel_core" / "ui" /
-            "templates" / "partial" / "nspanel_index_view_htmx.html").read_text()
-    assert "Different firmware — flash Special to migrate" in html
-    assert "NSPanel Core Special — flash Core to complete the migration" in html
+    """P398 (user: the same-size cards): the badge block is GONE — the
+    red status text in the status-text component IS the manager-family
+    offer; the special-family offer lives on the edit page."""
+    txt = (REPO / "custom_components" / "nspanel_core" / "ui" /
+           "templates" / "components" / "nspanel_status_text.html").read_text()
+    assert "Different firmware — flash Special to migrate" in txt
+    edit = (REPO / "custom_components" / "nspanel_core" / "ui" /
+            "templates" / "edit_nspanel.html").read_text()
+    assert "Flash Core firmware (complete the migration)" in edit
+    partial = (REPO / "custom_components" / "nspanel_core" / "ui" /
+               "templates" / "partial" / "nspanel_index_view_htmx.html").read_text()
+    assert "badge-error" not in partial  # the height-adding badge block is gone
 
 
 def test_the_serving_is_family_aware():

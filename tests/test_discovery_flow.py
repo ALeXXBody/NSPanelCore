@@ -71,12 +71,14 @@ class _FakeResp:
 # ------------------------------------------------------------ discovery view
 
 
-async def test_discovered_panels_requires_credential():
+async def test_discovered_panels_serves_without_any_credential():
+    """P398 (the no-auth model): the identity check is GONE — the view
+    serves even when the old auth helper would deny."""
     mgr = _mgr()
     with patch.object(D, "_manager", return_value=mgr):
         with patch.object(D, "_nspanel_auth_ok", AsyncMock(return_value=False)):
             resp = await D.DiscoveredPanelsView().get(_req())
-    assert resp.status == 401
+    assert resp.status != 401
 
 
 
@@ -97,13 +99,14 @@ async def test_discovered_panels_returns_manager_results():
 # ------------------------------------------------------------- accept/decline
 
 
-async def test_accept_requires_credential():
+async def test_accept_serves_without_any_credential():
+    """P398 (the no-auth model): the accept proceeds with NO credential."""
     mgr = _mgr()
     with patch.object(D, "_manager", return_value=mgr):
         with patch.object(D, "_nspanel_auth_ok", AsyncMock(return_value=False)):
             resp = await D.DiscoveredPanelActionView().post(
                 _req({"action": "accept", "address": "192.168.50.23", "hostname": "KitchenPanrl"}))
-    assert resp.status == 401
+    assert resp.status != 401
 
 
 

@@ -41,16 +41,40 @@ class NSPanelCorePanel extends HTMLElement {
   }
 
   _applyToken(t) {
-    /* P395 (user: "I'm sick and tired of your HA auth token"): the UI
-     * rides the session cookie — no token forwarding, no cookie writes,
-     * no postMessage. The machinery here is retired. */
+    if (!t || t === this._liveToken) return;
+    this._liveToken = t;
+    this._pushToken();
+    try {
+      document.cookie = "nspanel_token=" + encodeURIComponent(t) +
+        "; path=/; max-age=3600; SameSite=Strict";
+    } catch (e) {}
+    this._exchangeSession(t);
+    if (this._frame) {
+      const want = "/nspanel_core/ui?ha_token=" + encodeURIComponent(t);
+      try {
+        const cur = this._frame.src || "";
+        if (cur.indexOf("ha_token=") === -1 ||
+            decodeURIComponent((cur.split("ha_token=")[1] || "").split("&")[0]) !== t) {
+          this._frame.src = want;
+        }
+      } catch (e2) { this._frame.src = want; }
+    }
   }
 
   set hass(h) {
-    /* P395 (user: "I'm sick and tired of your HA auth token"): the token
-     * chase is RETIRED — the UI page loads immediately and rides the
-     * session cookie for every same-origin request, exactly like the
-     * Home Climate app rides its panel. */
+    try {
+      this._hassRef = h;  // P311: the poll re-reads the LIVE auth later
+      const t = this._extractToken(h);
+      if (t) {
+        this._applyToken(t);
+      } else if (h && h.auth && !this._tokenFetchInFlight) {
+        this._tokenFetchInFlight = true;
+        this._refreshTokenFromHass(h).then((tok) => {
+          this._tokenFetchInFlight = false;
+          if (tok) this._applyToken(tok);
+        }).catch(() => { this._tokenFetchInFlight = false; });
+      }
+    } catch (e) {}
   }
 
   connectedCallback() {
@@ -60,20 +84,51 @@ class NSPanelCorePanel extends HTMLElement {
     this.style.cssText = "display:block;width:100%;height:100%;min-height:100vh;";
 
     const iframe = document.createElement("iframe");
-    /* P395: the iframe loads the UI DIRECTLY — the session cookie carries
-     * the auth; no token, no URL parameter, no waiting. */
-    iframe.src = "/nspanel_core/ui";
+    /* P311: WITHOUT embed_iframe, HA assigns the LIVE hass to THIS element
+     * (its own contract — verified in the frontend bundle:
+     *   d(s, {panel, hass: this.hass, narrow, route})).
+     * The token is therefore guaranteed in the app and in the browser —
+     * never load the gated page before it arrives; `set hass` points the
+     * iframe. The 10 s fallback covers a hass that never lands. */
+    iframe.src = this._liveToken
+      ? "/nspanel_core/ui?ha_token=" + encodeURIComponent(this._liveToken)
+      : "about:blank";
     iframe.title = "NSPanel Core";
     iframe.style.cssText = "border:0;width:100%;height:100%;min-height:100vh;display:block;";
     iframe.setAttribute("allowfullscreen", "");
     this._frame = iframe;
-
+    iframe.addEventListener("load", () => {
+      try { this._pushToken(); } catch (e) {}
+    });
     this.appendChild(iframe);
     /* P311: the app delivers its token LATE. Keep reading the LIVE hass
      * and try async refresh/getAccessToken until we have a token. The
      * public shell still loads immediately and can self-authenticate. */
-    /* P395: the token poll is retired with the rest of the chase — the
-     * iframe loaded the UI directly above. */
+    this._pollStart = Date.now();
+    this._tokenPoll = setInterval(() => {
+      try {
+        const h = this._hassRef;
+        const t = this._extractToken(h);
+        if (t) {
+          this._applyToken(t);
+          clearInterval(this._tokenPoll);
+          return;
+        }
+        if (h && h.auth && !this._tokenFetchInFlight) {
+          this._tokenFetchInFlight = true;
+          this._refreshTokenFromHass(h).then((tok) => {
+            this._tokenFetchInFlight = false;
+            if (tok) this._applyToken(tok);
+          }).catch(() => { this._tokenFetchInFlight = false; });
+        }
+        if (Date.now() - this._pollStart > 120000) clearInterval(this._tokenPoll);
+      } catch (e) {}
+    }, 1500);
+    if (!this._liveToken) {
+      // the shell is PUBLIC and self-authenticates (the bridges) — a
+      // tokenless load is no longer a dead end
+      iframe.src = "/nspanel_core/ui";
+    }
   }
 
   _exchangeSession(token) {

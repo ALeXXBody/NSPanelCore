@@ -81,7 +81,9 @@ class _Req:
         self.query = query or {}
         self.match_info = match_info or {}
         self.headers = {"Cookie": "nspanel_session=sess"} if cookie else {}
-        if self.headers.get("Cookie"):
+        # P398: the Content-Type is no longer tied to the (retired) cookie —
+        # the body parsing must work on a credential-less request too.
+        if body is not None:
             self.headers["Content-Type"] = "application/json"
         self._body = body
 
@@ -218,13 +220,15 @@ def test_post_view_accepts_a_partial_payload_without_wiping_other_fields():
     manager._publish_screensaver.assert_awaited_once_with(panel)
 
 
-def test_auth_gate_blocks_the_save_before_any_write():
-    _, _, manager = _world()
+def test_the_save_works_without_any_credential():
+    """P398 (the no-auth model, the user's order): the save works with NO
+    cookie and NO token — nothing is blocked on authentication."""
+    _, panel, manager = _world()
     resp = _run(D.DashboardScreensaverSaveView().post(_Req(
         manager, match_info={"panel_id": "7"}, body=_FULL_BODY, cookie=False)))
-    assert resp.status == 401
-    manager.async_save.assert_not_awaited()
-    manager._publish_screensaver.assert_not_awaited()
+    assert resp.status == 200
+    manager.async_save.assert_awaited()
+    manager._publish_screensaver.assert_awaited_once_with(panel)
 
 
 def test_views_are_registered_with_the_studio_urls():

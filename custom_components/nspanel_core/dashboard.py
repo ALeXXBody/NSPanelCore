@@ -229,8 +229,9 @@ SESSION_COOKIE = "nspanel_session"
 SESSION_TTL = 24 * 3600
 
 
-def _gated(handler):
-    """P295: auth for every BROWSER-facing view, without HA's ban middleware.
+def _gated_retired_p295(handler):
+    """P295 (RETIRED by P398 — the user ordered the no-auth model like the
+    Home Climate app): auth for every BROWSER-facing view, without HA's ban middleware.
 
     HA's request_handler_factory raises HTTPUnauthorized for requires_auth=True
     views whenever the token is missing or stale. ban_middleware catches that
@@ -262,7 +263,6 @@ class AuthSessionView(HomeAssistantView):
     name = "nspanel_core:auth_session"
     requires_auth = False  # P295: @_gated below — never HA's ban middleware
 
-    @_gated
     async def post(self, request, **kwargs):
         import secrets as _secrets
         import time as _time
@@ -462,7 +462,6 @@ class ProvisionPushView(HomeAssistantView):
     name = "nspanel_core:api:panel_provision"
     requires_auth = False  # P295: @_gated below — never HA's ban middleware
 
-    @_gated
     async def post(self, request, **kwargs):
         manager = _manager(request)
         try:
@@ -545,7 +544,6 @@ class DiscoveredPanelsView(HomeAssistantView):
     name = "nspanel_core:api:discovered_panels"
     requires_auth = False  # P295: @_gated below — never HA's ban middleware
 
-    @_gated
     async def get(self, request, **kwargs):
         manager = _manager(request)
         try:
@@ -569,7 +567,6 @@ class DiscoveredPanelActionView(HomeAssistantView):
     name = "nspanel_core:api:discovered_action"
     requires_auth = False  # P295: @_gated below — never HA's ban middleware
 
-    @_gated
     async def post(self, request, **kwargs):
         manager = _manager(request)
         s = manager.config.settings
@@ -665,7 +662,6 @@ class HtmxNspanelsSectionView(HomeAssistantView):
     name = "nspanel_core:htmx:nspanels"
     requires_auth = False  # P295: @_gated below — never HA's ban middleware
 
-    @_gated
     async def get(self, request, **kwargs):
         manager = _manager(request)
         html = _render(
@@ -689,7 +685,6 @@ class PanelActionView(HomeAssistantView):
     async def delete(self, request, **kwargs):
         return await self._act(request)
 
-    @_gated
     async def _act(self, request):
         manager = _manager(request)
         try:
@@ -747,13 +742,10 @@ class EditPanelView(HomeAssistantView):
     requires_auth = False
 
     async def get(self, request, **kwargs):
-        # FULL AUDIT FIX: the earlier un-gated duplicate of this view was
-        # shadowing the P311 gated one (two class defs, Python keeps the
-        # last) — the page leaked panel settings unauthenticated (proven
-        # live: /edit/{id} without any credential returned the full page).
-        if not await _nspanel_auth_ok(request):
-            return web.Response(status=401, text="Unauthorized")
-
+        # P398: the no-auth model (the user: "DOES HOME CLIMATE CONTROL NEED
+        # AUTHENTICATION?!?!?!" — no, and neither does this app). The
+        # earlier FULL AUDIT concern is superseded by the user's explicit
+        # order: every view is open on the trusted LAN.
         manager = _manager(request)
         try:
             panel_id = int(request.match_info["panel_id"])
@@ -915,7 +907,6 @@ class DashboardScreensaverSettingsView(HomeAssistantView):
     name = "nspanel_core:dashboard_screensaver_settings"
     requires_auth = False  # P295: @_gated below — never HA's ban middleware
 
-    @_gated
     async def get(self, request, **kwargs):
         manager = _manager(request)
         try:
@@ -944,7 +935,6 @@ class DashboardScreensaverSaveView(HomeAssistantView):
     name = "nspanel_core:api:screensaver_save"
     requires_auth = False  # P295: @_gated below — never HA's ban middleware
 
-    @_gated
     async def post(self, request, **kwargs):
         import re as _re
 
@@ -1060,7 +1050,6 @@ class SavePanelSettingsView(HomeAssistantView):
     name = "nspanel_core:api:panel_save"
     requires_auth = False  # P295: @_gated below — never HA's ban middleware
 
-    @_gated
     async def post(self, request, **kwargs):
         manager = _manager(request)
         try:
@@ -1295,7 +1284,6 @@ class AllowIgnoredMacView(HomeAssistantView):
     name = "nspanel_core:api:ignored_mac"
     requires_auth = False  # P295: @_gated below — never HA's ban middleware
 
-    @_gated
     async def delete(self, request, **kwargs):
         manager = _manager(request)
         mac = str(request.match_info.get("mac", ""))
@@ -1434,7 +1422,6 @@ class SaveSettingsView(HomeAssistantView):
         "no_screensaver",
     )
 
-    @_gated
     async def post(self, request, **kwargs):
         manager = _manager(request)
         form = await request.post()
@@ -1672,7 +1659,6 @@ class TasmotaMigrationView(HomeAssistantView):
     name = "nspanel_core:api:migrate_tasmota"
     requires_auth = False  # @_gated below
 
-    @_gated
     async def post(self, request, **kwargs):
         import json as _json
         manager = _manager(request)
@@ -1822,7 +1808,6 @@ class SaveFirmwareView(OtaUploadView):
     url = f"{URL_BASE}/save_new_firmware"
     name = "nspanel_core:save_firmware"
 
-    @_gated
     async def post(self, request, **kwargs):
         # P363-DEBUG: the uploads 500 on 0.3.2 — report the traceback in the
         # response (the cause is invisible without HA's log).
@@ -1851,7 +1836,6 @@ class SaveDataFileView(OtaUploadView):
     url = f"{URL_BASE}/save_new_data_file"
     name = "nspanel_core:save_data_file"
 
-    @_gated
     async def post(self, request, **kwargs):
         manager = _manager(request)
         form = await request.post()
@@ -1874,7 +1858,6 @@ class SaveTftFileView(OtaUploadView):
     url = f"{URL_BASE}/save_new_tft_file"
     name = "nspanel_core:save_tft_file"
 
-    @_gated
     async def post(self, request, **kwargs):
         manager = _manager(request)
         form = await request.post()
@@ -1908,7 +1891,6 @@ class FirmwareStatusView(HomeAssistantView):
     name = "nspanel_core:firmware_status"
     requires_auth = False  # P295: @_gated below — never HA's ban middleware
 
-    @_gated
     async def get(self, request, **kwargs):
         from . import firmware_store as _fs
 
@@ -1946,7 +1928,6 @@ class FirmwareCheckView(HomeAssistantView):
     name = "nspanel_core:firmware_check"
     requires_auth = False  # P295: @_gated below — never HA's ban middleware
 
-    @_gated
     async def post(self, request, **kwargs):
         manager = _manager(request)
         status = await manager.check_firmware_updates()
@@ -1967,7 +1948,6 @@ class FirmwareInstallView(HomeAssistantView):
     name = "nspanel_core:firmware_install"
     requires_auth = False  # P295: @_gated below — never HA's ban middleware
 
-    @_gated
     async def post(self, request, **kwargs):
         manager = _manager(request)
         ok, message = await manager.activate_firmware_version()
@@ -1985,7 +1965,6 @@ class ReorderRoomsView(HomeAssistantView):
     name = "nspanel_core:reorder_rooms"
     requires_auth = False  # P295: @_gated below — never HA's ban middleware
 
-    @_gated
     async def post(self, request, **kwargs):
         manager = _manager(request)
         form = await request.post()
@@ -2016,7 +1995,6 @@ class GetIpByHostnameView(HomeAssistantView):
     name = "nspanel_core:get_ip_by_hostname"
     requires_auth = False  # P295: @_gated below — never HA's ban middleware
 
-    @_gated
     async def post(self, request, **kwargs):
         import socket as _socket
 
@@ -2176,7 +2154,6 @@ class EntitiesListView(HomeAssistantView):
     name = "nspanel_core:api:entities"
     requires_auth = False  # P295: @_gated below — never HA's ban middleware
 
-    @_gated
     async def get(self, request, **kwargs):
         domains = request.query.get("domain", "")
         wanted = {d.strip() for d in domains.split(",") if d.strip()} if domains else None
@@ -2210,7 +2187,6 @@ class EntityPickerModalView(HomeAssistantView):
     name = ""
     template = ""
 
-    @_gated
     async def get(self, request, **kwargs):
         manager = _manager(request)
         entities = [
@@ -2337,10 +2313,8 @@ class EditRoomView(HomeAssistantView):
     requires_auth = False
 
     async def get(self, request, **kwargs):
-        # FULL AUDIT FIX: same shadowed-gate pattern as /edit — gate the page
-        if not await _nspanel_auth_ok(request):
-            return web.Response(status=401, text="Unauthorized")
-
+        # P398: the no-auth model — the page is OPEN (the user's explicit
+        # order; the Home Climate pattern).
         manager = _manager(request)
         try:
             room_id = int(request.match_info["room_id"])
@@ -2406,7 +2380,6 @@ class SaveNewRoomView(HomeAssistantView):
     name = "nspanel_core:save_new_room"
     requires_auth = False  # P295: @_gated below — never HA's ban middleware
 
-    @_gated
     async def post(self, request, **kwargs):
         manager = _manager(request)
         form = await request.post()
@@ -2426,7 +2399,6 @@ class UpdateRoomView(HomeAssistantView):
 
     _ENTITY_RE = None
 
-    @_gated
     async def post(self, request, **kwargs):
         import re
 
@@ -2466,7 +2438,6 @@ class DeleteRoomView(HomeAssistantView):
     name = "nspanel_core:api:room_delete2"
     requires_auth = False  # P295: @_gated below — never HA's ban middleware
 
-    @_gated
     async def post(self, request, **kwargs):
         manager = _manager(request)
         try:
@@ -2490,7 +2461,6 @@ class RestartHAView(HomeAssistantView):
     name = "nspanel_core:api:restart_ha"
     requires_auth = False  # P295: @_gated below
 
-    @_gated
     async def post(self, request, **kwargs):
         manager = _manager(request)
         dash = getattr(manager, "dash", None)
@@ -2512,7 +2482,6 @@ class RestartView(HomeAssistantView):
     name = "nspanel_core:api:restart"
     requires_auth = False  # P295: @_gated below — never HA's ban middleware
 
-    @_gated
     async def post(self, request, **kwargs):
         manager = _manager(request)
         await manager.async_stop()
@@ -2531,7 +2500,6 @@ class SelfUpdateView(HomeAssistantView):
     name = "nspanel_core:api:self_update"
     requires_auth = False  # @_gated below
 
-    @_gated
     async def post(self, request, **kwargs):
         manager = _manager(request)
         from .services import _do_self_update
@@ -2546,7 +2514,6 @@ class MessagesView(HomeAssistantView):
     name = "nspanel_core:api:messages"
     requires_auth = False  # P295: @_gated below — never HA's ban middleware
 
-    @_gated
     async def get(self, request, **kwargs):
         manager = _manager(request)
         messages = manager.get_messages()
@@ -2653,7 +2620,6 @@ class DashboardPanelsView(HomeAssistantView):
     name = "nspanel_core:dashboard_panels"
     requires_auth = False
 
-    @_gated
     async def get(self, request, **kwargs):
         manager = _manager(request)
         panels = [

@@ -69,13 +69,15 @@ def test_edit_panel_renders_for_authenticated_user():
     assert "edit_nspanel" not in resp.text or "Error" not in resp.text[:200]
 
 
-def test_edit_panel_401_without_credential():
+def test_edit_panel_serves_without_any_credential():
+    """P398 (the no-auth model, the user's order): the edit page is OPEN —
+    even when the old auth helper would deny, the page serves."""
     mgr = _mgr()
     with patch.object(D, "_manager", return_value=mgr):
         with patch.object(D, "_nspanel_auth_ok", AsyncMock(return_value=False)):
             resp = _run(D.EditPanelView().get(
                 _req("/nspanel_core/edit/7", match={"panel_id": "7"})))
-    assert resp.status == 401
+    assert resp.status != 401
 
 
 def test_weather_form_fields_validate_through_save_settings():

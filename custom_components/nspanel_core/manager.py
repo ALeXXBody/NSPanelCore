@@ -2304,10 +2304,17 @@ class NSPanelCoreManager:
 
         class _FamilyListener:
             def add_service(self, zc_, type_, name):
-                manager._record_esphome_panel(name)
+                # the TXT records (project_name) travel with the service —
+                # resolve the cached info (zeroconf's own thread, NOT the
+                # HA loop; a short timeout, the records are usually cached).
+                try:
+                    info = zc_.get_service_info(type_, name, timeout=2000)
+                except Exception:  # noqa: BLE001 — the discovery is best-effort
+                    info = None
+                manager._record_esphome_panel(name, info)
 
             def update_service(self, zc_, type_, name):
-                manager._record_esphome_panel(name)
+                self.add_service(zc_, type_, name)
 
             def remove_service(self, zc_, type_, name):
                 pass
@@ -2317,12 +2324,39 @@ class NSPanelCoreManager:
         )
         _LOGGER.info("ESPHome discovery browser running on %s", esphome_type)
 
-    def _record_esphome_panel(self, name: str) -> None:
+    # P398 (user: "FIND THE INFO!!! what devices I have is irrelevant"): the
+    # NSPanel discriminator is the device's OWN mDNS declaration, not the
+    # node name. The ESPHome mDNS TXT record `project_name` (format
+    # author.project_name) is set by the NSPanel firmwares themselves:
+    #   - Blackymas NSPanel HA Blueprint: esphome/nspanel_esphome_base.yaml
+    #     → project: name: Blackymas.NSPanel_HA_Blueprint
+    #   - NSPanel Easy: esphome/nspanel_esphome_base.yaml
+    #     → project: name: edwardtfn.NSPanel-Easy
+    # (verified in both repos; ESPHome exposes project.name via mDNS —
+    # docs: esphome.io "Project information ... exposed via ... mDNS").
+    # Other ESPHome devices have NO project_name or a different project —
+    # they are NOT panels and are filtered out. A NEW NSPanel ESPHome
+    # project with "nspanel" in its declared project name is also matched
+    # (the suffix check after the author dot).
+    _NSPANEL_PROJECT_TOKENS = ("nspanel", "nspanel_ha_blueprint", "nspanel-easy")
+
+    def _record_esphome_panel(self, name: str, info=None) -> None:
         """P387: an ESPHome NSPanel advertised itself (_esphomelib._tcp).
 
-        The name carries the node (e.g. nspanel-living.local): the record
-        keys on it. The OTA client for this family is the phase-2 work —
+        P398: the filter is the device's declared mDNS TXT `project_name`
+        (Blackymas.NSPanel_HA_Blueprint / edwardtfn.NSPanel-Easy — the
+        devices self-declare), NOT the node name: every ESPHome device on
+        the network advertises _esphomelib, and other users have other
+        devices. The OTA client for this family is the phase-2 work —
         the honest status in the UI says the migration is coming."""
+        if info is not None:
+            project_name = ((info.properties or {}).get("project_name") or "").strip()
+            pl = project_name.lower()
+            # fail CLOSED: the known NSPanel projects ALWAYS declare
+            # project_name — a record without it (or with a different
+            # project) is NOT a panel, for every user.
+            if not any(tok in pl for tok in self._NSPANEL_PROJECT_TOKENS):
+                return
         node = (name or "").split(".")[0]
         if not node:
             return
