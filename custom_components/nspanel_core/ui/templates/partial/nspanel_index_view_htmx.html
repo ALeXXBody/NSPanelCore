@@ -10,6 +10,13 @@ stomp_subscribe("nspanel/{{ nspanel.data.mac_address }}/status", (frame) => {
     <div class="text-base-content rounded-b-box rounded-t-field overflow-hidden nspanel-box bg-base-100 shadow-xl" id="panel_status_box-{{ nspanel.data.id }}">
     <div class="">
         {% include 'components/nspanel_status_header.html' %}
+        {% if nspanel.data.firmware_family == 'nspanel_manager' %}
+        <!-- P388: the NSPanel Manager firmware - a distinct status, the
+             OTA actions don't apply (the migration needs a USB flash). -->
+        <div class="px-2 pb-1">
+            <span class="badge badge-warning badge-sm">NSPanel Manager firmware — needs USB flash to migrate</span>
+        </div>
+        {% endif %}
     </div>
     <div class="p-2">
         <!-- Hidden data values for the specific panel -->

@@ -69,6 +69,7 @@ def test_ota_trigger_defers_while_a_delivery_is_armed():
         published.append(payload)
 
     mgr._publish = _publish
+    mgr._publish_panel_command = lambda pnl, payload: M.NSPanelCoreManager._publish_panel_command(mgr, pnl, payload)
     _run(M.NSPanelCoreManager._maybe_trigger_firmware_ota(mgr, panel, {"md5_tft_file": ""}))
     # no dash -> the stock path behaves as before
     assert any('"tft_update"' in p for p in published), published

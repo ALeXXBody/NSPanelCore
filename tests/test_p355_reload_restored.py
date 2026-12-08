@@ -35,6 +35,7 @@ def _mgr(panel):
     mgr._panel_cmd_topic = lambda p, s: f"nspanel/{p.wifi_hostname or p.name}/{s}"
     mgr._register_accept_reply = lambda pnl: json.dumps({"command": "register_accept"})
     mgr._publish = AsyncMock()
+    mgr._publish_panel_command = lambda pnl, payload: M.NSPanelCoreManager._publish_panel_command(mgr, pnl, payload)
     mgr._publish_panel_status = AsyncMock()
     mgr._publish_panel_device_config = AsyncMock()
     mgr._publish_screensaver = AsyncMock()

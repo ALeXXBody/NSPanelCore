@@ -773,6 +773,7 @@ def _panel_settings_context(manager, panel) -> dict:
     panel_dict["ip_address"] = ""
     panel_dict["friendly_name"] = panel.name  # Django model used friendly_name
     panel_dict["mac_address"] = panel.mac  # MAC shown in settings header
+    panel_dict["firmware_family"] = panel.firmware_family  # P388
     panel_dict["room"] = {"id": panel.room_id}  # Django model used panel.room (FK)
     # Django FKs not used in integration; provide stubs so template attribute access is safe.
     class _Stub:
@@ -1364,7 +1365,8 @@ class SettingsView(HomeAssistantView):
             # the template's theme-controller block reads the default.
             theme="nspmwip",
             # denied tab context
-            nspanels=[asdict(p) for p in manager.config.panels],
+            nspanels=[dict(asdict(p), firmware_family=p.firmware_family)
+                      for p in manager.config.panels],  # P388
             # deleted panels (MACs the manager ignores) — the tab renders them
             ignored=list(getattr(s, "ignored_macs", []) or []),
             # weather tab context (names match the weather partial)

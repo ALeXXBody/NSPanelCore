@@ -61,6 +61,7 @@ def _evaluate(monkeypatch, report: dict) -> list[str]:
         published.append((topic, payload))
 
     mgr._publish = _publish
+    mgr._publish_panel_command = lambda pnl, payload: M.NSPanelCoreManager._publish_panel_command(mgr, pnl, payload)
     monkeypatch.setattr(
         M.NSPanelCoreManager,
         "_panel_cmd_topic",

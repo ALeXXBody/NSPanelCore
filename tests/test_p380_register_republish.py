@@ -29,6 +29,7 @@ def test_register_accept_republishes_the_screensaver_payload():
     mgr._panel_cmd_topic = MagicMock(return_value="nspanel/kitchen/command")
     mgr._register_accept_reply = MagicMock(return_value={"ok": 1})
     mgr._publish = AsyncMock()
+    mgr._publish_panel_command = lambda pnl, payload: M.NSPanelCoreManager._publish_panel_command(mgr, pnl, payload)
     mgr._publish_panel_device_config = AsyncMock()
     mgr._publish_screensaver = AsyncMock()
     mgr._maybe_trigger_firmware_ota_cooled = AsyncMock()

@@ -79,6 +79,18 @@
         <div class="block mt-2 rounded-lg bg-base-100 shadow-lg">
           {% include 'components/nspanel_reboot_button.html' %}
           {% include 'components/nspanel_visit_link.html' %}
+          {% if panel_info.data.firmware_family == 'nspanel_manager' %}
+          <!-- P388 (user: the Dressing panel doesn't flash): a panel on
+               the NSPanel Manager firmware speaks protobuf and has no OTA
+               command in its protocol - the Core's commands are no-ops.
+               Show the honest migration notice instead of dead buttons. -->
+          <div class="p-3 w-full border-solid border-b-2 border-base-300 text-amber-500">
+            <b>NSPanel Manager firmware detected.</b> This panel runs a
+            different firmware family and cannot take NSPanel Core's OTA
+            commands. Flash the NSPanel Core firmware to this panel via
+            USB; once it boots, it registers here and updates normally.
+          </div>
+          {% else %}
           <div onclick="stomp_send('nspanel/{{ panel_info.data.mac_address }}/command', 'firmware_update')" class="p-3 w-full border-solid border-b-2 border-base-300 hover:bg-base-300 cursor-pointer">
             <span class="mdi mdi-upload me-2"></span><span class="">Update firmware</span>
           </div>
@@ -88,6 +100,7 @@
           <div onclick="stomp_send('nspanel/{{ panel_info.data.mac_address }}/command', 'gui_update')" class="p-3 w-full border-solid border-b-2 border-base-300 hover:bg-base-300 cursor-pointer">
             <span class="mdi mdi-table-arrow-up me-2"></span><span class="">Update GUI</span>
           </div>
+          {% endif %}
           <div hx-delete="/nspanel_core/api/panel/{{ panel_info.data.id }}/delete" hx-trigger="click" class="nspanel-delete-button p-3 w-full border-solid border-b-2 border-base-300 hover:bg-base-300 cursor-pointer rounded-b-lg text-red-600">
             <span class="mdi mdi-table-arrow-up me-2"></span><span class="">Delete</span>
           </div>

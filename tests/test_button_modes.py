@@ -35,6 +35,7 @@ def _mgr(panel: PanelConfig):
     mgr._panel_cmd_topic = lambda p, s: f"nspanel/{p.wifi_hostname or p.name}/{s}"
     mgr._register_accept_reply = lambda pnl: json.dumps({"command": "register_accept"})
     mgr._publish = AsyncMock()
+    mgr._publish_panel_command = lambda pnl, payload: M.NSPanelCoreManager._publish_panel_command(mgr, pnl, payload)
     mgr._publish_panel_status = AsyncMock()
     mgr._publish_panel_device_config = AsyncMock()
     mgr._publish_screensaver = AsyncMock()  # P380: the register re-asserts it
@@ -155,6 +156,7 @@ def test_send_panel_config_delivers_button_config():
         "address": "192.168.50.20", "port": 8123,
         "config_topic": f"nspanel/{pnl.mac}/config"})
     mgr._publish = AsyncMock()
+    mgr._publish_panel_command = lambda pnl, payload: M.NSPanelCoreManager._publish_panel_command(mgr, pnl, payload)
     mgr._publish_panel_status = AsyncMock()
     mgr._publish_panel_device_config = AsyncMock()
     mgr._publish_screensaver = AsyncMock()  # P380: the register re-asserts it
@@ -178,6 +180,7 @@ def test_publish_panel_device_config_carries_the_modes():
     mgr = MagicMock()
     mgr._panel_cmd_topic = lambda p, s: f"nspanel/{p.wifi_hostname or p.name}/{s}"
     mgr._publish = AsyncMock()
+    mgr._publish_panel_command = lambda pnl, payload: M.NSPanelCoreManager._publish_panel_command(mgr, pnl, payload)
 
     _run(M.NSPanelCoreManager._publish_panel_device_config(mgr, panel))
 
@@ -273,6 +276,7 @@ def test_ota_trigger_skipped_when_the_display_is_not_responding():
         published.append(payload)
 
     mgr._publish = _publish
+    mgr._publish_panel_command = lambda pnl, payload: M.NSPanelCoreManager._publish_panel_command(mgr, pnl, payload)
     _run(M.NSPanelCoreManager._maybe_trigger_firmware_ota(mgr, panel, {"md5_tft_file": ""}))
     assert not any('"tft_update"' in p for p in published), published
 
@@ -293,5 +297,6 @@ def test_ota_trigger_still_fires_when_the_display_answers():
         published.append(payload)
 
     mgr._publish = _publish
+    mgr._publish_panel_command = lambda pnl, payload: M.NSPanelCoreManager._publish_panel_command(mgr, pnl, payload)
     _run(M.NSPanelCoreManager._maybe_trigger_firmware_ota(mgr, panel, {"md5_tft_file": ""}))
     assert any('"tft_update"' in p for p in published), published

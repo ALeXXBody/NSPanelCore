@@ -24,7 +24,7 @@ from typing import Any
 
 from homeassistant.components import mqtt
 import aiohttp
-from homeassistant.core import HomeAssistant, Event, State
+from homeassistant.core import HomeAssistant, Event, State, callback
 from homeassistant.helpers.event import (
     async_call_later,
     async_track_state_change_event,
@@ -240,6 +240,11 @@ class NSPanelCoreManager:
             ("nspanel/+/r1_state", self._on_relay_state, None),
             ("nspanel/+/r2_state", self._on_relay_state, None),
             ("nspanel/+/log", self._on_panel_log, None),
+            # P387: the Tasmota-family NSPanel firmware discovery - the
+            # LWT (the retained birth/death) announces the panel on the
+            # shared broker; the Core recognizes the family and offers
+            # the migration (the OtaUrl/Upgrade bridge).
+            ("tele/+/LWT", self._on_tasmota_lwt, None),
         ):
             topic, handler, enc = sub
             kwargs = {} if enc is None else {"encoding": enc}
@@ -969,6 +974,21 @@ class NSPanelCoreManager:
             True,
         )
 
+    async def _publish_panel_command(self, panel: PanelConfig, payload: dict) -> None:
+        """Publish a panel command on its command topic(s).
+
+        P387 (user: "make a migration firmware... one that any different
+        NSPanel firmware will understand"): the NSPanel Manager firmware
+        family listens on the MAC-based topic (`nspanel/<MAC>/command`) -
+        its own manager publishes there - while the Core publishes on the
+        hostname topic. The command VOCABULARY is identical between the
+        protocols ("firmware_update"/"tft_update"/the accept), so a
+        foreign panel receives BOTH topics and the migration bridge
+        reaches it through its own update mechanism."""
+        await self._publish(self._panel_cmd_topic(panel, "command"), json.dumps(payload))
+        if panel.firmware_family == "nspanel_manager":
+            await self._publish(f"nspanel/{panel.mac}/command", json.dumps(payload))
+
     async def _publish_panel_status(
         self, panel: PanelConfig, state: str, progress: int = 0, warnings: list | None = None,
         telemetry: dict | None = None,
@@ -1267,17 +1287,12 @@ class NSPanelCoreManager:
         There is no protobuf on the wire.
         """
         # P326: non-retained — see the register-time note above.
-        await self._publish(
-            self._panel_cmd_topic(panel, "command"),
-            json.dumps(self._register_accept_reply(panel)),
-            False,
-        )
-        # P355: the P324 suppression LIFTED (see the register-time note).
-        await self._publish(
-            self._panel_cmd_topic(panel, "command"),
-            json.dumps({"command": "reload"}),
-            False,
-        )
+        # P387: through the bridge - the NSPanel Manager family listens on
+        # the MAC topic too (the accept carries the manager address that
+        # re-points its OTA polls to the Core).
+        await self._publish_panel_command(
+            panel, self._register_accept_reply(panel))
+        await self._publish_panel_command(panel, {"command": "reload"})
         # P312: deliver the physical-button configuration — the firmware
         # never consumed the old JSON config, so modes/custom topics were
         # dead at every layer. Sent on accept AND after every settings save
@@ -1300,6 +1315,16 @@ class NSPanelCoreManager:
             "md5_littlefs": panel.littlefs_md5,
             "md5_tft_file": panel.tft_md5,
         })
+        # P388: tell the user honestly when the accepted panel runs a
+        # foreign firmware - the OTA commands are not in its protocol.
+        if panel.firmware_family == "nspanel_manager":
+            self.add_message(
+                "NSPanel Manager firmware detected",
+                f"'{panel.name}' runs the NSPanel Manager firmware. The "
+                "NSPanel Core OTA commands are not in its protocol, so the "
+                "firmware cannot be flashed from here: flash the NSPanel "
+                "Core firmware to the panel via USB once, then it "
+                "registers here and updates normally.")
         _LOGGER.info("Sent register accept + reload to panel %s", panel.name)
         await self._publish_panel_status(panel, "online")
 
@@ -1789,6 +1814,19 @@ class NSPanelCoreManager:
         """
         if self._ota_md5 is None:
             return
+        # P388 (user: the Dressing panel doesn't flash): a panel on the
+        # NSPanel Manager (protobuf) firmware does not understand the
+        # Core's JSON commands - {"command": "firmware_update"} is not in
+        # its protocol (its command set is protobuf-encoded and carries no
+        # OTA command at all; the firmware updates itself by polling its
+        # own manager's HTTP md5 endpoints). Publishing the Core's command
+        # is a no-op that LOOKS like a broken flash. Skip with the honest
+        # message - the migration needs a USB flash of the Core firmware.
+        # P387: the NSPanel Manager family DOES understand the OTA commands
+        # (the identical vocabulary) - they arrive via the MAC-topic bridge
+        # (_publish_panel_command). No skip: the trigger fires for both
+        # families and the foreign panel migrates through its own update
+        # mechanism.
         model = panel.model if panel.model in ("sonoff", "custom") else "sonoff"
 
         fw_md5 = self.ota_md5("firmware", f"{model}/firmware.bin")
@@ -1805,7 +1843,7 @@ class NSPanelCoreManager:
             # (report must be truthy AND differ) meant such a panel could
             # never OTA itself — it sat on stricken firmware forever.
             _LOGGER.info("Firmware update available for panel %s — triggering OTA", panel.name)
-            await self._publish(self._panel_cmd_topic(panel, "command"), json.dumps({"command": "firmware_update"}))
+            await self._publish_panel_command(panel, {"command": "firmware_update"})
 
         if data_md5 and report.get("md5_littlefs") and report["md5_littlefs"] != data_md5:
             # NOTE: data_file updates are DELIBERATELY never triggered
@@ -1902,7 +1940,7 @@ class NSPanelCoreManager:
                 )
             else:
                 _LOGGER.info("TFT update available for panel %s — triggering OTA", panel.name)
-                await self._publish(self._panel_cmd_topic(panel, "command"), json.dumps({"command": "tft_update"}))
+                await self._publish_panel_command(panel, {"command": "tft_update"})
 
     def relay_state(self, panel: PanelConfig, relay: int) -> bool:
         return self._relay_state.get((topic_safe(panel.mac), int(relay)), False)
@@ -2209,6 +2247,37 @@ class NSPanelCoreManager:
         )
         _LOGGER.info("Panel discovery browser running on %s", self._MDNS_TYPE)
 
+    @callback
+    def _on_tasmota_lwt(self, msg) -> None:
+        """P387: a Tasmota-family NSPanel announced itself (the LWT birth).
+
+        The Tasmota-based NSPanel firmwares (joBr99 nspanel-lovelace-ui and
+        friends) publish `tele/<topic>/LWT` = Online/Offline on the shared
+        broker. The Core recognizes the family, records the panel with its
+        own topic identity, and the UI offers the migration (the
+        OtaUrl/Upgrade bridge publishes the Core's served binary through
+        the Tasmota's own OTA)."""
+        payload = (msg.payload or "").strip()
+        if payload.lower() != "online":
+            return
+        parts = str(msg.topic).split("/")
+        if len(parts) < 2:
+            return
+        topic = parts[1]
+        key = f"tasmota:{topic}"
+        if self._discovered_panels.get(key, {}).get("state") == "online":
+            return  # already announced
+        self._discovered_panels[key] = {
+            "address": "",
+            "hostname": topic,
+            "version": "",
+            "mqtt": "",
+            "warnings": "",
+            "family": "tasmota",
+            "state": "online",
+        }
+        _LOGGER.info("Tasmota-family NSPanel discovered on topic %s - the migration can be started from the panel list", topic)
+
     def _schedule_discovery_lookup(self, type_: str, name: str) -> None:
         # No name gate: identity comes from the status signature, not the
         # advertised name. Unrelated _http._tcp services fail the fetch or
@@ -2264,6 +2333,7 @@ class NSPanelCoreManager:
             "version": str(data.get("version") or ""),
             "mqtt": str(data.get("mqtt") or ""),
             "warnings": str(data.get("warnings") or ""),
+            "family": "nspanel_core",
         }
 
     async def discover_panels(self, browse_seconds: float = 2.5) -> list[dict]:

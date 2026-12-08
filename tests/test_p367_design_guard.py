@@ -66,6 +66,7 @@ def _mgr(tmp, mac, dash):
         published.append(payload)
 
     mgr._publish = _publish
+    mgr._publish_panel_command = lambda pnl, payload: M.NSPanelCoreManager._publish_panel_command(mgr, pnl, payload)
     return mgr, published
 
 

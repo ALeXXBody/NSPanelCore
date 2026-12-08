@@ -360,6 +360,29 @@ class PanelConfig:
         # P369: the drag layout — closed keys + clamped coords.
         self.ss_layout = normalize_ss_layout(self.ss_layout)
 
+    @property
+    def firmware_family(self) -> str:
+        """P388 (user: the Dressing panel won't flash): which firmware
+        family the panel runs - "nspanel_core" (this project) or
+        "nspanel_manager" (the NSPanel Manager protobuf firmware). The
+        tell: the version shape - the Core versions are x.y.z with a
+        patch <= 99; the NSPanel Manager versions carry a 4-digit patch
+        (e.g. 0.3.1102). A foreign family means the Core's JSON OTA
+        commands are not in the panel's protocol (its command set is
+        protobuf-encoded with no OTA command at all - the firmware
+        updates itself by polling its own manager's HTTP endpoints)."""
+        v = str(self.version or "").strip()
+        if not v or v == "UNKNOWN":
+            return "unknown"
+        parts = v.split(".")
+        if len(parts) != 3:
+            return "nspanel_manager"
+        try:
+            patch = int(parts[2])
+        except ValueError:
+            return "unknown"
+        return "nspanel_core" if patch <= 99 else "nspanel_manager"
+
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
 
