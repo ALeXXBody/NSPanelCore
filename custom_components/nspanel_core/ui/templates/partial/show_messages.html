@@ -1,5 +1,9 @@
 <dialog id="modal" class="modal" hx-swap-oob="true">
-    <div class="modal-box bg-base-200 rounded-box max-w-none w-6/12">
+    <!-- P386 (user: "Messages opens a very big page, it should be more
+         slimmer and discrete"): the modal used to be a half-screen
+         banner with no width cap and oversized text. A compact card:
+         the normal modal cap, small text. -->
+    <div class="modal-box bg-base-200 rounded-box w-11/12 max-w-md">
         <form method="dialog">
             <button class="btn btn-sm btn-circle btn-ghost absolute right-2 top-2">✕</button>
         </form>
@@ -8,11 +12,11 @@
             {% if messages %}
                 {% for message in messages %}
                     <li class="list-row">
-                        <div class="text-2xl">{{ message.title }}</div>
-                        <p class="list-col-wrap">
+                        <div class="text-sm font-semibold">{{ message.title }}</div>
+                        <p class="text-xs opacity-80 list-col-wrap">
                             {{ message.message }}
                         </p>
-                        <button class="btn btn-square btn-ghost text-2xl {% if message.read %}btn-disabled text-success{% endif %}" {% if message.read %}disabled{% endif %} title="Mark as read"
+                        <button class="btn btn-sm btn-ghost {% if message.read %}btn-disabled text-success{% endif %}" {% if message.read %}disabled{% endif %} title="Mark as read"
                             hx-get="#" hx-swap-oob="true" hx-swap="none">
                             <span class="mdi mdi-check"></span>
                         </button>
@@ -20,7 +24,7 @@
                 {% endfor %}
             {% else %}
                 <li class="list-row">
-                    <div class="text-2xl">No messages.</div>
+                    <div class="text-sm opacity-70">No messages.</div>
                 </li>
             {% endif %}
         </ul>
