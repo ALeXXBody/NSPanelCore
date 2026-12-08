@@ -28,7 +28,7 @@ from nspanel_core import dashboard as D  # noqa: E402
 from nspanel_core.const import DOMAIN  # noqa: E402
 from nspanel_core.models import IntegrationConfig, PanelConfig, RoomConfig  # noqa: E402
 
-STATIC = REPO / "custom_components" / "nspanel_core" / "ui" / "static"
+STATIC = REPO / "custom_components" / "nspanel_core" / "engine" / "ui" / "static"
 JSDOM_MODULES = pathlib.Path("/tmp/opencode/dom-env/node_modules")
 _NODE = shutil.which("node")
 

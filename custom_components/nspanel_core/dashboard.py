@@ -117,9 +117,20 @@ def _static_cache_version() -> str:
 # executor; until then the asset URLs carry the fallback.
 _STATIC_VERSION = "static"
 
-UI_DIR = pathlib.Path(__file__).parent / "ui"
-TEMPLATES_DIR = UI_DIR / "templates"
-STATIC_DIR = UI_DIR / "static"
+# P407: the UI (the templates + the static) lives in the ENGINE (its own
+# update channel) — resolved dynamically: the runtime engine dir
+# (<config>/nspanel_core_engine) first, the in-tree fallback (the tests).
+def _ui_dir():
+    from .engine_loc import get_ui_dir
+    return get_ui_dir(_os.path.dirname(__file__))
+
+
+def TEMPLATES_DIR():
+    return pathlib.Path(_ui_dir()) / "templates"
+
+
+def STATIC_DIR():
+    return pathlib.Path(_ui_dir()) / "static"
 
 
 def _jinja_env():
@@ -156,7 +167,7 @@ def _jinja_env():
         return _b64.b64encode(str(value).encode()).decode()
 
     env = jinja2.Environment(
-        loader=jinja2.FileSystemLoader(str(TEMPLATES_DIR)),
+        loader=jinja2.FileSystemLoader(str(TEMPLATES_DIR())),
         autoescape=True,
     )
     env.globals["RC"] = _RC
@@ -168,10 +179,18 @@ def _jinja_env():
 _JINJA_ENV = None
 
 
+_JINJA_ENV_DIR = None
+
+
 def _get_env():
-    global _JINJA_ENV
-    if _JINJA_ENV is None:
+    global _JINJA_ENV, _JINJA_ENV_DIR
+    dir_now = str(TEMPLATES_DIR())
+    if _JINJA_ENV is None or _JINJA_ENV_DIR != dir_now:
+        # P407: the engine swap moves the UI — rebuild the env (the stale
+        # compiled-template cache would serve the OLD engine's templates)
         _JINJA_ENV = _jinja_env()
+        _TEMPLATE_CACHE.clear()
+        _JINJA_ENV_DIR = dir_now
     return _JINJA_ENV
 
 
@@ -182,8 +201,8 @@ def _warm_template_cache() -> None:
     file reads off the event loop.
     """
     env = _get_env()
-    for path in TEMPLATES_DIR.rglob("*.html"):
-        name = str(path.relative_to(TEMPLATES_DIR))
+    for path in TEMPLATES_DIR().rglob("*.html"):
+        name = str(path.relative_to(TEMPLATES_DIR()))
         try:
             _TEMPLATE_CACHE[name] = env.get_template(name)
         except Exception:  # noqa: BLE001 — a single bad template must not block startup
@@ -2984,7 +3003,7 @@ def async_register_ui(hass: HomeAssistant, entry_id: str) -> None:
 
     hass.loop.create_task(
         hass.http.async_register_static_paths(
-            [StaticPathConfig(f"{URL_BASE}/static", str(STATIC_DIR), cache_headers=True)]
+            [StaticPathConfig(f"{URL_BASE}/static", str(STATIC_DIR()), cache_headers=True)]
         )
     )
 

@@ -26,7 +26,7 @@ pytest.importorskip("homeassistant")
 from nspanel_core import dashboard as D  # noqa: E402
 from nspanel_core.models import IntegrationConfig, PanelConfig, RoomConfig  # noqa: E402
 
-HTML = (REPO / "custom_components" / "nspanel_core" / "ui" /
+HTML = (REPO / "custom_components" / "nspanel_core" / "engine" / "ui" /
         "templates" / "dashboard.html").read_text()
 _NODE = shutil.which("node")
 

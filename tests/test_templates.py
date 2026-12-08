@@ -16,7 +16,7 @@ from jinja2 import Environment, FileSystemLoader
 
 REPO = Path(__file__).resolve().parent.parent
 ENV = Environment(
-    loader=FileSystemLoader(str(REPO / "custom_components" / "nspanel_core" / "ui" / "templates"))
+    loader=FileSystemLoader(str(REPO / "custom_components" / "nspanel_core" / "engine" / "ui" / "templates"))
 )
 ENV.globals["RC"] = lambda *a, **k: ""
 

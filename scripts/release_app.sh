@@ -65,15 +65,24 @@ git push origin "$TAG" --quiet
 # files) has its OWN update channel (the integration's bulk swap via the
 # Update panel engine button). The Marketplace copy drops 562 -> ~225 files.
 git archive "$TAG" --format=zip --output "/tmp/nspanel_core-$VER.zip" \
-  "custom_components/nspanel_core" ":(exclude)custom_components/nspanel_core/engine*"
-echo "zip (no engine): $(du -h "/tmp/nspanel_core-$VER.zip" | cut -f1)"
+  "custom_components/nspanel_core" ":(exclude)custom_components/nspanel_core/engine*" \
+  ":(exclude)custom_components/nspanel_core/ui*"
+echo "zip (no engine, no ui): $(du -h "/tmp/nspanel_core-$VER.zip" | cut -f1)"
 
-# P403: the engine bundle — the engine dir's contents at the zip root
+# P403/P407: the engine bundle — the engine + the UI at the zip root
+# (the engine swap carries the graphics/UI too)
 ENGINE_STAGE=$(mktemp -d)
+# P405b: the strip depth = 3 for the engine (leaves nxwright/... as a
+# SUBDIR of the bundle root) and 2 for the ui (leaves ui/...). The prior
+# depths leaked the nxwright package files to the root and collided with
+# the stock tft/ — the validation gate correctly refused the bundle.
 git archive "$TAG" --format=tar custom_components/nspanel_core/engine \
-  | tar -x -C "$ENGINE_STAGE" --strip-components=4
+  | tar -x -C "$ENGINE_STAGE" --strip-components=3
+git archive "$TAG" --format=tar custom_components/nspanel_core/ui \
+  | tar -x -C "$ENGINE_STAGE" --strip-components=2
 ( cd "$ENGINE_STAGE" && zip -qr "/tmp/nspanel_core_engine-$VER.zip" . )
 echo '{"version": "'"$VER"'"}' > /tmp/engine-manifest.json
+echo '{"version": "'"$VER"'"}' > /tmp/app-manifest.json
 echo "engine bundle: $(du -h "/tmp/nspanel_core_engine-$VER.zip" | cut -f1)"
 
 # 4. the release WITH the assets: the Marketplace zip (versioned + the
@@ -84,16 +93,21 @@ if [ -n "$NOTES" ]; then
     "/tmp/nspanel_core-$VER.zip" \
     "/tmp/nspanel_core_engine-$VER.zip" \
     /tmp/engine-manifest.json \
+    /tmp/app-manifest.json \
     --title "$TITLE" --notes-file "$NOTES"
 else
   gh release create "$TAG" \
     "/tmp/nspanel_core-$VER.zip" \
     "/tmp/nspanel_core_engine-$VER.zip" \
     /tmp/engine-manifest.json \
+    /tmp/app-manifest.json \
     --title "$TITLE" --notes "NSPanel Core $VER"
 fi
-# the STABLE alias: latest/download/nspanel_core.zip always resolves
+# the STABLE aliases: latest/download/<fixed-name> always resolves (the
+# engine restore downloads nspanel_core_engine.zip — the versioned names
+# would 404 on the very next release)
 cp "/tmp/nspanel_core-$VER.zip" /tmp/nspanel_core.zip
-timeout 120 gh release upload "$TAG" /tmp/nspanel_core.zip --clobber >/dev/null 2>&1 || \
+cp "/tmp/nspanel_core_engine-$VER.zip" /tmp/nspanel_core_engine.zip
+timeout 180 gh release upload "$TAG" /tmp/nspanel_core.zip /tmp/nspanel_core_engine.zip --clobber >/dev/null 2>&1 || \
   echo "WARN: the alias upload failed (the self-update URL falls back)"
 echo "released $TAG (the zip + the engine bundle + the alias)"

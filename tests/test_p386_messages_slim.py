@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-PARTIAL = REPO / "custom_components" / "nspanel_core" / "ui" / "templates" / "partial" / "show_messages.html"
+PARTIAL = REPO / "custom_components" / "nspanel_core" / "engine" / "ui" / "templates" / "partial" / "show_messages.html"
 
 
 def test_modal_is_compact_not_page_sized():

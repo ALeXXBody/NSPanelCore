@@ -34,9 +34,9 @@ from nspanel_core import dashboard_design as dd  # noqa: E402
 from nspanel_core.const import DOMAIN  # noqa: E402
 from nspanel_core.models import IntegrationConfig, PanelConfig, RoomConfig  # noqa: E402
 
-HTML = (REPO / "custom_components" / "nspanel_core" / "ui" /
+HTML = (REPO / "custom_components" / "nspanel_core" / "engine" / "ui" /
         "templates" / "dashboard.html").read_text()
-PARTIAL = (REPO / "custom_components" / "nspanel_core" / "ui" /
+PARTIAL = (REPO / "custom_components" / "nspanel_core" / "engine" / "ui" /
            "templates" / "_screensaver_fields.html").read_text()
 _NODE = shutil.which("node")
 _TOP_FN = re.compile(r"^function (\w+)\s*\(", re.M)

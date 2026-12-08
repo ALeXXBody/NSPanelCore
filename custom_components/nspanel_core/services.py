@@ -76,8 +76,10 @@ async def async_setup_services(hass: HomeAssistant) -> None:
 def engine_version(component_dir: str) -> str:
     """The on-disk engine version (the manifest inside the engine dir)."""
     import json
+    from .engine_loc import get_engine_dir
     try:
-        with open(os.path.join(component_dir, "engine", "manifest.json")) as f:
+        with open(os.path.join(get_engine_dir(component_dir),
+                               "manifest.json")) as f:
             return str(json.load(f).get("version", ""))
     except OSError:
         return ""  # missing (a Marketplace update removed it) — P403
@@ -86,7 +88,7 @@ def engine_version(component_dir: str) -> str:
 def latest_app_version() -> str:
     """The newest integration version published on the releases."""
     import json
-    with urllib.request.urlopen(_APP_MANIFEST, timeout=30) as resp:
+    with urllib.request.urlopen(_bust(_APP_MANIFEST), timeout=30) as resp:
         return str(json.loads(resp.read().decode("utf-8")).get("version", ""))
 
 
@@ -113,10 +115,18 @@ def version_is_newer(latest: str, disk: str) -> bool:
     return lp > dp
 
 
+def _bust(url: str) -> str:
+    """The CDN cache-bust query — the re-released assets under the same
+    URL must never serve a stale cached body (P407: the bare URL served
+    the OLD engine bundle after the re-upload)."""
+    import time
+    return f"{url}?v={int(time.time())}"
+
+
 def latest_engine_version() -> str:
     """The newest engine version published on the releases (a tiny asset)."""
     import json
-    with urllib.request.urlopen(_ENGINE_MANIFEST, timeout=30) as resp:
+    with urllib.request.urlopen(_bust(_ENGINE_MANIFEST), timeout=30) as resp:
         return str(json.loads(resp.read().decode("utf-8")).get("version", ""))
 
 
@@ -136,12 +146,14 @@ def _do_engine_update(component_dir: str) -> str:
     # 1. download the engine bundle (one HTTP op)
     tmp_zip = tempfile.NamedTemporaryFile(suffix=".zip", delete=False)
     try:
-        with urllib.request.urlopen(_ENGINE_ASSET, timeout=300) as resp, \
+        with urllib.request.urlopen(_bust(_ENGINE_ASSET), timeout=300) as resp, \
                 open(tmp_zip.name, "wb") as f:
             shutil.copyfileobj(resp, f, 1024 * 1024)
 
         # 2. extract into a staging dir; the bundle root IS the engine dir
-        staging = os.path.join(component_dir, "engine.staging")
+        from .engine_loc import get_engine_dir
+        engine_dir = get_engine_dir(component_dir)
+        staging = engine_dir + ".staging"
         if os.path.isdir(staging):
             shutil.rmtree(staging)
         os.makedirs(staging)
@@ -159,8 +171,7 @@ def _do_engine_update(component_dir: str) -> str:
             raise RuntimeError("the engine bundle is incomplete (no nxwright)")
 
         # 4. the atomic-ish swap: the live engine out, the staging in
-        engine_dir = os.path.join(component_dir, "engine")
-        backup = os.path.join(component_dir, "engine.old")
+        backup = engine_dir + ".old"
         if os.path.isdir(backup):
             shutil.rmtree(backup)
         if os.path.isdir(engine_dir):
@@ -185,7 +196,7 @@ def _do_self_update(component_dir: str) -> str:
     # 1. download the latest release zip (one HTTP op)
     tmp_zip = tempfile.NamedTemporaryFile(suffix=".zip", delete=False)
     try:
-        with urllib.request.urlopen(_LATEST_ASSET, timeout=120) as resp, \
+        with urllib.request.urlopen(_bust(_LATEST_ASSET), timeout=120) as resp, \
                 open(tmp_zip.name, "wb") as f:
             shutil.copyfileobj(resp, f, 1024 * 1024)
         _LOGGER.info("Self-update: the release zip downloaded (%s bytes)",

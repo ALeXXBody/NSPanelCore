@@ -18,7 +18,7 @@ def test_the_integration_has_NO_update_button():
     BUTTON?!?!?!?"): the integration's channel is the MARKETPLACE — no
     button exists for it AT ALL ("Update integration button is
     useless")."""
-    t = (REPO / "custom_components" / "nspanel_core" / "ui" / "templates" /
+    t = (REPO / "custom_components" / "nspanel_core" / "engine" / "ui" / "templates" /
          "index_htmx.html").read_text()
     assert "app_update_btn" not in t
     assert "appSelfUpdate" not in t
@@ -26,7 +26,7 @@ def test_the_integration_has_NO_update_button():
 
 
 def test_the_engine_button_hidden_until_update():
-    t = (REPO / "custom_components" / "nspanel_core" / "ui" / "templates" /
+    t = (REPO / "custom_components" / "nspanel_core" / "engine" / "ui" / "templates" /
          "index_htmx.html").read_text()
     assert t.count('style="display:none"') == 1  # only the engine button
     assert "nspanelUpdateStatusCheck" in t

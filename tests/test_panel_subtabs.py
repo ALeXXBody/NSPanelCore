@@ -15,7 +15,7 @@ source loaded by BOTH pages. The fields must never be moved out of their form
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-UI = (REPO / "custom_components" / "nspanel_core" / "ui")
+UI = (REPO / "custom_components" / "nspanel_core" / "engine" / "ui")
 DASH = UI / "templates" / "dashboard.html"
 PARTIAL = UI / "templates" / "_panel_settings_fields.html"
 MODAL = UI / "templates" / "_background_selector_modal.html"

@@ -312,7 +312,7 @@ def test_every_studio_endpoint_uses_the_session_gate(tmp_path, view, method):
 
 def test_studio_js_uses_the_robust_upload_transport():
     """P291b: the inline studio JS must not rely on the dropped FormData."""
-    html = (REPO / "custom_components" / "nspanel_core" / "ui" /
+    html = (REPO / "custom_components" / "nspanel_core" / "engine" / "ui" /
             "templates" / "dashboard.html").read_text()
     assert "readAsDataURL(file)" in html
     assert "dashboard_upload_background" in html

@@ -33,7 +33,7 @@ from unittest.mock import MagicMock, patch
 REPO = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "custom_components"))
 
-HTML = (REPO / "custom_components" / "nspanel_core" / "ui" /
+HTML = (REPO / "custom_components" / "nspanel_core" / "engine" / "ui" /
         "templates" / "dashboard.html").read_text()
 
 from nspanel_core.dashboard import DashboardEntitiesView, SESSION_COOKIE  # noqa: E402

@@ -88,7 +88,7 @@ def test_ota_trigger_still_works_for_the_core_family():
 
 def test_edit_page_shows_the_migration_notice():
     import re
-    html = (REPO / "custom_components" / "nspanel_core" / "ui" /
+    html = (REPO / "custom_components" / "nspanel_core" / "engine" / "ui" /
             "templates" / "edit_nspanel.html").read_text()
     assert "NSPanel Manager firmware detected" in html
     # the dead actions are gated behind the family check
@@ -102,12 +102,12 @@ def test_edit_page_shows_the_migration_notice():
 def test_panel_list_shows_the_distinct_status_badge():
     """P398 (user: the same-size cards): the badge block is GONE — the red
     status text in the status-text component IS the offer."""
-    html = (REPO / "custom_components" / "nspanel_core" / "ui" / "templates" /
+    html = (REPO / "custom_components" / "nspanel_core" / "engine" / "ui" / "templates" /
             "components" / "nspanel_status_text.html").read_text()
     assert "Flash Special firmware" in html  # P399: the offer IS the button
     assert "firmware_update_force" in html  # the button flashes (the real action)
     assert "Different firmware" not in html  # the passive red text is gone
-    partial = (REPO / "custom_components" / "nspanel_core" / "ui" / "templates" /
+    partial = (REPO / "custom_components" / "nspanel_core" / "engine" / "ui" / "templates" /
                "partial" / "nspanel_index_view_htmx.html").read_text()
     assert "badge-error" not in partial  # the height-adding badge block is gone
 

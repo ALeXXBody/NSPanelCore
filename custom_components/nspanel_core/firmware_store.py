@@ -220,7 +220,8 @@ def maybe_repin_custom_tft(manager) -> str:
     s = getattr(manager.config, "settings", None)
     if s is None or not getattr(s, "custom_tft_name", ""):
         return ""
-    bundled = os.path.join(os.path.dirname(__file__), "engine", "tft", s.custom_tft_name)
+    from .engine_loc import get_engine_dir
+    bundled = os.path.join(get_engine_dir(os.path.dirname(__file__)), "tft", s.custom_tft_name)
     h = _hashlib.md5()
     try:
         with open(bundled, "rb") as f:

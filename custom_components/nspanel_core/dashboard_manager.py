@@ -28,7 +28,14 @@ _LOGGER = logging.getLogger(__name__)
 
 STORE_KEY = "nspanel_core_dashboard_designs"
 STORE_VERSION = 1
-KIND = os.path.join(os.path.dirname(__file__), "engine", "hmi_kit")
+def _kind_dir() -> str:
+    """P407: the HMI kit lives in the engine (its own update channel) —
+    the runtime location, the in-tree fallback for the tests."""
+    from .engine_loc import get_engine_dir
+    return os.path.join(get_engine_dir(os.path.dirname(__file__)), "hmi_kit")
+
+
+KIND_PROPERTY = None
 
 # widgets that toggle (dual-state buttons carry on/off state as .val)
 _TOGGLE_WIDGETS = ("switch", "light", "rgb_light")
@@ -121,7 +128,7 @@ class DashboardService:
         design = _copy.deepcopy(design)  # P361: generate_source mutates page.background — never write through to the stored design
         with tempfile.TemporaryDirectory(prefix="nspdash") as wd:
             origins = _dash_dir(self.hass)
-            cmap = hg.generate_source(design, KIND, wd, origins_dir=origins,
+            cmap = hg.generate_source(design, _kind_dir(), wd, origins_dir=origins,
                                       show_home_relays=show_home_relays,
                                       ss_layout=ss_layout)
             tft_tmp = os.path.join(wd, "panel.tft")

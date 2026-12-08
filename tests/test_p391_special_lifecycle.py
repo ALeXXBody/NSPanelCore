@@ -31,7 +31,7 @@ def test_the_three_families_are_recognized():
 
 
 def test_the_stray_panel_offer_is_the_special_firmware():
-    html = (REPO / "custom_components" / "nspanel_core" / "ui" /
+    html = (REPO / "custom_components" / "nspanel_core" / "engine" / "ui" /
             "templates" / "edit_nspanel.html").read_text()
     # the NSPanel Manager state: the offer = the Special firmware
     assert "Flash Special firmware (migration)" in html
@@ -39,7 +39,7 @@ def test_the_stray_panel_offer_is_the_special_firmware():
 
 
 def test_the_special_panel_offer_is_the_core_firmware():
-    html = (REPO / "custom_components" / "nspanel_core" / "ui" /
+    html = (REPO / "custom_components" / "nspanel_core" / "engine" / "ui" /
             "templates" / "edit_nspanel.html").read_text()
     # the special state: the offer = the normal Core firmware
     assert "Flash Core firmware (complete the migration)" in html
@@ -50,14 +50,14 @@ def test_the_panel_list_shows_both_offers():
     """P398 (user: the same-size cards): the badge block is GONE — the
     red status text in the status-text component IS the manager-family
     offer; the special-family offer lives on the edit page."""
-    txt = (REPO / "custom_components" / "nspanel_core" / "ui" /
+    txt = (REPO / "custom_components" / "nspanel_core" / "engine" / "ui" /
            "templates" / "components" / "nspanel_status_text.html").read_text()
     assert "Flash Special firmware" in txt  # P399: the offer IS the button
     assert "firmware_update_force" in txt  # the button flashes
-    edit = (REPO / "custom_components" / "nspanel_core" / "ui" /
+    edit = (REPO / "custom_components" / "nspanel_core" / "engine" / "ui" /
             "templates" / "edit_nspanel.html").read_text()
     assert "Flash Core firmware (complete the migration)" in edit
-    partial = (REPO / "custom_components" / "nspanel_core" / "ui" /
+    partial = (REPO / "custom_components" / "nspanel_core" / "engine" / "ui" /
                "templates" / "partial" / "nspanel_index_view_htmx.html").read_text()
     assert "badge-error" not in partial  # the height-adding badge block is gone
 

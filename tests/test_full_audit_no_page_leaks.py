@@ -90,7 +90,7 @@ def test_settings_denied_tab_receives_ignored_macs():
     import jinja2
     mgr = _mgr()
     mgr.config.settings.ignored_macs = ["e465b849a100"]
-    tpl_dir = D.TEMPLATES_DIR
+    tpl_dir = D.TEMPLATES_DIR()
     env = jinja2.Environment(loader=jinja2.FileSystemLoader(str(tpl_dir)))
     tpl = env.get_template("_tab_denied.html")
     html = tpl.render(nspanels=[{"denied": False}], ignored=["e465b849a100"])

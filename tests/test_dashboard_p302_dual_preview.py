@@ -17,7 +17,7 @@ import shutil
 import subprocess
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
-HTML = (REPO / "custom_components" / "nspanel_core" / "ui" /
+HTML = (REPO / "custom_components" / "nspanel_core" / "engine" / "ui" /
         "templates" / "dashboard.html").read_text()
 _NODE = shutil.which("node")
 _TOP_FN = re.compile(r"^function (\w+)\s*\(", re.M)

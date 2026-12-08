@@ -11,16 +11,28 @@ from __future__ import annotations
 import pathlib
 import sys
 
-VENDORED_DIR = pathlib.Path(__file__).resolve().parent / "engine" / "nxwright"
-# P312: the Nextion Editor 1.68.2 runtime firmware the compiler requires —
-# vendored too (no download, no consent prompt, no installed Editor needed)
-VENDORED_FW_DIR = pathlib.Path(__file__).resolve().parent / "engine" / "nxwright_firmware"
+# P407: the engine's runtime location (outside the component — HACS's
+# update backup never touches it), resolved dynamically; the in-tree
+# fallback serves the tests and the dev repo.
+def _engine_base() -> pathlib.Path:
+    from .engine_loc import get_engine_dir
+    return pathlib.Path(get_engine_dir(str(pathlib.Path(__file__).resolve().parent)))
+
+
+def vendored_dir() -> pathlib.Path:
+    return _engine_base() / "nxwright"
+
+
+def vendored_fw_dir() -> pathlib.Path:
+    # P312: the Nextion Editor 1.68.2 runtime firmware the compiler
+    # requires — vendored too (no download, no consent prompt)
+    return _engine_base() / "nxwright_firmware"
 
 
 def ensure_toolchain() -> None:
     """Put the vendored nxwright FIRST on sys.path (before any site-packages
     copy that may or may not exist in the HA environment)."""
-    d = str(VENDORED_DIR)
+    d = str(vendored_dir())
     if d in sys.path:
         return
     sys.path.insert(0, d)

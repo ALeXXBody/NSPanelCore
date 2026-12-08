@@ -59,7 +59,7 @@ def test_the_boot_restores_a_missing_engine():
 
 
 def test_the_header_has_both_channels():
-    t = (REPO / "custom_components" / "nspanel_core" / "ui" / "templates" /
+    t = (REPO / "custom_components" / "nspanel_core" / "engine" / "ui" / "templates" /
          "index_htmx.html").read_text()
     assert "Update integration" in t
     assert "Update panel engine" in t

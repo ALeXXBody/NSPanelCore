@@ -12,7 +12,7 @@ REPO = pathlib.Path(__file__).resolve().parent.parent
 import sys as _sys
 
 _sys.path.insert(0, str(REPO / "custom_components"))
-SETTINGS_HTML = (REPO / "custom_components" / "nspanel_core" / "ui" /
+SETTINGS_HTML = (REPO / "custom_components" / "nspanel_core" / "engine" / "ui" /
                  "templates" / "_tab_general.html")
 MANAGER = REPO / "custom_components" / "nspanel_core" / "manager.py"
 

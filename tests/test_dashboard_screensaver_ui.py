@@ -25,7 +25,7 @@ from nspanel_core.const import DOMAIN  # noqa: E402
 from nspanel_core.manager import build_panel_screensaver_config  # noqa: E402
 from nspanel_core.models import IntegrationConfig, PanelConfig, RoomConfig  # noqa: E402
 
-PARTIAL = (REPO / "custom_components" / "nspanel_core" / "ui" /
+PARTIAL = (REPO / "custom_components" / "nspanel_core" / "engine" / "ui" /
            "templates" / "_screensaver_fields.html")
 
 

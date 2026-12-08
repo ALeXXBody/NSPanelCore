@@ -236,6 +236,17 @@ class NSPanelCoreManager:
 
         dashboard._DASHBOARD_VERSION = _MANAGER_VERSION
 
+        # P407: the engine lives OUTSIDE the component dir (the runtime
+        # location: <config>/nspanel_core_engine) — HACS's update backup
+        # (shutil.copytree of the whole component) never touches it, so
+        # the Marketplace update stops copying ~900 files. The manager
+        # start pins the location FIRST (everything resolves through it).
+        from .engine_loc import set_runtime_dir, get_engine_dir
+        # (config_dir is a PROPERTY on hass.config — calling it raised
+        # 'str' object is not callable and degraded the whole start)
+        set_runtime_dir(os.path.join(self.hass.config.config_dir,
+                                     "nspanel_core_engine"))
+
         # P403: the engine may be MISSING after a Marketplace update (the
         # zip excludes the engine — it has its own channel): restore it
         # from the latest release automatically (the executor, degraded).
@@ -609,7 +620,8 @@ class NSPanelCoreManager:
         # split — the engine updates via the integration, not the Marketplace)
         base = os.path.join(os.path.dirname(__file__), kind)
         if kind == "tft":
-            base = os.path.join(os.path.dirname(__file__), "engine", "tft")
+            from .engine_loc import get_engine_dir
+            base = os.path.join(get_engine_dir(os.path.dirname(__file__)), "tft")
         path = os.path.join(base, name)
         return path if os.path.isfile(path) else None
 
@@ -651,7 +663,8 @@ class NSPanelCoreManager:
 
         base = _os.path.dirname(__file__)
         if kind == "tft":
-            base = _os.path.join(base, "engine")
+            from .engine_loc import get_engine_dir
+            base = _os.path.join(get_engine_dir(base), "")
         bundled = _os.path.join(base, kind, name)
         # Overlay would shadow the upload — overwrite it with the exact bytes.
         overlay = self._ota_overlay.get(f"{kind}/{name}", "")
@@ -2047,7 +2060,8 @@ class NSPanelCoreManager:
                 out[f"firmware/{model}/{filename}"] = md5_file(
                     os.path.join(base, model, filename)
                 )
-        tft_dir = os.path.join(os.path.dirname(__file__), "engine", "tft")
+        from .engine_loc import get_engine_dir
+        tft_dir = os.path.join(get_engine_dir(os.path.dirname(__file__)), "tft")
         for filename in ("gui.tft", "gui_us.tft"):
             out[f"tft/{filename}"] = md5_file(os.path.join(tft_dir, filename))
         return out

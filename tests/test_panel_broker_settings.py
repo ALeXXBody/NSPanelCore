@@ -94,7 +94,7 @@ def test_settings_context_exposes_broker_fields():
     import jinja2
 
     from nspanel_core import dashboard as D
-    tpl_dir = D.TEMPLATES_DIR
+    tpl_dir = D.TEMPLATES_DIR()
     env = jinja2.Environment(loader=jinja2.FileSystemLoader(str(tpl_dir)),
                              undefined=jinja2.ChainableUndefined)
     tpl = env.get_template("_tab_general.html")

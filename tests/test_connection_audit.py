@@ -105,7 +105,7 @@ def test_weather_form_fields_validate_through_save_settings():
 def test_weather_tab_posts_to_save_settings():
     """The form's action must be a route that ACCEPTS the POST
     (the old /settings/weather was GET-only -> 405)."""
-    tpl = (REPO / "custom_components/nspanel_core/ui/templates/_tab_weather.html").read_text()
+    tpl = (REPO / "custom_components/nspanel_core/engine/ui/templates/_tab_weather.html").read_text()
     assert 'action="/nspanel_core/save_settings"' in tpl
     assert 'action="/nspanel_core/settings/weather"' not in tpl
     # and the sensor input's NAME matches the validator key
@@ -159,7 +159,7 @@ def test_studio_page_waits_for_auth_and_renders_gallery():
     """The studio's boot waits for the established session (or an immediate
     no-frontend verdict), and re-renders the gallery once auth lands — the
     <img> URLs embed the credential at render time."""
-    html = (REPO / "custom_components/nspanel_core/ui/templates/dashboard.html").read_text()
+    html = (REPO / "custom_components/nspanel_core/engine/ui/templates/dashboard.html").read_text()
     assert "function studioBoot()" in html
     assert "_nspanelBootstrapDone" in html
     assert "setTimeout(loadGallery, 800)" in html
@@ -173,7 +173,7 @@ def test_settings_page_renders_zero_empty_alerts():
     includes are out of the settings tabs."""
     import jinja2
     from nspanel_core import dashboard as D
-    env = jinja2.Environment(loader=jinja2.FileSystemLoader(str(D.TEMPLATES_DIR)),
+    env = jinja2.Environment(loader=jinja2.FileSystemLoader(str(D.TEMPLATES_DIR())),
                              undefined=jinja2.ChainableUndefined)
     out = env.get_template("settings.html").render(
         request=type("R", (), {"path": "/nspanel_core/settings"})(),
@@ -190,7 +190,7 @@ def test_settings_page_renders_zero_empty_alerts():
 def test_alert_component_still_works_with_a_real_message():
     import jinja2
     from nspanel_core import dashboard as D
-    env = jinja2.Environment(loader=jinja2.FileSystemLoader(str(D.TEMPLATES_DIR)),
+    env = jinja2.Environment(loader=jinja2.FileSystemLoader(str(D.TEMPLATES_DIR())),
                              undefined=jinja2.ChainableUndefined)
     # no text -> nothing (the fix)
     assert env.get_template("components/alert.html").render() == ""
@@ -213,7 +213,7 @@ def test_send_toolchain_is_vendored_and_compiles():
     assert vendored.is_dir(), "the vendored nxwright toolchain is missing"
     assert (vendored / "cli.py").is_file() and (vendored / "__main__.py").is_file()
     src = (REPO / "custom_components/nspanel_core/hmi_generate.py").read_text()
-    assert "sys.executable" in src and "VENDORED_DIR" in src, \
+    assert "sys.executable" in src and "vendored_dir" in src, \
         "compile_tft must invoke the vendored toolchain, not the PATH"
 
     # the Nextion runtime firmware is vendored too (no download/Editor)

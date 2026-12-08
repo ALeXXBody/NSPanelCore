@@ -27,9 +27,9 @@ from nspanel_core import dashboard as D  # noqa: E402
 from nspanel_core.const import DOMAIN  # noqa: E402
 from nspanel_core.models import IntegrationConfig, LightConfig, PanelConfig, RoomConfig  # noqa: E402
 
-HTML = (REPO / "custom_components" / "nspanel_core" / "ui" /
+HTML = (REPO / "custom_components" / "nspanel_core" / "engine" / "ui" /
         "templates" / "dashboard.html").read_text()
-_FIELDS = (REPO / "custom_components" / "nspanel_core" / "ui" /
+_FIELDS = (REPO / "custom_components" / "nspanel_core" / "engine" / "ui" /
            "templates" / "_panel_settings_fields.html").read_text()
 _NODE = shutil.which("node")
 _TOP_FN = re.compile(r"^function (\w+)\s*\(", re.M)
@@ -182,8 +182,8 @@ def test_the_panel_drawing_and_background_selector_are_deleted():
     assert "openBackgroundSelector" not in _FIELDS
     assert "selected_tft" not in _FIELDS
     assert "update_nspanel_example_view" not in HTML
-    js = (REPO / "custom_components" / "nspanel_core" / "ui" /
+    js = (REPO / "custom_components" / "nspanel_core" / "engine" / "ui" /
           "static" / "panel_settings.js").read_text()
     assert "update_nspanel_example_view" not in js
-    assert not (REPO / "custom_components" / "nspanel_core" / "ui" /
+    assert not (REPO / "custom_components" / "nspanel_core" / "engine" / "ui" /
                 "templates" / "_background_selector_modal.html").exists()
