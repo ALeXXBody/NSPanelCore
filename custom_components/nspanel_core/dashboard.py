@@ -1469,14 +1469,22 @@ class SaveSettingsView(HomeAssistantView):
 def _firmware_dir():
     return _os.path.join(_os.path.dirname(__file__), "firmware")
 
-def _special_file(filename: str) -> str | None:
-    """Resolve an NSPanel Core Special binary (the migration/recovery
-    firmware) under a strict allowlist - the same no-traversal rule as
-    _firmware_file."""
+_SPECIAL_RELEASE_URL = ("https://github.com/ALeXXBody/NSPanelCore/"
+                        "releases/latest/download/")
+
+
+def _special_redirect(filename: str) -> str:
+    """P393: the Special artifacts are RELEASE assets now (the integration
+    zip was 10MB — the heaviest update in the user's HA). The local copy
+    is still honored when present (the dev checkouts); otherwise the
+    endpoints redirect to the evergreen latest-release URL - the panels
+    are internet-connected and the OTA pulls follow redirects."""
     if filename not in ("special-app.bin", "special-full.bin"):
-        return None
-    path = pathlib.Path(__file__).parent / "firmware" / "special" / filename
-    return str(path) if path.is_file() else None
+        return ""
+    local = pathlib.Path(__file__).parent / "firmware" / "special" / filename
+    if local.is_file():
+        return local.as_uri()
+    return _SPECIAL_RELEASE_URL + filename
 
 
 def _firmware_file(model: str, filename: str) -> str | None:
@@ -1559,10 +1567,15 @@ class OtaFileView(HomeAssistantView):
                          and pr.firmware_family == "nspanel_manager"),
                         None)
                     if requester:
-                        special = _special_file("special-app.bin")
-                        if special:
+                        special = _special_redirect("special-app.bin")
+                        if special and special.startswith("file://"):
                             _LOGGER.info("OTA firmware for %s: serving the NSPanel Core Special (the migration build)", requester.name)
-                            path = special
+                            path = special[7:]
+                        else:
+                            # the release-asset redirect: the family-aware
+                            # serving sends the requester to the asset
+                            _LOGGER.info("OTA firmware for %s: redirecting to the NSPanel Core Special (the migration build)", requester.name)
+                            raise web.HTTPFound(special)
         if path is None:
             if model not in ("sonoff", "custom") and self._filename not in ("eu", "us"):
                 return web.Response(status=400, text="Unknown model")
@@ -1618,10 +1631,12 @@ class DownloadSpecialFirmwareView(HomeAssistantView):
     requires_auth = False
 
     async def get(self, request, **kwargs):
-        path = _special_file("special-app.bin")
-        if path is None:
+        target = _special_redirect("special-app.bin")
+        if not target:
             return web.Response(status=404, text="The Special firmware is not built")
-        return web.FileResponse(path)
+        if target.startswith("file://"):
+            return web.FileResponse(target[7:])
+        raise web.HTTPFound(target)
 
 
 class ChecksumSpecialFirmwareView(HomeAssistantView):
@@ -1634,10 +1649,20 @@ class ChecksumSpecialFirmwareView(HomeAssistantView):
 
     async def get(self, request, **kwargs):
         import hashlib as _h
-        path = _special_file("special-app.bin")
-        if path is None:
-            return web.Response(status=404, text="The Special firmware is not built")
-        return web.Response(text=_h.md5(open(path, "rb").read()).hexdigest())
+        local = pathlib.Path(__file__).parent / "firmware" / "special" / "special-app.bin"
+        if local.is_file():
+            return web.Response(text=_h.md5(local.read_bytes()).hexdigest())
+        # not local: fetch the release asset's checksum - the redirect
+        # serves the binary, so the checksum must match it; the Tasmota's
+        # OTA compares md5s BEFORE pulling, so the checksum endpoint fetches
+        # the remote asset and hashes it (a 1.1MB download per check).
+        import urllib.request as _u
+        try:
+            data = _u.urlopen(_SPECIAL_RELEASE_URL + "special-app.bin",
+                              timeout=60).read()
+            return web.Response(text=_h.md5(data).hexdigest())
+        except Exception:  # noqa: BLE001 - the network hiccup: no checksum
+            return web.Response(status=404, text="The Special firmware is unavailable")
 
 
 class DownloadSpecialFullView(HomeAssistantView):
@@ -1648,10 +1673,12 @@ class DownloadSpecialFullView(HomeAssistantView):
     requires_auth = False
 
     async def get(self, request, **kwargs):
-        path = _special_file("special-full.bin")
-        if path is None:
+        target = _special_redirect("special-full.bin")
+        if not target:
             return web.Response(status=404, text="The Special firmware is not built")
-        return web.FileResponse(path)
+        if target.startswith("file://"):
+            return web.FileResponse(target[7:])
+        raise web.HTTPFound(target)
 
 
 class TasmotaMigrationView(HomeAssistantView):

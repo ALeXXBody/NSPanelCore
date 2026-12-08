@@ -14,3 +14,4 @@ firmware-native/.pio/
 MagicMock/
 branding/uploads/
 custom_components/nspanel_core/nxwright_firmware/*.sqlite
+firmware/special/
