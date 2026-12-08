@@ -26,7 +26,9 @@ def _run(coro):
 
 def _mgr():
     m = SimpleNamespace(_discovered_panels={},
-                        _NSPANEL_PROJECT_TOKENS=M.NSPanelCoreManager._NSPANEL_PROJECT_TOKENS)
+                        _is_accepted_identity=lambda node: False,
+                        _NSPANEL_PROJECT_TOKENS=M.NSPanelCoreManager._NSPANEL_PROJECT_TOKENS,
+                        config=SimpleNamespace(panels=[]))
     m.hass = MagicMock()
     m.config = SimpleNamespace(settings=SimpleNamespace(manager_address="192.168.50.20",
                                                         manager_port=8123))

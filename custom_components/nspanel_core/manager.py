@@ -2479,10 +2479,11 @@ class NSPanelCoreManager:
         node_l = (node or "").strip().lower()
         if not node_l:
             return False
-        for pr in self.config.panels:
-            if not pr.accepted:
+        for pr in getattr(getattr(self, "config", None), "panels", None) or []:
+            if not getattr(pr, "accepted", False):
                 continue
-            for cand in (pr.wifi_hostname, pr.name, pr.mac):
+            for cand in (getattr(pr, "wifi_hostname", ""), getattr(pr, "name", ""),
+                         getattr(pr, "mac", "")):
                 if cand and str(cand).strip().lower() == node_l:
                     return True
         return False
