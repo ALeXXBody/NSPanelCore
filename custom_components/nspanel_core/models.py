@@ -377,6 +377,12 @@ class PanelConfig:
         parts = v.split(".")
         if len(parts) != 3:
             return "nspanel_manager"
+        # P390: the SPECIAL line (the NSPanel Core Special firmware,
+        # versioned 0.99.x OUTSIDE the Core's release train) - its own
+        # family: the panel carries the migration build and the app offers
+        # the normal Core firmware to complete the migration.
+        if parts[0] == "0" and parts[1] == "99":
+            return "special"
         try:
             patch = int(parts[2])
         except ValueError:

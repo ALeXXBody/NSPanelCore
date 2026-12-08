@@ -103,7 +103,7 @@ def test_panel_list_shows_the_distinct_status_badge():
     html = (REPO / "custom_components" / "nspanel_core" / "ui" / "templates" /
             "partial" / "nspanel_index_view_htmx.html").read_text()
     assert "NSPanel Manager firmware" in html
-    assert "USB flash" in html
+    assert "flash Special to migrate" in html  # P390: the Special offer
 
 
 def test_accept_adds_the_inbox_message_for_the_foreign_family():

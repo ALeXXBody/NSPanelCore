@@ -11,10 +11,17 @@ stomp_subscribe("nspanel/{{ nspanel.data.mac_address }}/status", (frame) => {
     <div class="">
         {% include 'components/nspanel_status_header.html' %}
         {% if nspanel.data.firmware_family == 'nspanel_manager' %}
-        <!-- P388: the NSPanel Manager firmware - a distinct status, the
-             OTA actions don't apply (the migration needs a USB flash). -->
+        <!-- P388/P390: the NSPanel Manager firmware - the distinct status
+             and the Special-firmware offer (the panel's own update
+             mechanism pulls the Special through the topic bridge). -->
         <div class="px-2 pb-1">
-            <span class="badge badge-warning badge-sm">NSPanel Manager firmware — needs USB flash to migrate</span>
+            <span class="badge badge-warning badge-sm">NSPanel Manager firmware — flash Special to migrate</span>
+        </div>
+        {% elif nspanel.data.firmware_family == 'special' %}
+        <!-- P390 (user: "when it will find a panel flashed with special
+             firmware, it will propose to flash Core firmware"). -->
+        <div class="px-2 pb-1">
+            <span class="badge badge-info badge-sm">NSPanel Core Special — flash Core to complete the migration</span>
         </div>
         {% endif %}
     </div>

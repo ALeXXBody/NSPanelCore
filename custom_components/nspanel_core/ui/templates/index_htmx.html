@@ -34,6 +34,17 @@
 </div>
 <div class="mt-4" id="nsp_discovery_box"></div>
 <script>
+/* P390 (user: "the app should know about the special firmware... when it
+ * finds a stray panel it will propose to flash the special firmware"):
+ * every discovered panel shows its firmware family and the matching
+ * migration offer. */
+function nspanelDiscoveredFamily(p) {
+  if (p.family) return p.family;  // the Core-known families (the LWT/mDNS)
+  var v = (p.version || "");
+  if (v.indexOf("0.99.") === 0) return "special";
+  if (v && v.split(".").length !== 3) return "nspanel_manager";
+  return "nspanel_core";
+}
 function nspanelDiscoveredRow(p) {
   var div = document.createElement("div");
   div.className = "flex flex-wrap items-center gap-2 py-1 border-b border-base-300";
@@ -42,9 +53,42 @@ function nspanelDiscoveredRow(p) {
   label.textContent = (p.hostname || "(unnamed panel)") + " — " + p.address +
     " · fw " + (p.version || "?") + " · MQTT " + (p.mqtt || "?");
   div.appendChild(label);
+  var fam = nspanelDiscoveredFamily(p);
+  var famLabels = {
+    nspanel_manager: "NSPanel Manager firmware",
+    tasmota: "Tasmota firmware",
+    special: "NSPanel Core Special",
+    nspanel_core: "NSPanel Core firmware"
+  };
+  if (famLabels[fam]) {
+    var badge = document.createElement("span");
+    badge.className = "badge badge-sm " +
+      (fam === "special" ? "badge-info" :
+       fam === "nspanel_core" ? "badge-success" : "badge-warning");
+    badge.textContent = famLabels[fam];
+    div.appendChild(badge);
+  }
+  if (fam === "tasmota") {
+    // P387: the Tasmota migration - the Core publishes the OtaUrl/Upgrade
+    // bridge commands and the panel pulls the Special through its own OTA
+    var mig = document.createElement("button");
+    mig.className = "btn btn-sm btn-warning";
+    mig.textContent = "Migrate (flash Special)";
+    mig.onclick = function () {
+      mig.disabled = true;
+      nspanelFetch("/nspanel_core/api/migrate_tasmota", {
+        method: "POST", credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ topic: p.hostname || "" })
+      }).then(function (r) { return r.text(); }).then(function (t) {
+        if (msg) msg.textContent = t;
+      }).catch(function () { mig.disabled = false; });
+    };
+    div.appendChild(mig);
+  }
   var acc = document.createElement("button");
   acc.className = "btn btn-sm btn-success";
-  acc.textContent = "Accept";
+  acc.textContent = fam === "special" ? "Accept (then flash Core)" : "Accept";
   acc.onclick = function () { nspanelDiscoveredAction("accept", p, acc); };
   var den = document.createElement("button");
   den.className = "btn btn-sm btn-ghost";
