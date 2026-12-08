@@ -78,8 +78,6 @@ ENGINE_STAGE=$(mktemp -d)
 # the stock tft/ — the validation gate correctly refused the bundle.
 git archive "$TAG" --format=tar custom_components/nspanel_core/engine \
   | tar -x -C "$ENGINE_STAGE" --strip-components=3
-git archive "$TAG" --format=tar custom_components/nspanel_core/ui \
-  | tar -x -C "$ENGINE_STAGE" --strip-components=2
 ( cd "$ENGINE_STAGE" && zip -qr "/tmp/nspanel_core_engine-$VER.zip" . )
 echo '{"version": "'"$VER"'"}' > /tmp/engine-manifest.json
 echo '{"version": "'"$VER"'"}' > /tmp/app-manifest.json
