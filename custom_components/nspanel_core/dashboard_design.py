@@ -396,6 +396,24 @@ def detail_components(design: PanelDesign, item: DashItem, n: int) -> list[dict]
             x = 30 + k * 75
             comps.append({"name": f"c{k}", "type": "picture", "x": x, "y": 255,
                           "w": 60, "h": 60, "pic": f"sw_{cname}", "sendkey": 3})
+    else:
+        # P383 (user: pressing a box must show the intensity AND the
+        # temperature dials): the color-temperature row - warmer minus /
+        # the kelvin text / cooler plus. The manager hides the row at
+        # runtime (the vis mirror) for lights without color-temp support.
+        comps += [
+            {"name": "tminus", "type": "hotspot", "x": 30, "y": 255, "w": 90,
+             "h": 50, "sendkey": 3},
+            {"name": "tminus_pic", "type": "picture", "x": 30, "y": 255,
+             "w": 90, "h": 50, "pic": "btn_minus"},
+            {"name": "tkelvin", "type": "text", "x": 165, "y": 255,
+             "w": 150, "h": 50, "text": "--", "font": "NotoSans24",
+             "pco": "#f0f4f8"},
+            {"name": "tplus", "type": "hotspot", "x": 360, "y": 255,
+             "w": 90, "h": 50, "sendkey": 3},
+            {"name": "tplus_pic", "type": "picture", "x": 360, "y": 255,
+             "w": 90, "h": 50, "pic": "btn_plus"},
+        ]
     comps.append({"name": "back", "type": "hotspot", "x": 400, "y": 20, "w": 70, "h": 30,
                   "sendkey": 3})
     comps.append({"name": "back_pic", "type": "picture", "x": 400, "y": 20, "w": 70, "h": 30,

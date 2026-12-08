@@ -435,6 +435,27 @@ class DashboardService:
                     self._cmd_topic(mac),
                     json.dumps({"command": "dash",
                                 "payload": f'pct.txt="{dd.clean_text(shown, 8)}"'})))
+            # P383: the temperature dial mirrors the kelvin value and the
+            # row's visibility (a light without color-temp support hides
+            # the row - the runtime vis, the same pattern as the glyphs).
+            tkelvin = page_map.get("tkelvin")
+            if tkelvin is not None:
+                on2 = (state.state or "").lower() == "on"
+                kelvin = state.attributes.get("color_temp_kelvin") if on2 else None
+                supported = bool(state.attributes.get("min_color_temp_kelvin")
+                                 or state.attributes.get("color_temp_kelvin"))
+                shown_k = "--" if (not on2 or kelvin is None) else f"{int(kelvin)}K"
+                self.hass.async_create_task(self.manager._publish(
+                    self._cmd_topic(mac),
+                    json.dumps({"command": "dash",
+                                "payload": f'tkelvin.txt="{dd.clean_text(shown_k, 8)}"'})))
+                vis = "1" if supported else "0"
+                for nm in ("tminus", "tplus", "tkelvin"):
+                    if page_map.get(nm) is not None:
+                        self.hass.async_create_task(self.manager._publish(
+                            self._cmd_topic(mac),
+                            json.dumps({"command": "dash",
+                                        "payload": f"{nm}.vis={vis}"})))
             if pwr is not None:
                 self.hass.async_create_task(self.manager._publish(
                     self._cmd_topic(mac),
@@ -625,6 +646,10 @@ class DashboardService:
                 self._light_call(item, {"brightness_step": -64})
             elif dmap.get("plus") == component:
                 self._light_call(item, {"brightness_step": 64})
+            elif dmap.get("tminus") == component:
+                self._temp_step(item, -1)
+            elif dmap.get("tplus") == component:
+                self._temp_step(item, +1)
             else:
                 for k, (cname, rgbv) in enumerate(dd.COLOR_PRESETS):
                     if dmap.get(f"c{k}") == component:
@@ -708,6 +733,24 @@ class DashboardService:
             return
         page_id = (7 + len(design.pages)) + idx
         self._dash(mac, f"dp={page_id}")
+
+    @callback
+    def _temp_step(self, item: dd.DashItem, direction: int) -> None:
+        """P383: the light-temperature dial - step color_temp_kelvin by
+        ~1/12 of the light's range, clamped to its min/max (the light's
+        own attributes are the truth; the fallback range is the common
+        2700..6500 K). turn_on with color_temp_kelvin also lights the
+        lamp up if it was off."""
+        st = self.hass.states.get(item.entity_id)
+        attrs = st.attributes if st else {}
+        cmin = attrs.get("min_color_temp_kelvin") or 2700
+        cmax = attrs.get("max_color_temp_kelvin") or 6500
+        step = max(50, int((cmax - cmin) / 12))
+        current = attrs.get("color_temp_kelvin")
+        if current is None:
+            current = (cmin + cmax) // 2
+        target = max(cmin, min(cmax, int(current) + direction * step))
+        self._light_call(item, {"color_temp_kelvin": target})
 
     @callback
     def _light_call(self, item: dd.DashItem, data: dict) -> None:
