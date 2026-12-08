@@ -1546,7 +1546,7 @@ class OtaFileView(HomeAssistantView):
                 if self._kind == "file" and self._filename == "firmware.bin":
                     requester = next(
                         (pr for pr in manager.config.panels
-                         if pr.ip_address and pr.ip_address == request.remote_addr
+                         if pr.ip_address and pr.ip_address == request.remote
                          and pr.firmware_family == "nspanel_manager"),
                         None)
                     if requester:
@@ -1578,7 +1578,7 @@ class OtaFileView(HomeAssistantView):
             if self._kind == "checksum" and self._filename == "firmware.bin":
                 requester = next(
                     (pr for pr in manager.config.panels
-                     if pr.ip_address and pr.ip_address == request.remote_addr
+                     if pr.ip_address and pr.ip_address == request.remote
                      and pr.firmware_family == "nspanel_manager"),
                     None)
                 if requester:
@@ -1745,6 +1745,8 @@ class ChecksumTftUsView(OtaFileView):
 
 
 def _md5(path: str) -> str:
+    import hashlib as _hashlib  # P401c: the module-level name was never
+    # imported — _md5 raised NameError -> 500 on every checksum fallback
     h = _hashlib.md5()
     with open(path, "rb") as f:
         for chunk in iter(lambda: f.read(65536), b""):
