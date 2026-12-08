@@ -460,6 +460,18 @@ async def _push_broker_to_panel(manager, base: str, label: str):
     """
     import urllib.request
 
+    # P413: THE HARD GUARD — an incomplete broker config must NEVER be
+    # pushed: it WIPES the panel's working MQTT settings (the .200 test
+    # instance had an empty broker host and the accept pushed an empty
+    # mqtt_server to a REAL panel — the panel dropped offline). No broker
+    # host, no push. Once and for good.
+    if not getattr(manager.config.settings, "panel_broker_host", ""):
+        return web.Response(
+            text="The panel broker is not configured in this instance — "
+                 "refusing to push an empty MQTT config (it would wipe the "
+                 "panel's settings)",
+            status=409)
+
     body = _broker_push_body(manager.config.settings)
 
     def _push():
@@ -555,6 +567,7 @@ class DiscoveredPanelActionView(HomeAssistantView):
                 pre.append(key)
             s.pre_accepted_hostnames = pre[-50:]
             await manager.async_save()
+            manager.clear_discovered_for(hostname)  # P412: the accepted panel leaves the discovery
             return web.Response(
                 text="Sent — the panel saved the settings and is rebooting "
                      "(its web server hangs during the save, so no response "
@@ -567,6 +580,7 @@ class DiscoveredPanelActionView(HomeAssistantView):
             pre.append(key)
         s.pre_accepted_hostnames = pre[-50:]
         await manager.async_save()
+        manager.clear_discovered_for(hostname)  # P412: the accepted panel leaves the discovery
         return resp
 
 

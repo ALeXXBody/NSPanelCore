@@ -2451,6 +2451,13 @@ class NSPanelCoreManager:
         node = (name or "").split(".")[0]
         if not node:
             return
+        # P412 (the user's accept loop): an ACCEPTED panel must NEVER
+        # re-appear in the discovery — the mDNS advertisement continues
+        # after the accept, and the in-memory discovery reset at every
+        # restart re-added the accepted panel (the user accepted the SAME
+        # panel after every restart).
+        if self._is_accepted_identity(node):
+            return
         key = f"esphome:{node}"
         if key in self._discovered_panels:
             return
@@ -2464,6 +2471,31 @@ class NSPanelCoreManager:
             "state": "online",
         }
         _LOGGER.info("ESPHome NSPanel discovered: %s (the OTA bridge is phase 2)", node)
+
+    def _is_accepted_identity(self, node: str) -> bool:
+        """P412: True when the node/topic matches an ACCEPTED panel (the
+        wifi_hostname, the display name or the mac). The discovery must
+        never re-offer a panel the user already accepted."""
+        node_l = (node or "").strip().lower()
+        if not node_l:
+            return False
+        for pr in self.config.panels:
+            if not pr.accepted:
+                continue
+            for cand in (pr.wifi_hostname, pr.name, pr.mac):
+                if cand and str(cand).strip().lower() == node_l:
+                    return True
+        return False
+
+    def clear_discovered_for(self, hostname: str) -> None:
+        """P412: the accept REMOVES the discovered entry — the user must
+        never see the same panel in the discovery after accepting it."""
+        host_l = (hostname or "").strip().lower()
+        if not host_l:
+            return
+        for k in [k for k, v in self._discovered_panels.items()
+                  if str((v or {}).get("hostname", "")).strip().lower() == host_l]:
+            self._discovered_panels.pop(k, None)
 
     @callback
     def _on_tasmota_lwt(self, msg) -> None:
@@ -2482,6 +2514,8 @@ class NSPanelCoreManager:
         if len(parts) < 2:
             return
         topic = parts[1]
+        if self._is_accepted_identity(topic):
+            return  # P412: an accepted panel is never re-discovered
         key = f"tasmota:{topic}"
         if self._discovered_panels.get(key, {}).get("state") == "online":
             return  # already announced
