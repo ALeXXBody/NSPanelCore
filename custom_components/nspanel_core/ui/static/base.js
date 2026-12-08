@@ -73,29 +73,13 @@ function nspanelGetToken() {
 
 // Top-level auth helpers (must live outside $(document).ready so
 // stomp_wrapper.js and the submit handler can call them via typeof checks).
+/* P400 (the user: "WHY IS THE BANNER STILL VISIBLE?!?!?!?"): the banner
+ * is GONE — the no-auth model covers the frontend too. NOTHING in the
+ * app needs a login: the HTTP views are open, the STOMP server accepts
+ * every CONNECT. The function names stay (stomp_wrapper resolves them
+ * via typeof checks) but they are no-ops. */
 function nspanelShowLoginBanner() {
-  try {
-    if (document.getElementById("nspanel-login-banner")) return;
-    var bar = document.createElement("div");
-    bar.id = "nspanel-login-banner";
-    bar.setAttribute("style", "background:#7a2e2e;color:#fff;padding:10px 16px;font-size:14px;text-align:center;position:sticky;top:0;z-index:9999;");
-    bar.innerHTML = 'NSPanel Core actions need a Home Assistant login in this browser tab (open the panel from inside Home Assistant, not via a direct link). <a href="/" style="color:#fff;font-weight:bold;text-decoration:underline;">Open Home Assistant login</a> &middot; <a href="#" id="nspanel-login-recheck" style="color:#fff;font-weight:bold;text-decoration:underline;">Check again</a>';
-    var mount = function () {
-      try {
-        if (document.body && !document.getElementById("nspanel-login-banner")) document.body.prepend(bar);
-        var again = document.getElementById("nspanel-login-recheck");
-        if (again) again.addEventListener("click", function (ev) {
-          ev.preventDefault();
-          try {
-            if (nspanelHasToken()) { document.getElementById("nspanel-login-banner").remove(); window.location.reload(); }
-            else { alert("Still no login found in this tab. Log in to Home Assistant first (same address as this page), then come back."); }
-          } catch (e) {}
-        });
-      } catch (e) {}
-    };
-    if (document.body) mount();
-    else document.addEventListener("DOMContentLoaded", mount, { once: true });
-  } catch (e) {}
+  /* retired by P400 — never shown again */
 }
 function nspanelHideLoginBanner() {
   try {
@@ -103,21 +87,14 @@ function nspanelHideLoginBanner() {
     if (bar) bar.remove();
   } catch (e) {}
 }
-/* P395 (user: "I'm sick and tired of your HA auth token"): the SESSION
- * cookie is the credential — the HA token is never waited for, never
- * complained about. The banner shows only when the session is absent
- * (the user has not logged into the manager UI at all). */
 function nspanelHasSession() {
-  return document.cookie.indexOf("nspanel_session") !== -1;
+  return true; // P400: nothing depends on the session anymore
 }
 function nspanelHasToken() {
-  return nspanelHasSession();
+  return true; // P400: nothing depends on a token anymore
 }
 function nspanelRecheckLogin() {
-  try {
-    if (nspanelHasSession()) nspanelHideLoginBanner();
-    else nspanelShowLoginBanner();
-  } catch (e) {}
+  nspanelHideLoginBanner(); // P400: the banner can never appear again
 }
 var _nspSessionToken = "";
 var _nspanelSessionEstablished = false;
@@ -412,29 +389,11 @@ $(document).ready(function () {
     }
   });
 
-  // Login state: NSPanel Core pages are public documents (an iframe cannot
-// send Authorization headers on navigation), so without a session the UI
-// renders but every action fails with 401. That usually means this tab was
-// opened directly (bookmark/typed URL) instead of from inside Home
-// Assistant, or the session here expired — the login lives per address, so
-// working HA elsewhere doesn't carry over. Say so plainly with a way back
-// into HA's own login flow — never ask the user to handle tokens by hand.
-// (nspanelShowLoginBanner/Hide/HasToken/Recheck live at top level so the
-// message listener and stomp_wrapper resolve the same copies.)
-
+// P400: the login-state banner timers are RETIRED — nothing in the app
+// needs a login, so there is nothing to recheck. (The one immediate call
+// below only sweeps away any banner element left in a cached page.)
 try {
-  // Check now, once more shortly after load (the parent SPA may still be
-  // writing its tokens when we first run), and whenever storage changes
-  // (e.g. login completed in another tab).
-  nspanelRecheckLogin();
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", function () { setTimeout(nspanelRecheckLogin, 3000); }, { once: true });
-  } else {
-    setTimeout(nspanelRecheckLogin, 3000);
-  }
-  window.addEventListener("storage", function (e) {
-    if (!e || !e.key || e.key === "hassTokens") nspanelRecheckLogin();
-  });
+  nspanelHideLoginBanner();
 } catch (e) {}
 
 // Proactively refresh the HA access token when it is about to expire.

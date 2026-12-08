@@ -33,9 +33,9 @@ def test_register_accept_republishes_the_screensaver_payload():
     mgr._publish_panel_device_config = AsyncMock()
     mgr._publish_screensaver = AsyncMock()
     mgr._maybe_trigger_firmware_ota_cooled = AsyncMock()
-    mgr.stomp = MagicMock()
-    mgr.stomp.update_topic = MagicMock()
-    mgr.stomp.set_retained = MagicMock()
+    mgr.ui_bus = MagicMock()
+    mgr.ui_bus.update_topic = MagicMock()
+    mgr.ui_bus.set_retained = MagicMock()
     mgr._publish_panel_status = AsyncMock()
 
     _run(M.NSPanelCoreManager._send_panel_config(mgr, panel))

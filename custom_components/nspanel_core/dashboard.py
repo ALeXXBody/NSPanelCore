@@ -1,9 +1,9 @@
 """Serves the ORIGINAL manager UI (converted templates) over HA's HTTP server.
 
-- /nspanel_core          — the NSPanels page (original markup, live via STOMP)
+- /nspanel_core          — the NSPanels page (original markup, live data
+                           over HA's event bus + websocket API — P401)
 - /nspanel_core/htmx/*   — htmx partials + panel actions (accept/deny/delete)
 - /nspanel_core/static/* — the original static assets
-- /nspanel_core/ws       — the STOMP WebSocket endpoint
 """
 
 from __future__ import annotations
@@ -2525,74 +2525,18 @@ class MessagesView(HomeAssistantView):
         return web.Response(text=html, content_type="text/html")
 
 
-class StompView(HomeAssistantView):
-    """The STOMP WebSocket endpoint (the UI's live data connection)."""
-
-    url = f"{URL_BASE}/ws"
-    name = "nspanel_core:ws"
-    requires_auth = False
-
-    async def get(self, request, **kwargs):
-        manager = _manager(request)
-        return await manager.stomp.handle_ws(request)
+# P401: the STOMP WebSocket views are RETIRED — the UI's live data rides
+# HA's own websocket API (the nspanel_core/get_topic and /publish commands)
+# and HA's event bus (nspanel_core_ui). No private server remains.
 
 
-class WebappStompView(HomeAssistantView):
-    """STOMP WebSocket at the original /websocket/stomp path (for the web app)."""
-
-    url = "/websocket/stomp"
-    name = "nspanel_core:webapp_ws"
-    requires_auth = False
-
-    async def get(self, request, **kwargs):
-        manager = _manager(request)
-        return await manager.stomp.handle_ws(request)
-
-
-class WebappIndexView(HomeAssistantView):
-    """Serve the web app's index.html at /webapp."""
-
-    url = "/webapp"
-    name = "nspanel_core:webapp_index"
-    requires_auth = False
-
-    async def get(self, request, **kwargs):
-        webapp_dir = pathlib.Path(__file__).parent / "ui" / "webapp"
-        index_path = webapp_dir / "index.html"
-        if not index_path.exists():
-            return web.Response(status=404, text="Web app not found")
-        return web.FileResponse(index_path)
-
-
-class WebappAssetView(HomeAssistantView):
-    """Serve web app static assets (js, css, fonts, etc.)."""
-
-    url = "/webapp/{tail:.*}"
-    name = "nspanel_core:webapp_asset"
-    requires_auth = False
-
-    async def get(self, request, **kwargs):
-        webapp_dir = pathlib.Path(__file__).parent / "ui" / "webapp"
-        tail = request.match_info.get("tail", "")
-        if not tail:
-            tail = "index.html"
-        file_path = (webapp_dir / tail).resolve()
-        # Prevent path traversal
-        if not str(file_path).startswith(str(webapp_dir.resolve())):
-            return web.Response(status=403, text="Forbidden")
-        if not file_path.exists() or not file_path.is_file():
-            # SPA fallback: serve index.html for client-side routing
-            index_path = webapp_dir / "index.html"
-            if index_path.exists():
-                return web.FileResponse(index_path)
-            return web.Response(status=404, text="Not found")
-        return web.FileResponse(file_path)
-
+# P401: the inherited NSPanel Manager "webapp" (the virtual-panel
+# simulator) is REMOVED with the user's consent — its bundle spoke to the
+# retired STOMP server directly.
 
 import re  # noqa: E402
 
 from . import dashboard_design as _dd  # noqa: E402
-
 
 class DashboardView(HomeAssistantView):
     """P234: the per-panel dashboard editor (the user's design page)."""
@@ -2989,10 +2933,6 @@ def async_register_ui(hass: HomeAssistant, entry_id: str) -> None:
         ReorderRoomsView,
         GetIpByHostnameView,
         MessagesView,
-        StompView,
-        WebappStompView,
-        WebappIndexView,
-        WebappAssetView,
         PanelConfigByMacView,
         RoomConfigView,
         SaveSettingsView,

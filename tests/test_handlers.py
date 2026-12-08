@@ -305,7 +305,7 @@ async def test_reregister_accepted_panel_stays_online():
     cfg.panels.append(p)
     mgr = M.NSPanelCoreManager.__new__(M.NSPanelCoreManager)
     mgr.config = cfg
-    mgr.stomp = None
+    mgr.ui_bus = None
     mgr._last_ota_trigger = {}
     mgr._ota_md5 = {}
     published = []
@@ -340,7 +340,7 @@ async def test_register_new_panel_awaits_accept():
     cfg = IntegrationConfig()
     mgr = M.NSPanelCoreManager.__new__(M.NSPanelCoreManager)
     mgr.config = cfg
-    mgr.stomp = None
+    mgr.ui_bus = None
     mgr._last_ota_trigger = {}
     mgr._ota_md5 = {}
     published = []
@@ -384,7 +384,7 @@ async def test_delete_online_panel_stays_deleted():
     cfg.panels.append(p)
     mgr = M.NSPanelCoreManager.__new__(M.NSPanelCoreManager)
     mgr.config = cfg
-    mgr.stomp = None
+    mgr.ui_bus = None
     mgr._last_ota_trigger = {}
     mgr._ota_md5 = {}
     mgr._relay_state = {}
@@ -444,7 +444,7 @@ async def test_denied_panel_not_resurrected_on_main_grid():
     cfg.panels.append(p)
     mgr = M.NSPanelCoreManager.__new__(M.NSPanelCoreManager)
     mgr.config = cfg
-    mgr.stomp = None
+    mgr.ui_bus = None
     mgr._last_ota_trigger = {}
     mgr._ota_md5 = {}
     mgr._relay_state = {}
@@ -505,7 +505,7 @@ async def test_denied_page_renders(mgr, panel):
     assert "settings?tab=denied" in str(ei.value.location)
 
 
-class _FakeStomp:
+class _FakeUIBus:
     def __init__(self):
         self.topics = {}
         self.retained = {}
@@ -534,7 +534,7 @@ def _log_manager(cfg):
     cfg.panels.append(p)
     mgr = M.NSPanelCoreManager.__new__(M.NSPanelCoreManager)
     mgr.config = cfg
-    mgr.stomp = _FakeStomp()
+    mgr.ui_bus = _FakeUIBus()
     mgr._log_backlog = {}
     return mgr, p
 
@@ -559,7 +559,7 @@ async def test_panel_log_lines_get_arrival_timestamp():
     import re
     assert re.match(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+00:00$",
                     entry["time"]), f"bad timestamp format: {entry['time']!r}"
-    live = json.loads(mgr.stomp.topics["nspanel/aabbcc/log"])
+    live = json.loads(mgr.ui_bus.topics["nspanel/aabbcc/log"])
     assert live["time"] == entry["time"], "live topic must carry the same stamp"
 
 

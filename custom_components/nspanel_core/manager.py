@@ -191,7 +191,7 @@ class NSPanelCoreManager:
         self._firmware_unsubs: list = []
         self._firmware_notified_version: str = ""
         self._firmware_status: dict = {"checking": False, "error": ""}
-        self.stomp = None
+        self.ui_bus = None
         # P234: the dashboard service — the manager owns the designs, the
         # generated TFTs, touch routing and state mirroring.
         from .dashboard_manager import DashboardService
@@ -228,14 +228,15 @@ class NSPanelCoreManager:
         _dash._STATIC_VERSION = await self.hass.async_add_executor_job(
             _dash._static_cache_version)
 
-        # Original manager UI: STOMP server (live updates) + converted pages.
-        from .stomp_server import StompServer
+        # Original manager UI: the UI bus (live updates over HA's event
+        # bus — P401: the STOMP server is retired) + converted pages.
+        from .ui_bus import UIBus
         from . import dashboard
         from .dashboard import async_register_ui
 
         dashboard._DASHBOARD_VERSION = _MANAGER_VERSION
 
-        self.stomp = StompServer(self.hass)
+        self.ui_bus = UIBus(self.hass)
         async_register_ui(self.hass, self.entry.entry_id)
         # P397: the HA websocket API (the Home Climate architecture) — the
         # frontend component calls the data/commands through HA's own
@@ -285,8 +286,8 @@ class NSPanelCoreManager:
 
         # Bridge UI actions (STOMP SEND from the browser, e.g. reboot and OTA
         # buttons) to MQTT. The UI cannot publish MQTT itself.
-        if self.stomp is not None:
-            self.stomp.attach_global_callback(self._on_stomp_send)
+        if self.ui_bus is not None:
+            self.ui_bus.attach_global_callback(self._on_ui_send)
 
         # Track HA state for every mapped light entity.
         entity_ids = [l.ha_entity for l in self.config.lights if l.ha_entity]
@@ -1014,8 +1015,8 @@ class NSPanelCoreManager:
             await mqtt.async_publish(self.hass, topic, payload, 0, retain)
         except Exception as mqtt_err:  # noqa: BLE001 — the degraded publish
             _LOGGER.debug("MQTT publish to %s skipped (no broker): %s", topic, mqtt_err)
-        if self.stomp is not None:
-            self.stomp.mirror_mqtt(topic, payload, retain)
+        if self.ui_bus is not None:
+            self.ui_bus.mirror_mqtt(topic, payload, retain)
 
     async def _publish_manager_status(self) -> None:
         await self._publish(
@@ -1043,7 +1044,7 @@ class NSPanelCoreManager:
         self, panel: PanelConfig, state: str, progress: int = 0, warnings: list | None = None,
         telemetry: dict | None = None,
     ) -> None:
-        if self.stomp is None:
+        if self.ui_bus is None:
             return
         # Remember the last live values: state-only publishes (online/offline
         # flaps) must not wipe them or the UI blanks until the next report.
@@ -1055,8 +1056,8 @@ class NSPanelCoreManager:
                     last[key] = value
         payload: dict = {"state": state, "update_progress": progress, "warnings": warnings or []}
         payload.update(self._last_telemetry.get(panel.mac, {}))
-        self.stomp.set_retained(panel_topic(panel.mac, "status"), True)
-        self.stomp.update_topic(
+        self.ui_bus.set_retained(panel_topic(panel.mac, "status"), True)
+        self.ui_bus.update_topic(
             panel_topic(panel.mac, "status"),
             json.dumps(payload),
         )
@@ -1286,8 +1287,8 @@ class NSPanelCoreManager:
 
         if created and not panel.accepted:
             # New registration: notify the UI (original event chain)
-            if self.stomp is not None:
-                self.stomp.update_topic(
+            if self.ui_bus is not None:
+                self.ui_bus.update_topic(
                     "mqttmanager/events",
                     json.dumps({"event_type": "register_request", "nspanel_id": panel.id}),
                 )
@@ -1578,7 +1579,7 @@ class NSPanelCoreManager:
                 listener(panel.mac, report)
             except Exception:  # noqa: BLE001
                 _LOGGER.exception("Report listener failed")
-        if self.stomp is not None and panel.accepted:
+        if self.ui_bus is not None and panel.accepted:
             state_map = {
                 "": "online",
                 "updating_tft": "updating_tft",
@@ -2746,7 +2747,7 @@ class NSPanelCoreManager:
             except Exception:  # noqa: BLE001
                 _LOGGER.exception("Relay listener failed")
 
-    def _on_stomp_send(self, frame: dict) -> None:
+    def _on_ui_send(self, frame: dict) -> None:
         """Bridge UI actions (STOMP SEND from the browser) to MQTT.
 
         The browser cannot publish MQTT itself. Only nspanel/<panel>/command
@@ -2781,7 +2782,7 @@ class NSPanelCoreManager:
         page subscribes to nspanel/<mac>/log (live) and .../log_backlog.
         """
         panel = self._panel_by_msg_topic(msg, "log")  # P319: verbatim fallback
-        if panel is None or self.stomp is None:
+        if panel is None or self.ui_bus is None:
             return
         segment = self._topic_segment(msg.topic)
         self._note_panel_hostname(panel, self._topic_segment(msg.topic))
@@ -2805,9 +2806,9 @@ class NSPanelCoreManager:
         backlog.append(entry)
         del backlog[:-50]
         base = panel_topic(panel.mac, "log")
-        self.stomp.update_topic(base, json.dumps(entry))
-        self.stomp.set_retained(f"{base}_backlog", True)
-        self.stomp.update_topic(f"{base}_backlog", json.dumps({"logs": backlog}))
+        self.ui_bus.update_topic(base, json.dumps(entry))
+        self.ui_bus.set_retained(f"{base}_backlog", True)
+        self.ui_bus.update_topic(f"{base}_backlog", json.dumps({"logs": backlog}))
 
     def _register_accept_reply(self, panel: PanelConfig) -> str:
         return json.dumps({

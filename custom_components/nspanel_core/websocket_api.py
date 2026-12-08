@@ -28,6 +28,7 @@ def _manager(hass: HomeAssistant):
 @websocket_api.websocket_command({
     vol.Required("type"): f"{DOMAIN}/get_panels",
 })
+@websocket_api.async_response
 async def ws_get_panels(hass, connection, msg):
     """The panel list: the cards' data (the family, the state, the version)."""
     manager = _manager(hass)
@@ -54,6 +55,7 @@ async def ws_get_panels(hass, connection, msg):
 @websocket_api.websocket_command({
     vol.Required("type"): f"{DOMAIN}/get_messages",
 })
+@websocket_api.async_response
 async def ws_get_messages(hass, connection, msg):
     """The inbox messages (the migration milestones, the alerts)."""
     manager = _manager(hass)
@@ -71,6 +73,7 @@ async def ws_get_messages(hass, connection, msg):
     vol.Required("mac"): str,
     vol.Required("command"): str,
 })
+@websocket_api.async_response
 async def ws_send_command(hass, connection, msg):
     """A panel command (the firmware update, the TFT, the reboot) — through
     the topic bridge (the NSPanel Manager family listens on the MAC topic)."""
@@ -93,6 +96,7 @@ async def ws_send_command(hass, connection, msg):
     vol.Required("type"): f"{DOMAIN}/migrate_tasmota",
     vol.Required("topic"): str,
 })
+@websocket_api.async_response
 async def ws_migrate_tasmota(hass, connection, msg):
     """The Tasmota migration: the OtaUrl/Upgrade publishes (the same logic
     as the HTTP action, now on the authenticated WS channel)."""
@@ -111,8 +115,52 @@ async def ws_migrate_tasmota(hass, connection, msg):
     connection.send_result(msg["id"], {"ok": True})
 
 
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/get_topic",
+    vol.Required("topic"): str,
+})
+@websocket_api.async_response
+async def ws_get_topic(hass, connection, msg):
+    """The retained-delivery command: the last value of a UI topic
+    (P401 — the STOMP server is retired; the frontend fetches the last
+    value through this command and then rides the event bus)."""
+    manager = _manager(hass)
+    if manager is None:
+        connection.send_error(msg["id"], "not_loaded", "NSPanel Core not started")
+        return
+    topic = msg["topic"]
+    value = getattr(getattr(manager, "ui_bus", None), "topics", {}).get(topic)
+    connection.send_result(msg["id"], {"topic": topic, "message": value})
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/publish",
+    vol.Required("topic"): str,
+    vol.Required("message"): str,
+})
+@websocket_api.async_response
+async def ws_publish(hass, connection, msg):
+    """A UI send — routes through the same command bridge the STOMP SEND
+    fed (P401: nspanel/<panel>/command -> MQTT, everything else ignored)."""
+    manager = _manager(hass)
+    if manager is None:
+        connection.send_error(msg["id"], "not_loaded", "NSPanel Core not started")
+        return
+    bridge = getattr(manager, "_on_ui_send", None)
+    if bridge is None:
+        connection.send_error(msg["id"], "not_loaded", "the command bridge is not ready")
+        return
+    bridge({"destination": msg["topic"], "body": msg["message"]})
+    connection.send_result(msg["id"], {"ok": True})
+
+
 async def async_setup_ws(hass: HomeAssistant) -> None:
-    """Register the websocket commands (the manager start calls this)."""
-    for handler in (ws_get_panels, ws_get_messages, ws_send_command, ws_migrate_tasmota):
-        websocket_api.async_register(hass, handler)
+    """Register the websocket commands (the manager start calls this).
+
+    P401 (the test instance caught it): the registration function is
+    ``async_register_command`` — ``async_register`` does not exist in
+    current HA, so the P397 registration silently degraded everywhere."""
+    for handler in (ws_get_panels, ws_get_messages, ws_send_command,
+                    ws_migrate_tasmota, ws_get_topic, ws_publish):
+        websocket_api.async_register_command(hass, handler)
     _LOGGER.info("NSPanel Core websocket API registered")

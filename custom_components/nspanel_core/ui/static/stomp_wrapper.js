@@ -1,150 +1,133 @@
+/* P401 (the user: "why is STOMP needed?!?" — it wasn't): the private
+ * STOMP server and the stomp.js client are RETIRED. The UI rides HA's
+ * OWN websocket (/api/websocket) with HA's OWN authentication — the
+ * Home Climate pattern. The global function names (stomp_subscribe,
+ * stomp_send, stomp_unsubscribe and the callback shims) are KEPT so the
+ * components and templates are untouched: they are now thin maps onto
+ * HA's websocket API:
+ *   - live data: HA event bus event "nspanel_core_ui" {topic, message}
+ *     (subscribed through HA's own subscribe_events command);
+ *   - the last value of a topic: the nspanel_core/get_topic command
+ *     (the retained-delivery semantics the STOMP server had);
+ *   - sends: the nspanel_core/publish command (the command bridge). */
+
 var stomp_subscription_callbacks = {};
-var stomp_subscription_destinations = {};
+var stomp_subscription_destinations = {}; // compat: topic -> true once flushed
 var stomp_auth_failures = 0;
+
+var _nsp_ws = null;
+var _nsp_ws_id = 0;
+var _nsp_ws_ready = false;
+var _nsp_ws_backoff = 2000;
+var _nsp_ws_pending_topics = {};   // topic -> true (awaiting the connection)
+var _nsp_ws_awaiting = {};         // ws id -> topic (get_topic in flight)
+
 function stomp_connected_callback() {
-  console.log("Connected to STOMP. Resubscribing...");
+  console.log("Connected to Home Assistant's websocket. Subscribing...");
   stomp_auth_failures = 0;
-  $("#ws_connection_in_progress_notification").addClass("hidden");
+  _nsp_ws_ready = true;
+  _nsp_ws_backoff = 2000;
+  try { $("#ws_connection_in_progress_notification").addClass("hidden"); } catch (e) {}
 
-  // Resubscribe to all subscriptions
-  for (const topic in stomp_subscription_destinations) {
-    console.log("STOMP sub:", topic);
-    var subscription = stomp_client.subscribe(topic, stomp_message_callback);
-    stomp_subscription_destinations[topic] = subscription;
+  // The live feed: HA's own subscribe_events command.
+  _nspWsSend({ type: "subscribe_events", event_type: "nspanel_core_ui" });
+
+  // The retained values of every registered topic.
+  for (const topic in _nsp_ws_pending_topics) {
+    _nspWsFetchRetained(topic);
   }
-}
-
-function stomp_send(destination, message) {
-  stomp_client.publish({
-    destination: destination,
-    headers: {
-      "content-type": "text/plain",
-    },
-    body: message,
-  });
 }
 
 function stomp_disconnected_callback() {
-  console.log("Disconnected from STOMP.");
-  $("#ws_connection_in_progress_notification").removeClass("hidden");
+  _nsp_ws_ready = false;
+  try { $("#ws_connection_in_progress_notification").removeClass("hidden"); } catch (e) {}
 }
 
-function stomp_websocket_close_callback() {
-  console.log("Disconnected from STOMP (websocket closed).");
-  // $("#ws_connection_in_progress_notification").removeClass("hidden");
+function stomp_websocket_close_callback() { stomp_disconnected_callback(); }
+function stomp_websocket_error_callback() { stomp_disconnected_callback(); }
+
+function stomp_error_callback(err) {
+  // Retired with the STOMP server: HA's auth errors arrive as
+  // "auth_invalid" messages, handled in _nspWsHandle. Kept for compat.
+  stomp_disconnected_callback();
 }
 
-function stomp_websocket_error_callback() {
-  console.log("Disconnected from STOMP (websocket error).");
-  $("#ws_connection_in_progress_notification").removeClass("hidden");
+function stomp_message_callback(message) {
+  var topic = message && message.headers && message.headers.destination;
+  var cbs = stomp_subscription_callbacks[topic];
+  if (!cbs) return;
+  cbs.callbacks.forEach(function (cb) { try { cb(message); } catch (e) { console.error(e); } });
 }
 
-function stomp_error_callback(error) {
-  var detail = "";
-  try {
-    if (error && typeof error.body === "string" && error.body) detail = error.body;
-  } catch (e) {}
-  if (!detail) {
-    try {
-      var bin = error && (error.binaryBody || error._binaryBody);
-      if (bin && bin.length) detail = new TextDecoder().decode(bin);
-    } catch (e2) {}
-  }
-  console.error("STOMP error:" + (detail ? " " + detail : ""));
-  // Auth failures (expired/revoked token) would otherwise retry forever
-  // with the same dead credentials: refresh once, then reconnect cleanly.
-  // Without this the card sits on "Unknown state" indefinitely.
-  var msg = (detail || "").toLowerCase();
-  var auth = msg.indexOf("not authorized") !== -1 || msg.indexOf("missing or invalid access_token") !== -1 || msg.indexOf("unauthorized") !== -1;
-  if (!auth) return;
-  stomp_auth_failures += 1;
-  if (stomp_auth_failures > 3) {
-    console.error("STOMP auth failed repeatedly — stopping retries. Please log in to Home Assistant again.");
-    try { stomp_client.deactivate(); } catch (e3) {}
-    try { if (typeof nspanelShowLoginBanner === "function") nspanelShowLoginBanner(); } catch (e4) {}
-    return;
-  }
-  try { stomp_client.deactivate(); } catch (e5) {}
-  setTimeout(function () {
-    var p = null;
-    try { if (typeof nspanelRefreshTokenIfNeeded === "function") p = nspanelRefreshTokenIfNeeded(true); } catch (e6) {}
-    Promise.resolve(p).catch(function () {}).then(function () {
-      try { stomp_client.activate(); } catch (e7) {}
-    });
-  }, 1500);
+/* -- the HA websocket connection -------------------------------------- */
+
+function _nspWsUrl() {
+  var proto = location.protocol === "https:" ? "wss://" : "ws://";
+  // Behind a reverse proxy / Nabu Casa the port is empty (default 443/80);
+  // appending a bare ":" would produce an invalid URL.
+  return proto + location.hostname + (location.port ? ":" + location.port : "") + "/api/websocket";
+}
+
+function _nspWsNextId() { return ++_nsp_ws_id; }
+
+function _nspWsSend(obj) {
+  if (!_nsp_ws || _nsp_ws.readyState !== WebSocket.OPEN) return false;
+  obj.id = _nspWsNextId();
+  try { _nsp_ws.send(JSON.stringify(obj)); return obj.id; } catch (e) { return false; }
+}
+
+function _nspWsFetchRetained(topic) {
+  var id = _nspWsSend({ type: "nspanel_core/get_topic", topic: topic });
+  if (id) _nsp_ws_awaiting[id] = topic;
 }
 
 function stomp_subscribe(topic, callback) {
-  if (stomp_subscription_callbacks[topic]) {
-    if (!stomp_subscription_callbacks[topic]["callbacks"].includes(callback)) {
-      console.log("Attaching callback to existing subscription");
-      stomp_subscription_callbacks[topic]["callbacks"].push(callback);
+  if (!stomp_subscription_callbacks[topic]) {
+    stomp_subscription_callbacks[topic] = { callbacks: [callback] };
+  } else if (!stomp_subscription_callbacks[topic].callbacks.includes(callback)) {
+    stomp_subscription_callbacks[topic].callbacks.push(callback);
+  }
+  if (_nsp_ws_ready) {
+    if (!stomp_subscription_destinations[topic]) {
+      stomp_subscription_destinations[topic] = true;
+      _nspWsFetchRetained(topic);
     }
   } else {
-    stomp_subscription_callbacks[topic] = {
-      subscription: null,
-      callbacks: [callback],
-    };
-  }
-
-  // Try subscribing if not already subscribed.
-  if (!stomp_subscription_destinations[topic]) {
-    stomp_subscription_destinations[topic] = null;
-
-    // If the subscribe fails, log the error but it's still in the list of subscriptions though null.
-    // It will most probaby fail because there is no STOMP connection. When a connection is established,
-    // the subscription will be retried.
-    try {
-      var subscription = stomp_client.subscribe(topic, stomp_message_callback);
-      stomp_subscription_destinations[topic] = subscription;
-    } catch (error) {
-      // console.error("STOMP subscription error:", error);
-    }
+    _nsp_ws_pending_topics[topic] = true; // flushed on connect
   }
 }
 
 function stomp_unsubscribe(topic, callback) {
-  stomp_subscription_callbacks[topic]["callbacks"].splice(stomp_subscription_callbacks[topic]["callbacks"].indexOf(callback), 1);
-
-  if (stomp_subscription_callbacks[topic]["callbacks"].length === 0) {
-    stomp_subscription_destinations[topic].unsubscribe();
+  var cbs = stomp_subscription_callbacks[topic];
+  if (!cbs) return;
+  var i = cbs.callbacks.indexOf(callback);
+  if (i !== -1) cbs.callbacks.splice(i, 1);
+  if (cbs.callbacks.length === 0) {
     delete stomp_subscription_callbacks[topic];
     delete stomp_subscription_destinations[topic];
   }
 }
 
-function stomp_message_callback(message) {
-  stomp_subscription_callbacks[message.headers.destination]["callbacks"].forEach(function (callback) {
-    callback(message);
-  });
+function stomp_send(destination, message) {
+  if (!_nsp_ws_ready) return false; // the old client also failed silently
+  return _nspWsSend({ type: "nspanel_core/publish", topic: destination, message: String(message) });
 }
 
-function stomp_reconnect_callback() {
-  // No username or password required to connect to STOMP websocket. Set dummy values.
-  // Refresh the token on every (re)connect — it may have rotated.
-  // P311: in the companion app the token may only be available through the
-  // frontend's hass — fetch it async, then connect.
-  nspanelStompTokenAsync(function (tok) {
-    try { stomp_client.connectHeaders["access_token"] = tok; } catch (e) {}
-    stomp_client.connect("user", "pass", stomp_connected_callback, stomp_disconnected_callback, stomp_error_callback);
-  });
-}
-
-function nspanelStompToken() {
-  if (typeof nspanelGetToken === "function") {
-    try {
+/* Token plumbing — the same silent sources the pages already use
+ * (nspanelGetToken in base.js: the frontend hass via postMessage /
+ * storage, the URL fallback). HA authenticates the websocket itself. */
+function _nspWsToken() {
+  try {
+    if (typeof nspanelGetToken === "function") {
       var t = nspanelGetToken();
       if (t) return t;
-    } catch (e) {}
-  }
+    }
+  } catch (e) {}
   return "";
 }
 
-/* P311 (the HA companion app): no local token — ask the frontend's own hass
- * for one through the same-origin iframe chain, then hand it back via the
- * callback. */
-function nspanelStompTokenAsync(cb) {
-  var t = nspanelStompToken();
+function _nspWsTokenAsync(cb) {
+  var t = _nspWsToken();
   if (t) { cb(t); return; }
   if (typeof nspanelFrontendHass !== "function") { cb(""); return; }
   nspanelFrontendHass().then(function (hass) {
@@ -167,57 +150,83 @@ function nspanelStompTokenAsync(cb) {
         done((a.data && a.data.access_token) || "");
       }
     } catch (e) { cb(""); }
-  });
+  }, function () { cb(""); });
 }
 
-// Setup base Stomp connection so that all other components can it use
-var stomp_websocket_address = "";
-if (location.protocol === "https:") {
-  stomp_websocket_address = "wss://";
-} else {
-  stomp_websocket_address = "ws://";
-}
-
-// Behind a reverse proxy / Nabu Casa the port is empty (default 443/80);
-// appending a bare ":" produces an invalid URL and the UI never connects.
-stomp_websocket_address += location.hostname + (location.port ? ":" + location.port : "") + "/nspanel_core/ws";
-const stomp_client = new StompJs.Client({
-  brokerURL: stomp_websocket_address,
-  connectHeaders: {
-    login: "user",
-    passcode: "pass",
-    "access_token": nspanelStompToken(),
-  },
-  reconnectDelay: 2500,
-  heartbeatIncoming: 1000,
-  heartbeatOutgoing: 1000,
-  debug: function (str) {}, // Disable debug logging
-});
-
-stomp_client.onConnect = stomp_connected_callback;
-stomp_client.onDisconnect = stomp_disconnected_callback;
-stomp_client.onWebSocketClose = stomp_websocket_close_callback;
-stomp_client.onWebSocketError = stomp_websocket_error_callback;
-stomp_client.onStompError = stomp_error_callback;
-stomp_client.beforeConnect = function () {
-  // Re-read the token on EVERY (re)connect — the header captured at load
-  // goes stale (30-min expiry) and retrying with it loops on ERROR forever.
-  // P311 (the companion app): with no local token, ask the frontend's hass
-  // (async) — stomp_js awaits the beforeConnect callback when it returns a
-  // promise, so the connect goes out with the fresh token.
-  if (typeof nspanelFrontendHass === "function" && !nspanelStompToken()) {
-    return new Promise(function (resolve) {
-      nspanelStompTokenAsync(function (tok) {
-        try { stomp_client.connectHeaders["access_token"] = tok; } catch (e) {}
-        resolve();
-      });
+function _nspWsHandle(msg) {
+  var data;
+  try { data = JSON.parse(msg.data); } catch (e) { return; }
+  if (data.type === "auth_required") {
+    _nspWsTokenAsync(function (tok) {
+      if (!tok || !_nsp_ws || _nsp_ws.readyState !== WebSocket.OPEN) return;
+      _nsp_ws.send(JSON.stringify({ type: "auth", access_token: tok }));
     });
+    // The token may arrive a moment later (the chase is async): retry
+    // the auth if we are still unauthenticated.
+    var tries = 0;
+    var poll = setInterval(function () {
+      tries++;
+      var stillWaiting = _nsp_ws && _nsp_ws.readyState === WebSocket.OPEN &&
+        !_nsp_ws_ready && _nsp_ws._nsp_auth_pending;
+      if (!stillWaiting || tries > 30) { clearInterval(poll); return; }
+      var t = _nspWsToken();
+      if (t) {
+        clearInterval(poll);
+        try { _nsp_ws.send(JSON.stringify({ type: "auth", access_token: t })); } catch (e) {}
+      }
+    }, 1000);
+    return;
   }
-  try { stomp_client.connectHeaders["access_token"] = nspanelStompToken(); } catch (e) {}
-};
-stomp_client.stompVersions = new StompJs.Versions([]); // Set empty versions as to not set the "Sec-WebSocket-Protocol" header as that causes chrome to fail to connect.
+  if (data.type === "auth_invalid") {
+    // Refresh once, then reconnect cleanly (HA's own rejection).
+    stomp_auth_failures += 1;
+    if (stomp_auth_failures <= 3 && typeof nspanelRefreshTokenIfNeeded === "function") {
+      try { nspanelRefreshTokenIfNeeded(true); } catch (e) {}
+    }
+    try { _nsp_ws.close(); } catch (e) {}
+    return;
+  }
+  if (data.type === "auth_ok") {
+    _nsp_ws._nsp_auth_pending = false;
+    stomp_connected_callback();
+    return;
+  }
+  if (data.type === "event") {
+    var ev = data.event || {};
+    if (ev.event_type === "nspanel_core_ui" && ev.data) {
+      stomp_message_callback({ headers: { destination: ev.data.topic }, body: ev.data.message });
+    }
+    return;
+  }
+  if (data.type === "result" && data.success && data.id in _nsp_ws_awaiting) {
+    var topic = _nsp_ws_awaiting[data.id];
+    delete _nsp_ws_awaiting[data.id];
+    var value = data.result && data.result.message;
+    if (value !== null && value !== undefined) {
+      stomp_message_callback({ headers: { destination: topic }, body: value });
+    }
+  }
+}
 
-$(document).ready(() => {
-  // Only connect once the whole document has loaded and all callbacks has been registered
-  stomp_client.activate();
+function _nspWsConnect() {
+  if (_nsp_ws && (_nsp_ws.readyState === WebSocket.OPEN || _nsp_ws.readyState === WebSocket.CONNECTING)) return;
+  try { _nsp_ws = new WebSocket(_nspWsUrl()); } catch (e) { return; }
+  _nsp_ws._nsp_auth_pending = true;
+  _nsp_ws.onmessage = _nspWsHandle;
+  _nsp_ws.onclose = function () {
+    var wasReady = _nsp_ws_ready;
+    stomp_disconnected_callback();
+    _nsp_ws = null;
+    if (_nsp_ws_ready) _nsp_ws_ready = false;
+    setTimeout(_nspWsConnect, _nsp_ws_backoff);
+    _nsp_ws_backoff = Math.min(_nsp_ws_backoff * 2, 30000);
+    if (wasReady) {} // reconnected transparently by the timeout above
+  };
+  _nsp_ws.onerror = function () { try { _nsp_ws.close(); } catch (e) {} };
+}
+
+$(document).ready(function () {
+  // Only connect once the whole document has loaded and all callbacks
+  // have been registered.
+  _nspWsConnect();
 });

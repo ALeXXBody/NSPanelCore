@@ -38,7 +38,7 @@ def _mgr():
     mgr.hass = MagicMock()
     mgr.hass.services = MagicMock()
     mgr.hass.services.async_call = AsyncMock()
-    mgr.stomp = None
+    mgr.ui_bus = None
     mgr.dash = MagicMock()
     mgr._last_telemetry = {}
     mgr._last_panel_state = {}  # P378: the OTA-phase store
@@ -136,7 +136,7 @@ def test_touch_routes_by_panel_mac_on_the_typo_hostname():
 
 def test_log_handler_accepts_the_typo_hostname():
     mgr = _mgr()
-    mgr.stomp = MagicMock()
+    mgr.ui_bus = MagicMock()
     entry = {"time": "", "level": "INFO", "message": "stage: mqtt connected"}
     _run(M.NSPanelCoreManager._on_panel_log(
         mgr, _msg("nspanel/KitchenPanrl/log", json.dumps(entry))))

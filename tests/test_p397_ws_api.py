@@ -62,7 +62,7 @@ class _Conn:
 def test_ws_get_panels_returns_the_family():
     hass, manager, panel = _hass_with_manager()
     conn = _Conn()
-    _run(W.ws_get_panels(hass, conn, {"id": 1}))
+    _run(W.ws_get_panels.__wrapped__(hass, conn, {"id": 1}))
     assert not conn.errors, conn.errors
     panels = conn.results[0][1]["panels"]
     assert panels[0]["firmware_family"] == "nspanel_manager"
@@ -72,7 +72,7 @@ def test_ws_get_panels_returns_the_family():
 def test_ws_send_command_routes_through_the_bridge():
     hass, manager, panel = _hass_with_manager()
     conn = _Conn()
-    _run(W.ws_send_command(hass, conn, {"id": 2, "mac": MAC,
+    _run(W.ws_send_command.__wrapped__(hass, conn, {"id": 2, "mac": MAC,
                                         "command": "firmware_update_force"}))
     assert not conn.errors, conn.errors
     # the bridge: the payload went to the MAC topic (the NSPanel Manager
@@ -86,7 +86,7 @@ def test_ws_send_command_routes_through_the_bridge():
 def test_ws_send_command_rejects_the_unknown_panel():
     hass, manager, panel = _hass_with_manager()
     conn = _Conn()
-    _run(W.ws_send_command(hass, conn, {"id": 3, "mac": "deadbeef",
+    _run(W.ws_send_command.__wrapped__(hass, conn, {"id": 3, "mac": "deadbeef",
                                         "command": "firmware_update"}))
     assert conn.errors and conn.errors[0][1] == "unknown_panel"
 
@@ -96,7 +96,7 @@ def test_ws_migrate_tasmota_publishes_the_bridge():
     manager.config.settings.manager_address = "192.168.50.20"
     manager.config.settings.manager_port = 8123
     conn = _Conn()
-    _run(W.ws_migrate_tasmota(hass, conn, {"id": 4, "topic": "tasmota_dressing"}))
+    _run(W.ws_migrate_tasmota.__wrapped__(hass, conn, {"id": 4, "topic": "tasmota_dressing"}))
     assert not conn.errors, conn.errors
     topics = [t for t, _ in manager.topics]
     assert "cmnd/tasmota_dressing/OtaUrl" in topics
