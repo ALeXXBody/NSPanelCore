@@ -10,11 +10,10 @@ stomp_subscribe("nspanel/{{ nspanel.data.mac_address }}/status", (frame) => {
     <div class="text-base-content rounded-b-box rounded-t-field overflow-hidden nspanel-box bg-base-100 shadow-xl" id="panel_status_box-{{ nspanel.data.id }}">
     <div class="">
         {% include 'components/nspanel_status_header.html' %}
-        /* P391/P392: the migration offer = the RED status text in the
-         * card's top-right ("Different firmware — flash Special to
-         * migrate") — it is already on the card WITHOUT adding height:
-         * the badge block duplicated it and made the card taller than
-         * the others (the user: the same-size cards). */
+        /* P391/P399: the migration offer lives in the status-text
+         * component — the "Flash Special firmware" BUTTON (the user:
+         * "make the text as a button"), in the card's top-right WITHOUT
+         * adding height (the same-size cards). */
 
     </div>
     <div class="p-2">

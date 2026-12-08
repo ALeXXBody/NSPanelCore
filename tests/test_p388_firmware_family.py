@@ -104,7 +104,9 @@ def test_panel_list_shows_the_distinct_status_badge():
     status text in the status-text component IS the offer."""
     html = (REPO / "custom_components" / "nspanel_core" / "ui" / "templates" /
             "components" / "nspanel_status_text.html").read_text()
-    assert "Different firmware" in html  # the red status text IS the offer
+    assert "Flash Special firmware" in html  # P399: the offer IS the button
+    assert "firmware_update_force" in html  # the button flashes (the real action)
+    assert "Different firmware" not in html  # the passive red text is gone
     partial = (REPO / "custom_components" / "nspanel_core" / "ui" / "templates" /
                "partial" / "nspanel_index_view_htmx.html").read_text()
     assert "badge-error" not in partial  # the height-adding badge block is gone

@@ -17,7 +17,8 @@
     state: '',
     family: '',
     update_progress: '',
-    render: ({id, name, state, family, update_progress}) => {
+    mac: '',
+    render: ({id, name, state, family, update_progress, mac}) => {
       if (state == "online") {
         return html``; // Nothing should be displayed when online.
       } else if (state == "offline") {
@@ -57,11 +58,21 @@
             </span>
         `;
       } else if (family == "nspanel_manager") {
-        /* P391 (user: the migration offer must be ON the card): the
-         * foreign firmware state - the flash offer is on the card. */
+        /* P391/P399 (user: "change with Flash Special firmware in device
+         * card... make the text as a button"): the migration offer ON the
+         * card is a BUTTON — it flashes the Special firmware right there
+         * (the same action as the edit page: the panel pulls the Special
+         * through its own update mechanism via the topic bridge). The
+         * mac rides the host attribute (the render is per-instance). */
         return html`
-            <span class="flex items-end justify-end text-right italic font-light text-sm text-error font-semibold">
-                Different firmware — flash Special to migrate
+            <span class="flex items-end justify-end">
+                <button
+                    class="flex items-center font-semibold text-sm text-error border border-error rounded-md px-2 py-1 hover:bg-error hover:text-error-content transition-colors cursor-pointer"
+                    title="Flash the NSPanel Core Special firmware — the panel pulls it with its own update mechanism and keeps its WiFi settings"
+                    onclick=${(host) => stomp_send('nspanel/' + host.mac + '/command', 'firmware_update_force')}
+                >
+                    <span class="mdi mdi-swap-horizontal me-1"></span>Flash Special firmware
+                </button>
             </span>
         `;
       } else {
@@ -75,5 +86,5 @@
   })
 </script>
 
-<nspanel-status-text id="nspanel-status-text-{{ nspanel.data.id }}" nspanel_id="{{ nspanel.data.id }}" state=""></nspanel-status-badge>
+<nspanel-status-text id="nspanel-status-text-{{ nspanel.data.id }}" nspanel_id="{{ nspanel.data.id }}" state="" mac="{{ nspanel.data.mac_address }}"></nspanel-status-badge>
 
