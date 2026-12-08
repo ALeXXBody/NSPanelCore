@@ -78,12 +78,35 @@ void nsp_wifi_start(void) {
     // the link was flapping every few minutes (manager marked it offline,
     // live MQTT commands landed in the dark). Stability over power draw.
     ESP_ERROR_CHECK(esp_wifi_set_ps(WIFI_PS_NONE));
+#ifdef NSP_SPECIAL_BUILD
+    /* NSPanel Core Special (P388-P390, user design): the SPECIAL firmware
+     * is the migration/recovery image. On a panel migrated from a foreign
+     * firmware (NSPanel Manager et al) the Core config is empty BUT the
+     * NVS still holds the previous firmware's WiFi credentials (the
+     * standard ESP-IDF WiFi storage - untouched by the app-slot flash).
+     * An empty config ssid -> use the NVS-stored credentials instead of
+     * dropping to the AP: "it should keep the wifi settings". */
+    if (g_cfg.wifi_ssid.empty()) {
+        ESP_ERROR_CHECK(esp_wifi_set_storage(WIFI_STORAGE_FLASH));
+        ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
+        ESP_ERROR_CHECK(esp_wifi_start());
+        esp_wifi_connect();
+    } else {
+        wifi_config_t wcfg = {};
+        strncpy((char *)wcfg.sta.ssid, g_cfg.wifi_ssid.c_str(), sizeof(wcfg.sta.ssid) - 1);
+        strncpy((char *)wcfg.sta.password, g_cfg.wifi_psk.c_str(), sizeof(wcfg.sta.password) - 1);
+        ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
+        ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wcfg));
+        ESP_ERROR_CHECK(esp_wifi_start());
+    }
+#else
     wifi_config_t wcfg = {};
     strncpy((char *)wcfg.sta.ssid, g_cfg.wifi_ssid.c_str(), sizeof(wcfg.sta.ssid) - 1);
     strncpy((char *)wcfg.sta.password, g_cfg.wifi_psk.c_str(), sizeof(wcfg.sta.password) - 1);
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wcfg));
     ESP_ERROR_CHECK(esp_wifi_start());
+#endif
     /* P310: cap the radio's TX power. The RF power-up burst is the single
      * largest current draw in the entire boot, and the user's boot log shows
      * the panel dying exactly there. 13 dBm is plenty for a LAN panel a few

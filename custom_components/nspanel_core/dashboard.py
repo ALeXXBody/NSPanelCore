@@ -1466,6 +1466,16 @@ class SaveSettingsView(HomeAssistantView):
 def _firmware_dir():
     return _os.path.join(_os.path.dirname(__file__), "firmware")
 
+def _special_file(filename: str) -> str | None:
+    """Resolve an NSPanel Core Special binary (the migration/recovery
+    firmware) under a strict allowlist - the same no-traversal rule as
+    _firmware_file."""
+    if filename not in ("special-app.bin", "special-full.bin"):
+        return None
+    path = pathlib.Path(__file__).parent / "firmware" / "special" / filename
+    return str(path) if path.is_file() else None
+
+
 def _firmware_file(model: str, filename: str) -> str | None:
     """Resolve a firmware-binary path under a strict allowlist.
 
@@ -1530,6 +1540,26 @@ class OtaFileView(HomeAssistantView):
                 path = manager.servable_path(kind, f"{model}/{self._filename}") or _firmware_file(
                     model, self._filename
                 )
+                # P390 (user: "make a migration firmware"): the MIGRATION
+                # serving - a requester on the NSPanel Manager firmware
+                # family gets the SPECIAL app instead of the normal Core
+                # binary (the normal binary on a foreign panel boots with
+                # an empty config and drops the panel to the AP). The
+                # special app adopts the NVS-stored WiFi, fetches its
+                # config from the Core, and then takes the normal Core OTA
+                # which replaces it. The requester is identified by its IP
+                # (P216: every status report carries it).
+                if self._kind == "file" and self._filename == "firmware.bin":
+                    requester = next(
+                        (pr for pr in manager.config.panels
+                         if pr.ip_address and pr.ip_address == request.remote_addr
+                         and pr.firmware_family == "nspanel_manager"),
+                        None)
+                    if requester:
+                        special = _special_file("special-app.bin")
+                        if special:
+                            _LOGGER.info("OTA firmware for %s: serving the NSPanel Core Special (the migration build)", requester.name)
+                            path = special
         if path is None:
             if model not in ("sonoff", "custom") and self._filename not in ("eu", "us"):
                 return web.Response(status=400, text="Unknown model")
@@ -1548,10 +1578,121 @@ class OtaFileView(HomeAssistantView):
         if self._kind == "checksum":
             # Serve the startup-computed hash (no disk I/O per request).
             md5 = _ota_checksum(request, kind, name, path)
+            # P390: the MIGRATION checksum - a requester on the NSPanel
+            # Manager family gets the SPECIAL app's md5 so its own OTA
+            # sees a difference and pulls the migration build.
+            if self._kind == "checksum" and self._filename == "firmware.bin":
+                requester = next(
+                    (pr for pr in manager.config.panels
+                     if pr.ip_address and pr.ip_address == request.remote_addr
+                     and pr.firmware_family == "nspanel_manager"),
+                    None)
+                if requester:
+                    special = _special_file("special-app.bin")
+                    if special:
+                        import hashlib as _h
+                        md5 = _h.md5(open(special, "rb").read()).hexdigest()
+                        _LOGGER.info("OTA checksum %s/%s = %s (the migration build for %s)",
+                                     self._kind, self._filename, md5, requester.name)
             _LOGGER.info("OTA checksum %s/%s = %s (requested by %s)", self._kind, self._filename, md5, request.remote)
             return web.Response(text=md5)
         _LOGGER.info("OTA %s/%s served from %s (requested by %s)", self._kind, self._filename, path, request.remote)
         return web.FileResponse(path)
+
+
+class DownloadSpecialFirmwareView(HomeAssistantView):
+    """GET: the NSPanel Core Special app (the migration/recovery firmware).
+
+    The Tasmota-family migration uses it via the panel's own OTA: the Core
+    publishes OtaUrl pointing here + Upgrade 1, and the Tasmota pulls this
+    binary, flashes it, and the special build adopts the NVS-stored WiFi
+    before taking the normal Core OTA. The NSPanel Manager family gets the
+    same binary served through the family-aware checksum/download logic.
+    """
+
+    url = "/download_special_firmware"
+    name = "nspanel_core:ota:download_special_firmware"
+    requires_auth = False
+
+    async def get(self, request, **kwargs):
+        path = _special_file("special-app.bin")
+        if path is None:
+            return web.Response(status=404, text="The Special firmware is not built")
+        return web.FileResponse(path)
+
+
+class ChecksumSpecialFirmwareView(HomeAssistantView):
+    """GET: the md5 of the NSPanel Core Special app (the Tasmota's own OTA
+    compares the checksums before pulling)."""
+
+    url = "/checksum_special_firmware"
+    name = "nspanel_core:ota:checksum_special_firmware"
+    requires_auth = False
+
+    async def get(self, request, **kwargs):
+        import hashlib as _h
+        path = _special_file("special-app.bin")
+        if path is None:
+            return web.Response(status=404, text="The Special firmware is not built")
+        return web.Response(text=_h.md5(open(path, "rb").read()).hexdigest())
+
+
+class DownloadSpecialFullView(HomeAssistantView):
+    """GET: the merged full-flash image (the serial/recovery form)."""
+
+    url = "/download_special_full"
+    name = "nspanel_core:ota:download_special_full"
+    requires_auth = False
+
+    async def get(self, request, **kwargs):
+        path = _special_file("special-full.bin")
+        if path is None:
+            return web.Response(status=404, text="The Special firmware is not built")
+        return web.FileResponse(path)
+
+
+class TasmotaMigrationView(HomeAssistantView):
+    """POST: start the migration for a Tasmota-family NSPanel.
+
+    Publishes the Tasmota's own OTA commands (OtaUrl pointing at the
+    Special app + Upgrade 1) on the panel's cmnd topic - the Tasmota
+    pulls the Special build through its own OTA, the special adopts the
+    NVS-stored WiFi, fetches its config from the Core, and then takes the
+    normal Core OTA which replaces it.
+    """
+
+    url = f"{URL_BASE}/api/migrate_tasmota"
+    name = "nspanel_core:api:migrate_tasmota"
+    requires_auth = False  # @_gated below
+
+    @_gated
+    async def post(self, request, **kwargs):
+        import json as _json
+        manager = _manager(request)
+        try:
+            body = await request.json()
+            topic = str(body.get("topic", "")).strip()
+        except (ValueError, TypeError):
+            return web.json_response({"error": "malformed body"}, status=400)
+        # the strict allowlist: the Tasmota topics are alphanumeric + dash/underscore
+        import re as _re
+        if not topic or not _re.fullmatch(r"[A-Za-z0-9_\-]{1,64}", topic):
+            return web.json_response({"error": "bad topic"}, status=400)
+        base = _manager_base_url(manager)
+        ota_url = f"{base}/download_special_firmware"
+        await manager._publish(f"cmnd/{topic}/OtaUrl", ota_url)
+        await manager._publish(f"cmnd/{topic}/Upgrade", "1")
+        return web.json_response({"ok": True, "ota_url": ota_url})
+
+
+def _manager_base_url(manager) -> str:
+    """The Core's own base URL, the same address:port the accept carries."""
+    s = manager.config.settings
+    host = str(getattr(s, "manager_address", "") or "")
+    port = int(getattr(s, "manager_port", 8123) or 8123)
+    if not host or host in ("core", "localhost"):
+        host = "192.168.50.20"  # the deployment's HA LAN IP (the accept's source)
+    return f"http://{host}:{port}"
 
 
 class DownloadFirmwareView(OtaFileView):
@@ -2846,6 +2987,10 @@ def async_register_ui(hass: HomeAssistant, entry_id: str) -> None:
         SettingsView,
         RestartView,
         RestartHAView,
+        DownloadSpecialFirmwareView,
+        ChecksumSpecialFirmwareView,
+        DownloadSpecialFullView,
+        TasmotaMigrationView,
         ReorderRoomsView,
         GetIpByHostnameView,
         MessagesView,

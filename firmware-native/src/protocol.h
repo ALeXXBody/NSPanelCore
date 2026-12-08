@@ -7,7 +7,16 @@
 
 #include <string>
 
+#ifdef NSP_SPECIAL_BUILD
+/* NSPanel Core Special - the separate migration/recovery firmware line.
+ * The version stays OUTSIDE the Core's release train (the user design:
+ * "it should be a separate, bridge firmware"): the special is rebuilt
+ * rarely, and the normal Core OTA replaces it on the panel after the
+ * migration. 0.99.x parses as the Core family (the patch <= 99). */
+#define FW_VERSION "0.99.0"
+#else
 #define FW_VERSION "0.2.11"
+#endif
 
 /* Publish topics (built from wifi_hostname, VERBATIM — no sanitization) */
 inline std::string topic_status_report(const std::string &hostname) {
