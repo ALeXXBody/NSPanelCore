@@ -102,7 +102,7 @@ def _write_app_toml(kit_dir: str, design: dd.PanelDesign, dest_dir: str,
     # every detail-page navigation no-oped and the state mirroring wrote
     # to nonexistent pages.
     pages = (list(BASE_PAGES) + [p.name for p in design.pages]
-             + [dd.detail_name(i) for i in range(len(dd.light_items(design)))])
+             + [dd.detail_name(i) for i in range(len(dd.detail_items(design)))])
     kit_app = open(os.path.join(kit_dir, "app.toml"), encoding="utf-8").read()
     pictures = _toml_list(kit_app, "pictures")
     # P363: the studio cards are kit-level resources now
@@ -321,8 +321,26 @@ def generate_source(
         )
         open(os.path.join(src, "pages", page.name + ".nx"), "w").close()
 
+    # P377/P384: the COMPACT detail buttons — the full 90x90 art does not
+    # fit two dial rows on a 320-high page, and the Nextion format does not
+    # stretch pictures at runtime (the Editor BAKES resized copies). Bake
+    # btn_minus_sm/btn_plus_sm at the exact sizes here.
+    details = dd.detail_items(design)
+    if any(i.widget in ("light", "rgb_light") for i in details):
+        from PIL import Image as _PIL
+        for src_name, small_name, (sw, sh) in (
+            ("btn_minus.png", "btn_minus_sm.png", (90, 38)),
+            ("btn_plus.png", "btn_plus_sm.png", (90, 38)),
+        ):
+            spath = os.path.join(src, "pictures", small_name)
+            _PIL.open(os.path.join(src, "pictures", src_name)).resize(
+                (sw, sh), _PIL.LANCZOS).save(spath)
+            bare = small_name[:-4]  # the pictures list carries the bare name
+            if bare not in extra_pictures:
+                extra_pictures.append(bare)
     # P274: the LIGHT DETAIL PAGES — the entity cards on the panel: the
-    # on/off tile, the brightness minus/percent/plus, the RGB swatches.
+    # on/off tile, the brightness minus/percent/plus, the RGB swatches +
+    # the temperature row (P383), and the CLIMATE detail pages (P384).
     lights = dd.light_items(design)
     for i, item in enumerate(lights):
         name = dd.detail_name(i)
@@ -330,6 +348,17 @@ def generate_source(
             os.path.join(src, "pages", name + ".page.toml"),
             name,
             dd.detail_components(design, item, i),
+        )
+        open(os.path.join(src, "pages", name + ".nx"), "w").close()
+    # P384: the CLIMATE detail pages — the target-temperature dials +
+    # the current temperature, after the light detail pages.
+    climates = dd.climate_items(design)
+    for j, item in enumerate(climates):
+        name = dd.detail_name(len(lights) + j)
+        _write_toml(
+            os.path.join(src, "pages", name + ".page.toml"),
+            name,
+            dd.climate_detail_components(design, item, j),
         )
         open(os.path.join(src, "pages", name + ".nx"), "w").close()
     # P361: the swatch resources are kit-level (sw_*) — the old
@@ -343,6 +372,11 @@ def generate_source(
         cmap[dd.detail_name(i)] = {
             c["name"]: cid for cid, c in enumerate(
                 dd.detail_components(design, item, i), start=1)
+        }
+    for j, item in enumerate(climates):
+        cmap[dd.detail_name(len(lights) + j)] = {
+            c["name"]: cid for cid, c in enumerate(
+                dd.climate_detail_components(design, item, j), start=1)
         }
     with open(os.path.join(workdir, "component_map.json"), "w", encoding="utf-8") as f:
         json.dump(cmap, f, indent=2, sort_keys=True)

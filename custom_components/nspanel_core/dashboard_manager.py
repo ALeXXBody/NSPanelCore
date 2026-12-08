@@ -415,6 +415,33 @@ class DashboardService:
                     json.dumps({"command": "dash", "payload": stmt}),
                 )
             )
+        # P384: the climate items mirror the TARGET temperature into their
+        # detail page's dial text and the CURRENT temperature below it.
+        if item.widget == "climate":
+            cmap = self._maps.get(mac) or {}
+            climates = dd.climate_items(self._designs.get(mac) or dd.PanelDesign(mac=mac))
+            idx = climates.index(item) if item in climates else -1
+            if idx < 0:
+                return
+            lights_count = len(dd.light_items(self._designs.get(mac) or dd.PanelDesign(mac=mac)))
+            page_map = cmap.get(dd.detail_name(lights_count + idx)) or {}
+            ttxt = page_map.get("ttemp")
+            ctxt = page_map.get("ctemp")
+            target = state.attributes.get("temperature")
+            if ttxt is not None:
+                shown = f"{float(target):.1f}" if target is not None else "--"
+                self.hass.async_create_task(self.manager._publish(
+                    self._cmd_topic(mac),
+                    json.dumps({"command": "dash",
+                                "payload": f'ttemp.txt="{dd.clean_text(shown, 8)}"'})))
+            if ctxt is not None:
+                cur = state.attributes.get("current_temperature")
+                shown = f"{float(cur):.1f}" if cur is not None else "--"
+                self.hass.async_create_task(self.manager._publish(
+                    self._cmd_topic(mac),
+                    json.dumps({"command": "dash",
+                                "payload": f'ctemp.txt="{dd.clean_text(shown, 8)}"'})))
+            return
         # P274: the light items also mirror the brightness into their
         # detail page's percent text, and the on/off into its tile
         if item.widget in ("light", "rgb_light"):
@@ -642,10 +669,20 @@ class DashboardService:
             item, dmap = detail
             if dmap.get("back") == component:
                 self._dash(mac, "page room")
+            # P384: the dial semantics follow the widget - the CLIMATE
+            # page's minus/plus step the TARGET TEMPERATURE (0.5 deg); the
+            # light/rgb pages' minus/plus step the BRIGHTNESS and their
+            # tminus/tplus step the color temperature.
             elif dmap.get("minus") == component:
-                self._light_call(item, {"brightness_step": -64})
+                if item.widget == "climate":
+                    self._climate_step(item, -1)
+                else:
+                    self._light_call(item, {"brightness_step": -64})
             elif dmap.get("plus") == component:
-                self._light_call(item, {"brightness_step": 64})
+                if item.widget == "climate":
+                    self._climate_step(item, +1)
+                else:
+                    self._light_call(item, {"brightness_step": 64})
             elif dmap.get("tminus") == component:
                 self._temp_step(item, -1)
             elif dmap.get("tplus") == component:
@@ -715,20 +752,21 @@ class DashboardService:
         return self.manager._panel_cmd_topic(panel, "command")
 
     def _detail_context(self, mac: str, page: int, cmap: dict, design):
-        """The (item, component map) for a light detail page, if |page| is one."""
+        """The (item, component map) for a detail page, if |page| is one -
+        the lights first, then the climates (P384)."""
         n_dash = len(design.pages)
-        lights = dd.light_items(design)
+        details = dd.detail_items(design)
         idx = page - (7 + n_dash)
-        if idx < 0 or idx >= len(lights):
+        if idx < 0 or idx >= len(details):
             return None
-        item = lights[idx]
+        item = details[idx]
         return item, (cmap.get(dd.detail_name(idx)) or {})
 
     def _open_detail(self, mac: str, item: dd.DashItem) -> None:
         """Navigate the panel to the item's detail page (dp=<id>)."""
         design = self._designs.get(mac)
-        lights = dd.light_items(design)
-        idx = lights.index(item) if item in lights else -1
+        details = dd.detail_items(design)
+        idx = details.index(item) if item in details else -1
         if idx < 0:
             return
         page_id = (7 + len(design.pages)) + idx
@@ -751,6 +789,25 @@ class DashboardService:
             current = (cmin + cmax) // 2
         target = max(cmin, min(cmax, int(current) + direction * step))
         self._light_call(item, {"color_temp_kelvin": target})
+
+    @callback
+    def _climate_step(self, item: dd.DashItem, direction: int) -> None:
+        """P384: the climate temperature dials - step the target by 0.5
+        degrees, clamped to the climate's own min/max."""
+        st = self.hass.states.get(item.entity_id)
+        attrs = st.attributes if st else {}
+        tmin = attrs.get("min_temp") or 5
+        tmax = attrs.get("max_temp") or 30
+        step = 0.5
+        current = attrs.get("temperature")
+        if current is None:
+            current = (tmin + tmax) / 2
+        target = max(tmin, min(tmax, round(float(current) + direction * step, 1)))
+        self.hass.async_create_task(
+            self.hass.services.async_call(
+                "climate", "set_temperature",
+                {"entity_id": item.entity_id, "temperature": target},
+                blocking=False))
 
     @callback
     def _light_call(self, item: dd.DashItem, data: dict) -> None:

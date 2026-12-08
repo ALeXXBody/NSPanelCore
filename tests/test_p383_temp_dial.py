@@ -40,12 +40,14 @@ def test_detail_page_has_the_temp_row():
     assert "minus" in comps and "plus" in comps and "pct" in comps
 
 
-def test_rgb_page_has_no_temp_row():
+def test_rgb_page_has_the_temp_row_and_the_presets():
+    # P384 (user: "do the same for rgb"): the rgb page carries BOTH the
+    # temperature row and the color presets
     d = _design()
     d.items[0].widget = "rgb_light"
     comps = {c["name"]: c for c in dd.detail_components(d, d.items[0], 0)}
-    assert "tkelvin" not in comps
-    assert "c0" in comps  # the presets stay
+    assert "tkelvin" in comps and "tminus" in comps and "tplus" in comps
+    assert "c0" in comps and "c5" in comps  # the presets stay
 
 
 def _svc():
