@@ -391,10 +391,10 @@ function setStatus(t, err) {
  * page loads use), so a browser whose session cookie was not exchanged can
  * still load the user's photos instead of silently hiding them. */
 function photoAuth() {
-  try {
-    var t = (typeof nspanelGetToken === 'function') ? nspanelGetToken() : '';
-    return t ? '&ha_token=' + encodeURIComponent(t) : '';
-  } catch (e) { return ''; }
+  /* P395 (user: "I'm sick and tired of your HA auth token"): the browser
+   * sends the session cookie with every same-origin <img> request — the
+   * token query is redundant and caused every auth complaint. */
+  return '';
 }
 
 function setTab(t) {

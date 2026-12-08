@@ -2287,6 +2287,49 @@ class NSPanelCoreManager:
             ServiceBrowser, zc, self._MDNS_TYPE, _Listener()
         )
         _LOGGER.info("Panel discovery browser running on %s", self._MDNS_TYPE)
+        # P387: the ESPHome family (Blackymas Blueprint / NSPanel Easy /
+        # sairon) advertises _esphomelib._tcp - the same browser records
+        # the family; the OTA client for it is the phase-2 work (the
+        # honest status in the UI).
+        esphome_type = "_esphomelib._tcp.local."
+
+        class _FamilyListener:
+            def add_service(self, zc_, type_, name):
+                manager._record_esphome_panel(name)
+
+            def update_service(self, zc_, type_, name):
+                manager._record_esphome_panel(name)
+
+            def remove_service(self, zc_, type_, name):
+                pass
+
+        self._esphome_browser = await self.hass.async_add_executor_job(
+            ServiceBrowser, zc, esphome_type, _FamilyListener()
+        )
+        _LOGGER.info("ESPHome discovery browser running on %s", esphome_type)
+
+    def _record_esphome_panel(self, name: str) -> None:
+        """P387: an ESPHome NSPanel advertised itself (_esphomelib._tcp).
+
+        The name carries the node (e.g. nspanel-living.local): the record
+        keys on it. The OTA client for this family is the phase-2 work —
+        the honest status in the UI says the migration is coming."""
+        node = (name or "").split(".")[0]
+        if not node:
+            return
+        key = f"esphome:{node}"
+        if key in self._discovered_panels:
+            return
+        self._discovered_panels[key] = {
+            "address": "",
+            "hostname": node,
+            "version": "",
+            "mqtt": "",
+            "warnings": "",
+            "family": "esphome",
+            "state": "online",
+        }
+        _LOGGER.info("ESPHome NSPanel discovered: %s (the OTA bridge is phase 2)", node)
 
     @callback
     def _on_tasmota_lwt(self, msg) -> None:

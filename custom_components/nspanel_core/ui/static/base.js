@@ -103,12 +103,19 @@ function nspanelHideLoginBanner() {
     if (bar) bar.remove();
   } catch (e) {}
 }
+/* P395 (user: "I'm sick and tired of your HA auth token"): the SESSION
+ * cookie is the credential — the HA token is never waited for, never
+ * complained about. The banner shows only when the session is absent
+ * (the user has not logged into the manager UI at all). */
+function nspanelHasSession() {
+  return document.cookie.indexOf("nspanel_session") !== -1;
+}
 function nspanelHasToken() {
-  return !!nspanelGetToken();
+  return nspanelHasSession();
 }
 function nspanelRecheckLogin() {
   try {
-    if (nspanelHasToken()) nspanelHideLoginBanner();
+    if (nspanelHasSession()) nspanelHideLoginBanner();
     else nspanelShowLoginBanner();
   } catch (e) {}
 }
@@ -163,6 +170,9 @@ async function nspanelExtractTokenFromHass(h) {
 async function nspanelEnsureSession() {
   try {
     if (_nspanelSessionEstablished) return true;
+    /* P395: no HA token -> the session cookie already authenticates every
+     * same-origin fetch — nothing to exchange, never a complaint. */
+    if (!nspanelGetToken()) { _nspanelSessionEstablished = true; return true; }
     const tok = nspanelGetToken();
     if (tok) {
       if (tok === _nspSessionToken) { _nspanelSessionEstablished = true; return true; }
@@ -239,11 +249,9 @@ async function nspanelBootstrapFromFrontend(force) {
 
 async function nspanelFetchOnce(url, options) {
   options = options || {};
-  var headers = Object.assign({}, options.headers || {});
-  try { await nspanelRefreshTokenIfNeeded(); } catch (err) {}
-  var tok = nspanelGetToken();
-  if (tok) headers["Authorization"] = "Bearer " + tok;
-  return fetch(url, Object.assign({}, options, { headers: headers, credentials: options.credentials || "same-origin" }));
+  /* P395: the session cookie authenticates the same-origin fetch — no
+   * Authorization header, no token, no complaints. */
+  return fetch(url, Object.assign({}, options, { credentials: options.credentials || "same-origin" }));
 }
 
 async function nspanelFetch(url, options) {
@@ -289,8 +297,7 @@ async function nspanelRefreshTokenIfNeeded(force) {
 }
 
 document.addEventListener("htmx:configRequest", function (e) {
-  var tok = nspanelGetToken();
-  if (tok) e.detail.headers["Authorization"] = "Bearer " + tok;
+  /* P395: the session cookie rides every htmx request — no header. */
 });
 
 // Close any open modal dialogs (used by modal buttons across pages).
@@ -309,12 +316,7 @@ function close_modals() {
 // jQuery XHR (entity pickers, legacy posts) carries the same bearer token.
 if (typeof $ !== "undefined" && $.ajaxSetup) {
   $.ajaxSetup({
-    beforeSend: function (xhr, settings) {
-      if (settings.url && settings.url.indexOf("/nspanel_core/") === 0) {
-        var tok = nspanelGetToken();
-        if (tok) xhr.setRequestHeader("Authorization", "Bearer " + tok);
-      }
-    },
+    /* P395: the session cookie authenticates — no Authorization header. */
   });
 }
 
@@ -325,11 +327,8 @@ document.addEventListener("submit", function (e) {
   if (!form || !form.hasAttribute || !form.hasAttribute("data-authed")) return;
   e.preventDefault();
   (async function () {
-    try { await nspanelRefreshTokenIfNeeded(); } catch (err) {}
-    var tok = nspanelGetToken();
-    var headers = {};
-    if (tok) headers["Authorization"] = "Bearer " + tok;
-    fetch(form.action, { method: form.method || "POST", body: new FormData(form), headers: headers, redirect: "follow" })
+    /* P395: the session cookie authenticates — no token machinery. */
+    fetch(form.action, { method: form.method || "POST", body: new FormData(form), redirect: "follow" })
       .then(async function (resp) {
       if (resp.ok) {
         window.location.href = resp.url;

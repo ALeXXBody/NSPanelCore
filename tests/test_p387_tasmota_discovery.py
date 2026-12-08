@@ -64,3 +64,19 @@ def test_research_doc_exists_and_names_the_families():
     doc = (REPO / "docs" / "migration-research.md").read_text()
     for name in ("NSPanel Manager", "Tasmota", "ESPHome", "eWeLink"):
         assert name in doc, name
+
+
+def test_esphome_panel_recorded_with_family():
+    mgr = _mgr()
+    M.NSPanelCoreManager._record_esphome_panel(mgr, "nspanel-living.local._esphomelib._tcp.local.")
+    entry = mgr._discovered_panels.get("esphome:nspanel-living")
+    assert entry is not None, "the ESPHome panel is discovered"
+    assert entry["family"] == "esphome"
+    assert entry["hostname"] == "nspanel-living"
+
+
+def test_esphome_duplicate_not_recorded_twice():
+    mgr = _mgr()
+    M.NSPanelCoreManager._record_esphome_panel(mgr, "nspanel-x.local._esphomelib._tcp.local.")
+    M.NSPanelCoreManager._record_esphome_panel(mgr, "nspanel-x.local._esphomelib._tcp.local.")
+    assert len(mgr._discovered_panels) == 1

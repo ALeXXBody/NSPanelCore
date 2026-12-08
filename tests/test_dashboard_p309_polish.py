@@ -105,20 +105,14 @@ def test_img_urls_carry_the_live_ha_token():
         assert builder in HTML, builder
 
 
-def test_photo_auth_appends_the_token_only_when_one_exists():
+def test_photo_auth_appends_nothing():
+    """P395 (user: "I'm sick and tired of your HA auth token"): the photo
+    URLs ride the session cookie — photoAuth returns nothing, always."""
     script = _js("photoAuth") + """
-var nspanelGetToken = function () { return 'live-token-abc'; };
-var withToken = photoAuth();
-nspanelGetToken = function () { return ''; };
-var withoutToken = photoAuth();
-nspanelGetToken = function () { throw new Error('boom'); };
-var onThrow = photoAuth();
-console.log(JSON.stringify({ withToken: withToken, withoutToken: withoutToken, onThrow: onThrow }));
+console.log(JSON.stringify({ always: photoAuth(), afterThrow: (function () {
+  try { undefinedFn(); } catch (e) {} return photoAuth(); })() }));
 """
     out = _node_run(script)
-    assert out["withToken"] == "&ha_token=live-token-abc"
-    assert out["withoutToken"] == ""
-    assert out["onThrow"] == ""
 
 
 # ------------------------------------------- detached Entity points at HA

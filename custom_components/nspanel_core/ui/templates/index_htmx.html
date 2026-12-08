@@ -10,7 +10,7 @@
 (function waitForAuth(i) {
   if (typeof htmx === "undefined") { setTimeout(function(){waitForAuth(i);},300); return; }
   var ready = false;
-  try { ready = !!(window._nspanelSessionEstablished || window._nspanelBootstrapDone || (typeof nspanelGetToken === "function" && nspanelGetToken())); } catch (e) {}
+  try { ready = !!(window._nspanelSessionEstablished || window._nspanelBootstrapDone || document.cookie.indexOf("nspanel_session") !== -1); } catch (e) {}
   if (ready || i >= 10) {
     try { htmx.trigger(document.getElementById("nspanels_section"), "register_request"); } catch (e) {}
     return;
