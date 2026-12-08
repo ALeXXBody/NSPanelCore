@@ -292,6 +292,22 @@ class NSPanelCoreManager:
                                  "integration build (the content drift): "
                                  "%s -> %s", runtime_ver or "missing",
                                  intree_ver)
+
+            # P411: the OLD in-tree locations (component/engine,
+            # component/ui) are STALE once the runtime engine is healthy —
+            # a pre-0.4.4 install restored the engine INSIDE the component,
+            # and HACS then backs up ~970 files on every update (the user's
+            # 2-minute updates). Remove them; the engine's home is outside.
+            stale_engine = os.path.join(component_dir, "engine")
+            if (runtime_ver and os.path.isdir(stale_engine)
+                    and os.path.abspath(stale_engine) != os.path.abspath(runtime_dir)):
+                def _drop_stale():
+                    _shutil.rmtree(stale_engine, ignore_errors=True)
+                    _shutil.rmtree(os.path.join(component_dir, "ui"),
+                                   ignore_errors=True)
+                await self.hass.async_add_executor_job(_drop_stale)
+                _LOGGER.info("The stale in-tree engine/UI copies removed "
+                             "(the engine lives at %s)", runtime_dir)
         except Exception as eng_err:  # noqa: BLE001 — the degraded start
             _LOGGER.warning("The panel engine restore failed (%s) — the "
                             "studio compiles degrade until it is updated",

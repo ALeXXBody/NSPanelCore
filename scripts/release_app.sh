@@ -79,7 +79,10 @@ ENGINE_STAGE=$(mktemp -d)
 git archive "$TAG" --format=tar custom_components/nspanel_core/engine \
   | tar -x -C "$ENGINE_STAGE" --strip-components=3
 ( cd "$ENGINE_STAGE" && zip -qr "/tmp/nspanel_core_engine-$VER.zip" . )
-echo '{"version": "'"$VER"'"}' > /tmp/engine-manifest.json
+# P411: the probe carries the ENGINE's own version (the engine has its own
+# update channel and its own versioning — the app's version here hid the
+# engine updates behind a version-equal compare)
+cp "$ENGINE_STAGE/manifest.json" /tmp/engine-manifest.json
 echo '{"version": "'"$VER"'"}' > /tmp/app-manifest.json
 echo "engine bundle: $(du -h "/tmp/nspanel_core_engine-$VER.zip" | cut -f1)"
 
