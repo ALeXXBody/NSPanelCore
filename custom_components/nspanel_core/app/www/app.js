@@ -80,6 +80,38 @@ class NSPanelCoreApp extends HTMLElement {
     } catch (e) {}
     this._paint();
   }
+  _stageButtonPress(n) {
+    // P514: the simulated physical button — the configured action, exactly
+    // what the panel will do after Send: the follow -> the relay command
+    // on the wire; the detached -> the bound entity
+    const p = this._data.panels.find((x) => x.mac === this._designMac);
+    if (!p) return;
+    if (p["button" + n + "_mode"] === "detached") {
+      const ent = p["button" + n + "_entity"];
+      if (ent) this._tilePress(ent);
+      this._status = "the button " + n + " (detached) -> " + (ent || "no entity");
+    } else {
+      // P514: the follow -> the panel's OWN relay entity (created by the
+      // app's MQTT discovery, the 0.4.4 manager's function): the toggle
+      // goes out on the firmware's rN_cmd through HA, like the real press
+      const slug = String(p.name || p.mac).toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+      const eid = "switch." + slug + "_relay_" + n;
+      const st = this._hass.states[eid];
+      if (st) {
+        this._hass.callService("switch", "toggle", { entity_id: eid });
+        this._status = "the button " + n + " (the follow) -> the relay " + n;
+      } else {
+        const eid2 = "light." + slug + "_relay_" + n;
+        if (this._hass.states[eid2]) {
+          this._hass.callService("light", "toggle", { entity_id: eid2 });
+          this._status = "the button " + n + " (the follow) -> the relay " + n;
+        } else {
+          this._status = "the relay " + n + " has no entity yet (the panel offline since the discovery)";
+        }
+      }
+    }
+    this._paint();
+  }
   _onHassState(e) {
     // the 1:1 preview: the changed entity's tile updates in place —
     // no repaint, no focus loss, exactly the panel's immediate feedback
@@ -248,6 +280,38 @@ class NSPanelCoreApp extends HTMLElement {
     this._ws({ type: "nspanel_core/update_engine" })
       .then((r) => { this._status = "the engine updated to " + (r.version || "?"); this._loadUpdates(); })
       .catch((e) => { this._status = "the engine update failed: " + (e.message || e); this._loadUpdates(); });
+  }
+  _packTiles(tiles) {
+    // P514: the EXACT mirror of display.py _place_tiles — the preview
+    // geometry = the compiled geometry, slot for slot
+    const COLS = 2, ROWS = 2;
+    const slots = [[false, false], [false, false]];
+    const out = [];
+    for (const tile of tiles) {
+        const w = Math.max(1, Math.min(2, parseInt(tile.w, 10) || 1));
+        const h = Math.max(1, Math.min(2, parseInt(tile.h, 10) || 1));
+        let placed = null;
+        for (let row = 0; row < ROWS && !placed; row++) {
+            for (let col = 0; col < COLS && !placed; col++) {
+                let ok = true;
+                for (let dh = 0; dh < h && ok; dh++)
+                    for (let dc = 0; dc < w && ok; dc++)
+                        if (col + dc >= COLS || row + dh >= ROWS || slots[row + dh][col + dc]) ok = false;
+                if (ok) {
+                    for (let dh = 0; dh < h; dh++)
+                        for (let dc = 0; dc < w; dc++) slots[row + dh][col + dc] = true;
+                    placed = { col, row, w, h };
+                }
+            }
+        }
+        if (!placed) continue;
+        const x = 20 + placed.col * 230;
+        const y = 60 + placed.row * 110;
+        const wpx = placed.w * 210 + (placed.w - 1) * 20;
+        const hpx = placed.h * 96 + (placed.h - 1) * 14;
+        out.push({ x, y, wpx, hpx });
+    }
+    return out;
   }
   _tileState(tl) {
     // P511: the tile shows the REAL entity state, exactly like the panel
@@ -468,6 +532,30 @@ class NSPanelCoreApp extends HTMLElement {
         nspanel-core-ui .tab.active { color: var(--cyan); background: color-mix(in oklab, var(--cyan) 10%, transparent); font-weight: 600; }
         nspanel-core-ui .chip { border-radius: 999px; padding: 3px 10px; font-size: 11px; font-weight: 600;
           background: color-mix(in oklab, var(--cyan) 9%, transparent); color: var(--txt2); display: inline-block; margin: 2px 4px 2px 0; }
+        nspanel-core-ui .mode-toggle { display: flex; gap: 4px; background: var(--glass); padding: 4px; border-radius: 12px; width: fit-content; }
+        nspanel-core-ui .mode-opt { padding: 7px 18px; border-radius: 10px; font-size: 12.5px; color: var(--muted); cursor: pointer; user-select: none; }
+        nspanel-core-ui .mode-opt.active { color: var(--cyan); background: color-mix(in oklab, var(--cyan) 10%, transparent); font-weight: 600; }
+        nspanel-core-ui .stage-wrap { max-width: 560px; margin: 0 auto 12px; }
+        nspanel-core-ui .stage-device { position: relative; }
+        nspanel-core-ui .stage-photo { width: 100%; display: block; user-select: none; -webkit-user-drag: none; }
+        /* P515: the screen rect measured on the real product photo (the EU) */
+        nspanel-core-ui .stage-screen { position: absolute; left: 3.8%; top: 3.6%; width: 90.9%; height: 63.0%;
+          overflow: hidden; background: #0f1921; }
+        nspanel-core-ui .stage-pagebg { position: absolute; inset: 0; }
+        nspanel-core-ui .stage-tiles { position: absolute; inset: 0; }
+        nspanel-core-ui .stage-tiles .nsp-tile { position: absolute; border-radius: 6px; padding: 2% 2.5%;
+          display: flex; flex-direction: column; justify-content: space-between; cursor: pointer;
+          transition: filter .12s; }
+        nspanel-core-ui .stage-tiles .nsp-tile:hover { filter: brightness(1.3); }
+        nspanel-core-ui .stage-tiles .nsp-tile.sel { outline: 1px solid color-mix(in oklab, var(--cyan) 65%, transparent); }
+        nspanel-core-ui .stage-editoverlay { position: absolute; inset: 0; pointer-events: none; }
+        /* the physical buttons: the hotspots over the photo's two buttons */
+        nspanel-core-ui .stage-btn { position: absolute; top: 73.0%; height: 15.9%; border-radius: 6px;
+          cursor: pointer; transition: background .12s, box-shadow .12s; }
+        nspanel-core-ui .stage-btn1 { left: 4.3%; width: 43.8%; }
+        nspanel-core-ui .stage-btn2 { left: 49.6%; width: 44.2%; }
+        nspanel-core-ui .stage-btn:hover { background: color-mix(in oklab, var(--cyan) 12%, transparent);
+          box-shadow: 0 0 16px color-mix(in oklab, var(--cyan) 25%, transparent); }
         nspanel-core-ui .studio { display: grid; grid-template-columns: 240px 1fr 300px; gap: 12px; align-items: start; }
         @media (max-width: 1100px) { nspanel-core-ui .studio { grid-template-columns: 1fr; } }
         nspanel-core-ui .pages-list .pg { display: flex; align-items: center; gap: 9px; padding: 9px 12px; border-radius: var(--radius-sm);
@@ -681,9 +769,49 @@ class NSPanelCoreApp extends HTMLElement {
     root.querySelectorAll("[data-seltile]").forEach((el) => {
       el.addEventListener("click", () => {
         this._selTile = parseInt(el.dataset.seltile, 10);
-        // P511: the 1:1 press — the tile toggles the bound entity exactly
-        // like the panel's touch, then the editor shows the tile
-        this._tilePress(el.dataset.tileentity);
+        // P514: the press = the panel's touch in BOTH modes; the Customise
+        // also opens the tile's editor
+        if (el.dataset.tileentity) this._tilePress(el.dataset.tileentity);
+        this._paint();
+      });
+    });
+    // the Customise / Preview modes
+    root.querySelectorAll("[data-mode]").forEach((m) => {
+      m.addEventListener("click", () => { this._studioMode = m.dataset.mode; this._paint(); });
+    });
+    // the simulated physical buttons: the configured action
+    root.querySelectorAll("[data-stagebtn]").forEach((b) => {
+      b.addEventListener("click", () => this._stageButtonPress(parseInt(b.dataset.stagebtn, 10)));
+    });
+    // the tile size
+    root.querySelectorAll("[data-tilesize]").forEach((s) => {
+      s.addEventListener("change", () => {
+        const i = parseInt(s.dataset.tilesize, 10);
+        const tile = this._design.pages[this._selPage].tiles[i];
+        const parts = s.value.split("x");
+        tile.w = parseInt(parts[0], 10); tile.h = parseInt(parts[1], 10);
+        this._paint();
+      });
+    });
+    // the tile colours: the live preview + the design
+    root.querySelectorAll("[data-tilebg]").forEach((c) => {
+      c.addEventListener("input", () => {
+        const i = parseInt(c.dataset.tilebg, 10);
+        this._design.pages[this._selPage].tiles[i].bg = c.value;
+        this._paint();
+      });
+    });
+    root.querySelectorAll("[data-tilefg]").forEach((c) => {
+      c.addEventListener("input", () => {
+        const i = parseInt(c.dataset.tilefg, 10);
+        this._design.pages[this._selPage].tiles[i].fg = c.value;
+        this._paint();
+      });
+    });
+    // the page bg colour
+    root.querySelectorAll("[data-pagebg]").forEach((c) => {
+      c.addEventListener("input", () => {
+        this._design.pages[this._selPage].bg = c.value;
         this._paint();
       });
     });
@@ -939,27 +1067,72 @@ class NSPanelCoreApp extends HTMLElement {
                 ss_forecast: false, ss_wind: false, ss_rain: false,
                 ss_sunrise_sunset: false, ss_timeout: 15,
                 outside_override: "", room_override: "",
-                r1_entity: "", r2_entity: "", button1_mode: "follow",
-                button2_mode: "follow", button1_entity: "", button2_entity: "",
-                model: "eu" };
-    // P511: the model-aware aspect — the EU 480x320 (3:2), the US 480x272 (16:9)
-    const aspect = p.model === "us" ? "1.78/1" : "1.5/1";
+                button1_mode: "follow", button2_mode: "follow",
+                button1_entity: "", button2_entity: "", model: "eu" };
     const modelPill = p.model ? `<span class="pill ${p.model === "eu" ? "new" : "amber"}">${p.model.toUpperCase()}</span>` : `<span class="pill">model?</span>`;
     const panelOpts = this._data.panels.filter((x) => !x.denied)
       .map((x) => `<option value="${x.mac}" ${x.mac === this._designMac ? "selected" : ""}>${x.name}</option>`).join("");
     const selTile = page && page.tiles[this._selTile];
+    // the stage: the EXACT generator geometry (480x320, the 2x2 slots)
+    const pageBg = page && page.bg ? page.bg : "#0f1921";
+    const placements = page ? this._packTiles(page.tiles) : [];
+    const mode = this._studioMode || "customise";
+    const tileHtml = (interactive) => {
+      if (!page) return "";
+      let out = "";
+      for (let ti = 0; ti < page.tiles.length && ti < placements.length; ti++) {
+        const tl = page.tiles[ti], pl = placements[ti];
+        const stt = this._tileState(tl);
+        const bg = tl.bg || "#141c26";
+        const fg = tl.fg || "#c8cbce";
+        const litBg = tl.bg ? this._lightenHex(tl.bg) : "";
+        const style = `left:${(pl.x / 480 * 100).toFixed(2)}%;top:${(pl.y / 320 * 100).toFixed(2)}%;` +
+                      `width:${(pl.wpx / 480 * 100).toFixed(2)}%;height:${(pl.hpx / 320 * 100).toFixed(2)}%;` +
+                      `background:${stt.lit && litBg ? litBg : bg};color:${fg};`;
+        out += `<div class="nsp-tile ${stt.lit ? "lit" : ""} ${ti === this._selTile && mode === "customise" ? "sel" : ""}"
+                  style="${style}" data-seltile="${ti}" data-tileentity="${tl.entity_id}" data-tilekind="${tl.kind}"
+                  title="${tl.entity_id}${interactive ? " — press to toggle" : ""}">
+                  <div class="t">${(tl.label || "").toUpperCase().slice(0, 16)}</div>
+                  <div class="v">${stt.v}</div>
+                </div>`;
+      }
+      return out;
+    };
+
     return `
-      ${this._top("Studio", "The pages become the panel's screens; the tiles bind to your entities.", `${modelPill} <span class="pill on">design saved</span>`)}
+      ${this._top("Studio", "The design drives every pixel — nothing fixed.", `${modelPill} <span class="pill on">${mode === "customise" ? "customise" : "preview"}</span>`)}
       <div class="card">
         <div class="row">
-          <select id="studio_panel" style="width:auto;min-width:210px">${panelOpts}</select>
+          <div class="row" style="gap:12px;flex:1;min-width:0">
+            <div class="mode-toggle">
+              <div class="mode-opt ${mode === "customise" ? "active" : ""}" data-mode="customise">Customise</div>
+              <div class="mode-opt ${mode === "preview" ? "active" : ""}" data-mode="preview">Preview</div>
+            </div>
+            <select id="studio_panel" style="width:auto;min-width:190px">${panelOpts}</select>
+          </div>
           <div class="btns">
             <button class="btn" id="design_save">Save design</button>
             <button class="btn primary" id="studio_send">Send to panel</button>
           </div>
         </div>
       </div>
-      <div class="studio">
+      <div class="stage-wrap">
+        <div class="stage-device">
+          <img class="stage-photo" src="/nspanel_core_static/panel_eu.png" alt="NSPanel" draggable="false">
+          ${page ? `
+          <div class="stage-screen" id="stage_screen">
+            <div class="stage-pagebg" style="background:${pageBg}"></div>
+            <div class="stage-tiles">${tileHtml(mode === "preview")}</div>
+            ${mode === "customise" ? `<div class="stage-editoverlay"></div>` : ""}
+          </div>` : ""}
+          <div class="stage-btn stage-btn1" data-stagebtn="1" title="The physical button 1: ${p.button1_mode === "detached" ? ("detached → " + (p.button1_entity || "no entity")) : "follow relay 1"}"></div>
+          <div class="stage-btn stage-btn2" data-stagebtn="2" title="The physical button 2: ${p.button2_mode === "detached" ? ("detached → " + (p.button2_entity || "no entity")) : "follow relay 2"}"></div>
+        </div>
+        ${page && mode === "customise" ? `<div class="meta" style="text-align:center;margin-top:6px">This is the page exactly as it compiles — the background, the tiles, the colours. Click a tile to customise it.</div>` : ""}
+        ${page && mode === "preview" ? `<div class="meta" style="text-align:center;margin-top:6px">The press works exactly as after Send — the tiles toggle, the buttons work their configured function.</div>` : ""}
+      </div>
+      ${mode === "customise" ? `
+      <div class="studio" style="margin-top:12px">
         <div class="card" style="padding:12px">
           <div class="name" style="font-size:13px;margin-bottom:8px">Pages</div>
           <div class="pages-list">
@@ -972,48 +1145,32 @@ class NSPanelCoreApp extends HTMLElement {
               + Add page
             </div>
           </div>
-          <div class="meta" style="margin-top:10px;line-height:1.6">
-            Every page = one screen on the panel. The tiles snap to the
-            2×4 grid, the photos go full-bleed behind the tiles.
-          </div>
-        </div>
-        <div class="card" style="display:flex;flex-direction:column;align-items:center;justify-content:center;padding:22px">
           ${page ? `
-            <div class="nsp-screen" style="aspect-ratio:${aspect}">
-              <div class="nsp-time">${new Date().toTimeString().slice(0, 5)}</div>
-              <div class="nsp-date">${page.title || page.name}</div>
-              <div class="nsp-tiles">
-                ${Array.from({ length: Math.max(8, page.tiles.length) }, (_, i) => {
-                  const tl = page.tiles[i];
-                  if (!tl) return `<div class="nsp-tile" style="opacity:.35;cursor:default"><div class="t">—</div><div class="v">—</div></div>`;
-                  const stt = this._tileState(tl);
-                  return `
-                    <div class="nsp-tile ${stt.lit ? "lit" : ""} ${i === this._selTile ? "sel" : ""}"
-                         data-seltile="${i}" data-tileentity="${tl.entity_id}" data-tilekind="${tl.kind}"
-                         title="${tl.entity_id} — press to toggle (the same as the panel's touch)">
-                      <div class="t">${(tl.label || "").toUpperCase().slice(0, 12)}</div>
-                      <div class="v">${stt.v}</div>
-                    </div>`;
-                }).join("")}
-              </div>
-            </div>
-            <div class="meta" style="margin-top:12px;text-align:center">
-              The live display — the tiles show the REAL states and press
-              exactly like the panel's touch. The preview is the panel's
-              aspect (${p.model === "us" ? "US 480×272" : "EU 480×320"}).
-            </div>`
-          : `<div class="empty">Add a page first.</div>`}
+            <hr class="thin">
+            <label>Page background colour</label>
+            <input type="color" value="${pageBg}" data-pagebg="${this._selPage}">
+            <div class="meta" style="margin-top:8px">Every pixel of this page is yours — the colour drives the compiled panel.</div>` : ""}
         </div>
         <div class="card" style="padding:12px">
+          <div class="name" style="font-size:13px;margin-bottom:2px">${selTile ? "Tile — " + (selTile.label || selTile.entity_id) : "The tiles"}</div>
+          <div class="meta" style="margin-bottom:8px">${selTile ? selTile.entity_id + " · " + selTile.kind : "Click a tile on the panel to customise it."}</div>
           ${selTile ? `
-            <div class="name" style="font-size:13px;margin-bottom:2px">Tile — ${selTile.label || selTile.entity_id}</div>
-            <div class="meta" style="margin-bottom:8px">${selTile.entity_id} · ${selTile.kind}</div>
             <label>Label on the panel</label>
             <input type="text" value="${selTile.label}" data-tilelabel="${this._selTile}"
                    onchange="this.dispatchEvent(new CustomEvent('tilelabel', {bubbles: true, detail: {i: ${this._selTile}, value: this.value}}))">
+            <label>Size on the grid</label>
+            <select data-tilesize="${this._selTile}">
+              <option value="1x1" ${(parseInt(selTile.w, 10) || 1) === 1 && (parseInt(selTile.h, 10) || 1) === 1 ? "selected" : ""}>Small — 1×1</option>
+              <option value="2x1" ${(parseInt(selTile.w, 10) || 1) === 2 && (parseInt(selTile.h, 10) || 1) === 1 ? "selected" : ""}>Wide — 2×1</option>
+              <option value="1x2" ${(parseInt(selTile.w, 10) || 1) === 1 && (parseInt(selTile.h, 10) || 1) === 2 ? "selected" : ""}>Tall — 1×2</option>
+              <option value="2x2" ${(parseInt(selTile.w, 10) || 1) === 2 && (parseInt(selTile.h, 10) || 1) === 2 ? "selected" : ""}>Big — 2×2</option>
+            </select>
+            <div class="grid2" style="margin-top:10px">
+              <div><label>Tile colour</label><input type="color" value="${selTile.bg || "#141c26"}" data-tilebg="${this._selTile}"></div>
+              <div><label>Text colour</label><input type="color" value="${selTile.fg || "#c8cbce"}" data-tilefg="${this._selTile}"></div>
+            </div>
             <button class="btn danger" style="width:100%;margin-top:12px" data-deltile="${this._selTile}">Remove tile</button>
-            <hr class="thin">` : `
-            <div class="name" style="font-size:13px;margin-bottom:8px">Entity picker</div>`}
+            <hr class="thin">` : ""}
           <input type="text" id="entity_search" placeholder="Search your entities…" value="${this._entityQuery}">
           <div class="entlist" style="margin-top:8px">
             ${entities.map((e) => `
@@ -1028,7 +1185,7 @@ class NSPanelCoreApp extends HTMLElement {
       <h2 class="sec">Screensaver</h2>
       <div class="card">
         <div class="studio" style="grid-template-columns:300px 1fr">
-          <div class="ss-preview" style="aspect-ratio:${aspect}">
+          <div class="ss-preview" style="aspect-ratio:1.5/1">
             <div class="ss-clock" id="sspv_clock" style="color:${p.clock_color};font-size:${({ small: 20, medium: 26, large: 34, xlarge: 44 })[p.clock_size] || 34}px;${p.clock_bold ? "font-weight:700" : ""};${p.clock_hidden ? "display:none" : ""}">21:36</div>
             <div class="ss-clock" id="sspv_date" style="color:${p.date_color};font-size:${({ small: 10, medium: 13, large: 17 })[p.date_size] || 13}px;${p.date_bold ? "font-weight:700" : ""};${p.date_hidden ? "display:none" : ""}">Tuesday 9 December</div>
             <div class="ss-wx" id="sspv_wx">${this._ssWeatherRow(p)}</div>
@@ -1053,7 +1210,7 @@ class NSPanelCoreApp extends HTMLElement {
             </div>
             <div class="grid2" style="margin-top:10px">
               <div>
-                <label>Clock color</label><input type="color" data-ss="clock_color" value="${p.clock_color}">
+                <label>Clock colour</label><input type="color" data-ss="clock_color" value="${p.clock_color}">
                 <label class="inline"><input type="checkbox" data-ss="clock_bold" ${p.clock_bold ? "checked" : ""}> bold</label>
                 <label class="inline"><input type="checkbox" data-ss="clock_hidden" ${p.clock_hidden ? "checked" : ""}> hide clock</label>
                 <label>Clock font size</label>
@@ -1061,7 +1218,7 @@ class NSPanelCoreApp extends HTMLElement {
                   ${["small", "medium", "large", "xlarge"].map((s) => `<option value="${s}" ${p.clock_size === s ? "selected" : ""}>${s}</option>`).join("")}
                 </select></div>
               <div>
-                <label>Date color</label><input type="color" data-ss="date_color" value="${p.date_color}">
+                <label>Date colour</label><input type="color" data-ss="date_color" value="${p.date_color}">
                 <label class="inline"><input type="checkbox" data-ss="date_bold" ${p.date_bold ? "checked" : ""}> bold</label>
                 <label class="inline"><input type="checkbox" data-ss="date_hidden" ${p.date_hidden ? "checked" : ""}> hide date</label>
                 <label>Date font size</label>
@@ -1111,7 +1268,18 @@ class NSPanelCoreApp extends HTMLElement {
         <div class="btns" style="margin-top:14px">
           <button class="btn primary" id="hw_save">Save buttons</button>
         </div>
-      </div>`;
+      </div>` : `
+      <div class="card">
+        <div class="meta">This is what the panel will show after Send — the pages, the tiles, the colours and the presses, exactly as compiled. Switch to Customise to edit.</div>
+      </div>`}`;
+  }
+  _lightenHex(hex, amount = 0.22) {
+    const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || ""));
+    if (!m) return hex;
+    const n = parseInt(m[1], 16);
+    const f = (c) => Math.min(255, Math.round(c + (255 - c) * amount));
+    const r = f((n >> 16) & 255), g = f((n >> 8) & 255), b = f(n & 255);
+    return "#" + ((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1);
   }
   _view_rooms() {
     const byRoom = {};

@@ -237,6 +237,9 @@ class NSPanelCoreApp:
         }
         self.hass.async_create_task(self.config_store.async_save())
         self.emit({"kind": "panels_changed"})
+        # P513: the relay entities exist the moment a panel is accepted
+        from . import mqtt as _mqtt_mod
+        self.hass.async_create_task(_mqtt_mod.publish_panel_entities(self.hass, panel))
         return panel
 
     def deny_panel(self, mac: str) -> None:
@@ -295,6 +298,9 @@ class NSPanelCoreApp:
             self.emit({"kind": "panels_changed"})
             if any(k.startswith("ss_") or k == "show_weather" for k in applied):
                 self.hass.async_create_task(self.publish_screensaver(panel))
+            if any(k in ("relay1_is_light", "relay2_is_light", "model", "name") for k in applied):
+                from . import mqtt as _mqtt_mod
+                self.hass.async_create_task(_mqtt_mod.publish_panel_entities(self.hass, panel))
             if any(k.startswith(("r1_", "r2_", "button")) for k in applied):
                 self.hass.async_create_task(self.display_service.refresh_listeners())
         return panel

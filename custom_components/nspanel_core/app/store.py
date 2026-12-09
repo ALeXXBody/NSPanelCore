@@ -43,7 +43,11 @@ class Panel:
     online: bool = False
     auto_update: bool = False  # N2: explicit updates only
     room_id: int = 0
-    model: str = ""                 # eu | us — auto-detected from the panel's own TFT pull (the firmware requests its region), the manual override in the settings
+    model: str = ""                 # eu | us — the auto-detect from the panel's own TFT pull
+    # P513: the relay presentation, exactly the 0.4.4 "register relay as"
+    # setting (the verified manager source: switch.py + light.py platforms)
+    relay1_is_light: bool = False
+    relay2_is_light: bool = False
     # P501: the display settings (the useful 0.4.4 functions, the new logic:
     # the validated enums, saved explicitly, no hidden writes)
     screensaver_mode: str = "clock"  # clock | photo | blank
@@ -111,6 +115,9 @@ class Panel:
                 applied.append(key)
             elif key == "show_weather" and isinstance(val, bool):
                 self.show_weather = val
+                applied.append(key)
+            elif key in ("relay1_is_light", "relay2_is_light") and isinstance(val, bool):
+                setattr(self, key, val)
                 applied.append(key)
             elif key == "model" and val in ("eu", "us", ""):
                 self.model = val

@@ -172,39 +172,51 @@ async def async_subscribe_panels(hass, app_obj) -> None:
         hass.async_create_task(hass.services.async_call(
             domain, service, {"entity_id": entity_id}, blocking=False))
 
-    async def _on_relay_state(msg):
-        """P507: the panel's relay state "1"/"0" -> the bound HA entity
-        (the hardware switched while HA looked away)."""
-        parts = msg.topic.split("/")
-        if len(parts) < 3:
-            return
-        ident = parts[1]
-        m = parts[2]  # r1_state | r2_state
-        if m not in ("r1_state", "r2_state"):
-            return
-        relay_no = 1 if m == "r1_state" else 2
-        panel = app_obj.resolve_identity(ident)
-        if panel is None:
-            return
-        entity_id = getattr(panel, f"r{relay_no}_entity", "")
-        if not entity_id:
-            return
-        st = hass.states.get(entity_id)
-        if st is None:
-            return
-        want = "on" if str(msg.payload).strip() == "1" else "off"
-        if st.state == want:
-            return  # in sync — no loop
-        domain = entity_id.split(".")[0]
-        service = "turn_on" if want == "on" else "turn_off"
-        hass.async_create_task(hass.services.async_call(
-            domain, service, {"entity_id": entity_id}, blocking=False))
-
     unsub_button = await mqtt.async_subscribe(hass, "nspanel/+/button", _on_button, 0)
-    unsub_r1 = await mqtt.async_subscribe(hass, "nspanel/+/r1_state", _on_relay_state, 0)
-    unsub_r2 = await mqtt.async_subscribe(hass, "nspanel/+/r2_state", _on_relay_state, 0)
-    app_obj.unsubs.extend([unsub_button, unsub_r1, unsub_r2])
+    app_obj.unsubs.extend([unsub_button])
+    # P513: the relay entities (the 0.4.4 manager's function) at the boot
+    await async_publish_discovery_all(hass, app_obj)
     app_obj.unsubs.extend([unsub_status, unsub_log, unsub_cmd, unsub_touch])
+
+
+async def publish_panel_entities(hass, panel, remove: bool = False) -> None:
+    """P513: the panel's relays as real Home Assistant entities — the SAME
+    function the 0.4.4 manager performed with its switch/light platforms
+    (the verified source: every accepted panel, the per-panel
+    "register relay as" flag choosing switch or light). Done as the MQTT
+    discovery (retained): the entity's command goes straight out on the
+    firmware's rN_cmd, the state comes back on rN_state. The DETACHED
+    button leaves the relay fully controllable through this entity."""
+    if not panel.accepted or panel.denied:
+        return
+    host = panel.hostname or panel.mac
+    device = {
+        "identifiers": [f"nspanel_core_{host}"],
+        "name": panel.name,
+        "manufacturer": "Sonoff",
+        "model": f"NSPanel ({panel.model.upper()})" if panel.model in ("eu", "us") else "NSPanel",
+    }
+    for n in (1, 2):
+        domain = "light" if getattr(panel, f"relay{n}_is_light", False) else "switch"
+        config = {
+            "name": f"Relay {n}",
+            "unique_id": f"nspanel_core_{host}_relay{n}",
+            "command_topic": f"nspanel/{host}/r{n}_cmd",
+            "state_topic": f"nspanel/{host}/r{n}_state",
+            "payload_on": "1",
+            "payload_off": "0",
+            "device": device,
+        }
+        payload = "" if remove else json.dumps(config)
+        await mqtt.async_publish(
+            hass, f"homeassistant/{domain}/nspanel_core_{host}_relay{n}/config",
+            payload, 0, True)
+
+
+async def async_publish_discovery_all(hass, app_obj) -> None:
+    """P513: the entities for every accepted panel (the boot)."""
+    for p in app_obj.config.panels:
+        await publish_panel_entities(hass, p)
 
 
 async def async_send_raw(hass, topic: str, payload: str) -> None:
