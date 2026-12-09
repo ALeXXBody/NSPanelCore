@@ -23,6 +23,9 @@ class NSPanelCoreApp extends HTMLElement {
     this._status = "";
     this._updates = null;
   }
+  get hass() { return this._hass; }  /* P502: the getter was MISSING —
+    every internal read of this.hass returned undefined and the first
+    callWS crashed ("Cannot read properties of undefined"). */
   set hass(h) {
     const first = !this._hass;
     this._hass = h;
