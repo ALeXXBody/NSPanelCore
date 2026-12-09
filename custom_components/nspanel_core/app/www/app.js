@@ -536,24 +536,34 @@ class NSPanelCoreApp extends HTMLElement {
         nspanel-core-ui .mode-opt { padding: 7px 18px; border-radius: 10px; font-size: 12.5px; color: var(--muted); cursor: pointer; user-select: none; }
         nspanel-core-ui .mode-opt.active { color: var(--cyan); background: color-mix(in oklab, var(--cyan) 10%, transparent); font-weight: 600; }
         nspanel-core-ui .stage-wrap { max-width: 560px; margin: 0 auto 12px; }
-        /* P516: the REPLICATED device — the vector render built for the app:
-           the exact geometry under the app's control, crisp at any size,
-           the correct proportions per the model (the EU 86-type ~0.97,
-           the US 120-type 1.5) */
+        /* P517: the REPLICATED device — matched to the real product photo:
+           one continuous glass face (the screen AND the buttons sit under
+           it), the lighter matte button band with the seams, the rim
+           light on the edges, the reflection sweep across everything */
         nspanel-core-ui .stage-device { position: relative; aspect-ratio: 0.97;
-          border-radius: 3.2% / 3.1%;
-          background: linear-gradient(155deg, #26292f 0%, #16181c 42%, #0e1013 100%);
-          box-shadow: 0 14px 44px rgba(0,0,0,.55),
-                      inset 0 0 0 1px rgba(255,255,255,.09),
-                      inset 0 2px 8px rgba(255,255,255,.05); }
-        nspanel-core-ui .stage-device.stage-device--us { aspect-ratio: 1.5; }
+          border-radius: 10px;
+          background:
+            linear-gradient(180deg, #212429 0%, #17191d 34%, #101216 78%, #0d0f12 100%);
+          box-shadow:
+            0 20px 60px rgba(0,0,0,.6),
+            0 4px 14px rgba(0,0,0,.45),
+            inset 0 0 0 1px rgba(255,255,255,.09),
+            inset 0 1px 0 rgba(255,255,255,.16),
+            inset 0 -1px 0 rgba(0,0,0,.55); }
+        nspanel-core-ui .stage-device.stage-device--us { aspect-ratio: 1.5; border-radius: 8px; }
         nspanel-core-ui .stage-face { position: absolute; inset: 0; border-radius: inherit;
-          background: radial-gradient(120% 90% at 30% 0%, rgba(255,255,255,.05), transparent 60%); }
+          background: radial-gradient(140% 100% at 28% -4%, rgba(255,255,255,.07), transparent 55%); }
         nspanel-core-ui .stage-glare { position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
-          background: linear-gradient(115deg, rgba(255,255,255,.09) 0%, rgba(255,255,255,.025) 30%, transparent 48%); }
+          background: linear-gradient(118deg,
+            rgba(255,255,255,.13) 0%, rgba(255,255,255,.06) 16%,
+            rgba(255,255,255,.015) 30%, transparent 44%,
+            transparent 82%, rgba(255,255,255,.045) 100%); }
         nspanel-core-ui .stage-screen { position: absolute; left: 4%; top: 3.5%; width: 92%; height: 59.5%;
-          overflow: hidden; background: #0f1921; border-radius: 6px;
-          box-shadow: inset 0 0 0 1px rgba(0,0,0,.65), inset 0 0 34px rgba(0,0,0,.45); }
+          overflow: hidden; background: #0a0e13; border-radius: 3px;
+          box-shadow: 0 0 0 1px rgba(0,0,0,.85), inset 0 0 26px rgba(0,0,0,.55); }
+        nspanel-core-ui .stage-screen::after { content: ""; position: absolute; inset: 0; pointer-events: none;
+          background: linear-gradient(118deg, rgba(255,255,255,.10) 0%, rgba(255,255,255,.03) 24%, transparent 42%);
+          border-radius: inherit; }
         nspanel-core-ui .stage-device--us .stage-screen { left: 3%; top: 4%; width: 94%; height: 79.5%; }
         nspanel-core-ui .stage-pagebg { position: absolute; inset: 0; }
         nspanel-core-ui .stage-tiles { position: absolute; inset: 0; }
@@ -563,16 +573,18 @@ class NSPanelCoreApp extends HTMLElement {
         nspanel-core-ui .stage-tiles .nsp-tile:hover { filter: brightness(1.3); }
         nspanel-core-ui .stage-tiles .nsp-tile.sel { outline: 1px solid color-mix(in oklab, var(--cyan) 65%, transparent); }
         nspanel-core-ui .stage-editoverlay { position: absolute; inset: 0; pointer-events: none; }
-        /* the physical buttons: the on-face touch areas */
-        nspanel-core-ui .stage-btn { position: absolute; top: 66%; height: 29.5%;
-          background: linear-gradient(180deg, rgba(255,255,255,.045), rgba(255,255,255,.012));
-          cursor: pointer; transition: background .12s, box-shadow .12s; }
-        nspanel-core-ui .stage-btn1 { left: 4%; width: 45.75%; border-radius: 6px 0 0 8px; }
-        nspanel-core-ui .stage-btn2 { left: 50.25%; width: 45.75%; border-radius: 0 6px 8px 0;
-          border-left: 1px solid rgba(255,255,255,.07); }
-        nspanel-core-ui .stage-btn:hover { background: color-mix(in oklab, var(--cyan) 10%, transparent);
-          box-shadow: inset 0 0 24px color-mix(in oklab, var(--cyan) 14%, transparent); }
-        nspanel-core-ui .stage-device--us .stage-btn { top: 85.5%; height: 11%; }
+        /* the physical buttons: the lighter matte band, the seams, the
+           rounded inner corners — like the real device */
+        nspanel-core-ui .stage-btn { position: absolute; top: 66.5%; height: 28%;
+          background: linear-gradient(180deg, #34383e 0%, #2b2e33 60%, #23262a 100%);
+          cursor: pointer; transition: filter .12s, box-shadow .12s;
+          box-shadow: inset 0 0 0 1px rgba(0,0,0,.4), inset 0 1px 0 rgba(255,255,255,.10); }
+        nspanel-core-ui .stage-btn1 { left: 3.4%; width: 46.1%; border-radius: 5px 0 0 7px; }
+        nspanel-core-ui .stage-btn2 { left: 50.5%; width: 46.1%; border-radius: 0 5px 7px 0;
+          border-left: 1px solid rgba(0,0,0,.55); }
+        nspanel-core-ui .stage-btn:hover { filter: brightness(1.18);
+          box-shadow: inset 0 0 0 1px rgba(0,0,0,.4), inset 0 0 22px color-mix(in oklab, var(--cyan) 12%, transparent); }
+        nspanel-core-ui .stage-device--us .stage-btn { top: 85.8%; height: 10.5%; }
         nspanel-core-ui .studio { display: grid; grid-template-columns: 240px 1fr 300px; gap: 12px; align-items: start; }
         @media (max-width: 1100px) { nspanel-core-ui .studio { grid-template-columns: 1fr; } }
         nspanel-core-ui .pages-list .pg { display: flex; align-items: center; gap: 9px; padding: 9px 12px; border-radius: var(--radius-sm);
