@@ -1,23 +1,21 @@
 {
     "domain": "nspanel_core",
-    "name": "NSPanel Core",
+    "name": "NSPanel Cockpit",
     "codeowners": [
         "@ALeXXBody"
     ],
     "config_flow": true,
     "dependencies": [
         "mqtt",
-        "zeroconf"
+        "zeroconf",
+        "http",
+        "frontend",
+        "websocket_api"
     ],
     "documentation": "https://github.com/ALeXXBody/NSPanelCore",
     "integration_type": "hub",
     "iot_class": "local_push",
     "issue_tracker": "https://github.com/ALeXXBody/NSPanelCore/issues",
-    "requirements": [
-        "tomli-w>=1.2,<2",
-        "freetype-py>=2.5.1,<2.6",
-        "resvg-py>=0.5,<0.6",
-        "pyserial>=3.5"
-    ],
-    "version": "0.4.4"
+    "requirements": [],
+    "version": "1.0.0"
 }

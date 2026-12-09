@@ -1,0 +1,92 @@
+"""NSPanel Cockpit — the MQTT layer: HA's mqtt integration only.
+
+The app never holds broker credentials: the connection comes from HA's
+own mqtt config. Subscriptions: the panels' status/log + the discovery
+topics. Publishes: the panel commands (the explicit user actions only).
+"""
+from __future__ import annotations
+
+import json
+import logging
+
+from homeassistant.components import mqtt
+
+from .const import TOPIC_PANEL_COMMAND, TOPIC_PANEL_STATUS, TOPIC_PANEL_LOG
+
+_LOGGER = logging.getLogger(__name__)
+
+
+async def async_subscribe_panels(hass, cockpit) -> None:
+    """The status/log subscriptions for every accepted panel mac + the
+    wildcard topics for the discovery. Unsubscribes are held on cockpit."""
+
+    async def _on_command(msg):
+        """nspanel/<ident>/command — the register_request protocol: the
+        panel asks; the cockpit replies the register_accept with the
+        address+port (the manager-family bridge, carried from the ledger).
+        The COMMANDS from the cockpit go out via async_send_command only
+        (N2: nothing auto-triggers)."""
+        parts = msg.topic.split("/")
+        if len(parts) < 3 or parts[2] != "command":
+            return
+        try:
+            data = json.loads(msg.payload)
+        except (ValueError, TypeError):
+            return
+        if not isinstance(data, dict) or data.get("command") != "register_request":
+            return
+        ident = parts[1]
+        panel = cockpit.resolve_identity(ident)
+        if panel is None or not panel.accepted:
+            _LOGGER.info("Cockpit: the register_request from %s — not an "
+                         "accepted panel, ignoring", ident)
+            return
+        address = "core"
+        port = 8000
+        reply = json.dumps({"command": "register_accept",
+                            "address": address, "port": port})
+        await mqtt.async_publish(hass, msg.topic, reply, 0, False)
+        _LOGGER.info("Cockpit: the register_accept sent to %s", ident)
+
+    async def _on_status(msg):
+        # nspanel/<mac or hostname>/status — find the panel, update the
+        # state, push to the websocket subscribers (the cockpit UI)
+        parts = msg.topic.split("/")
+        if len(parts) < 3:
+            return
+        ident = parts[1]
+        panel = cockpit.resolve_identity(ident)
+        if panel is None:
+            return
+        try:
+            data = json.loads(msg.payload)
+        except (ValueError, TypeError):
+            return
+        panel.online = True
+        panel.version = str(data.get("version", panel.version))
+        if data.get("md5_firmware"):
+            panel.fw_md5 = str(data["md5_firmware"])
+        cockpit.push_status(panel, data)
+
+    async def _on_log(msg):
+        parts = msg.topic.split("/")
+        if len(parts) < 3:
+            return
+        cockpit.push_log(parts[1], str(msg.payload))
+
+    unsub_status = await mqtt.async_subscribe(
+        hass, "nspanel/+/status", _on_status, 0)
+    unsub_log = await mqtt.async_subscribe(
+        hass, "nspanel/+/log", _on_log, 0)
+    unsub_cmd = await mqtt.async_subscribe(
+        hass, "nspanel/+/command", _on_command, 0)
+    cockpit.unsubs.extend([unsub_status, unsub_log, unsub_cmd])
+
+
+async def async_send_command(hass, mac: str, command: str) -> None:
+    """An explicit user action — the only path that publishes to a panel."""
+    topic = TOPIC_PANEL_COMMAND.format(mac=mac)
+    payload = command if command.startswith("{") else json.dumps(
+        {"command": command})
+    await mqtt.async_publish(hass, topic, payload, 0, False)
+    _LOGGER.info("Cockpit: %s -> %s", command, topic)

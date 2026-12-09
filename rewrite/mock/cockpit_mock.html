@@ -1,0 +1,899 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NSPanel Core — the full-app mock</title>
+<style>
+  /* ============ THE DESIGN SYSTEM — OKLCH + the glass ============ */
+  :root {
+    --bg: oklch(0.16 0.012 250);
+    --bg-deep: oklch(0.12 0.01 250);
+    --glass: color-mix(in oklab, white 5%, transparent);
+    --glass-2: color-mix(in oklab, white 9%, transparent);
+    --line: color-mix(in oklab, white 7%, transparent);
+    --line-2: color-mix(in oklab, white 14%, transparent);
+    --txt: oklch(0.93 0.01 240);
+    --txt2: oklch(0.80 0.015 240);
+    --muted: oklch(0.62 0.02 245);
+    --muted2: oklch(0.48 0.02 245);
+    --cyan: oklch(0.86 0.13 210);
+    --green: oklch(0.80 0.15 162);
+    --amber: oklch(0.83 0.12 75);
+    --red: oklch(0.68 0.19 25);
+    --radius: 16px;
+    --radius-sm: 12px;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    height: 100vh; overflow: hidden;
+    background:
+      radial-gradient(1100px 500px at 85% -8%, color-mix(in oklab, var(--cyan) 7%, transparent), transparent 60%),
+      linear-gradient(180deg, var(--bg), var(--bg-deep));
+    color: var(--txt);
+    font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+    font-size: 14px;
+    display: grid; grid-template-rows: 48px 1fr; grid-template-columns: 256px 1fr;
+    grid-template-areas: "topbar topbar" "hasidebar content";
+  }
+
+  /* ============ THE HOME ASSISTANT SHELL ============ */
+  .ha-topbar {
+    grid-area: topbar; display: flex; align-items: center; gap: 14px;
+    padding: 0 18px; border-bottom: 1px solid var(--line);
+    background: color-mix(in oklab, black 35%, transparent);
+    backdrop-filter: blur(20px);
+  }
+  .ha-topbar .ha-logo { width: 26px; height: 26px; border-radius: 8px; background: #fff; display: grid; place-items: center; color: #0d1016; font-weight: 800; font-size: 13px; }
+  .ha-topbar .ha-title { font-weight: 650; font-size: 14px; }
+  .ha-search {
+    flex: 1; max-width: 420px; margin: 0 12px; display: flex; align-items: center; gap: 8px;
+    background: var(--glass-2); border: 1px solid var(--line); border-radius: 12px; padding: 7px 12px;
+    color: var(--muted); font-size: 12.5px;
+  }
+  .ha-topbar .spacer { flex: 1; }
+  .ha-topbar .u { width: 30px; height: 30px; border-radius: 999px; background: linear-gradient(140deg, var(--cyan), color-mix(in oklab, var(--cyan) 30%, black)); display: grid; place-items: center; color: #0d1016; font-weight: 700; font-size: 12px; }
+
+  .ha-sidebar {
+    grid-area: hasidebar; border-right: 1px solid var(--line);
+    background: color-mix(in oklab, black 30%, transparent);
+    padding: 14px 10px; overflow-y: auto;
+  }
+  .ha-item {
+    display: flex; align-items: center; gap: 12px; padding: 8px 12px;
+    border-radius: 10px; color: var(--txt2); font-size: 13px; margin-bottom: 1px;
+    cursor: pointer;
+  }
+  .ha-item .i { width: 20px; text-align: center; opacity: .85; }
+  .ha-item.active { color: var(--cyan); background: color-mix(in oklab, var(--cyan) 8%, transparent); font-weight: 600; }
+  .ha-item.dim { color: var(--muted2); }
+
+  /* ============ THE APP SUB-NAV (inside the HA content) ============ */
+  .app-nav {
+    display: flex; gap: 4px; margin-bottom: 20px;
+    border-bottom: 1px solid var(--line);
+  }
+  .app-nav-item {
+    padding: 9px 18px 11px; font-size: 13.5px; color: var(--muted);
+    cursor: pointer; border-bottom: 2px solid transparent; font-weight: 600;
+    margin-bottom: -1px; user-select: none;
+  }
+  .app-nav-item:hover { color: var(--txt2); }
+  .app-nav-item.active { color: var(--cyan); border-bottom-color: var(--cyan); }
+  .new-dot {
+    display: inline-block; width: 7px; height: 7px; border-radius: 999px;
+    background: var(--cyan); margin-left: 2px; vertical-align: 2px;
+    box-shadow: 0 0 8px color-mix(in oklab, var(--cyan) 60%, transparent);
+  }
+
+  /* ============ THE APP CONTENT ============ */
+  main { grid-area: content; overflow-y: auto; padding: 22px 30px 70px; }
+
+  /* ============ THE OLD SIDEBAR (retired — kept for reference) ============ */
+  nav { display: none; }
+    border-right: 1px solid var(--line);
+    background: color-mix(in oklab, black 25%, transparent);
+    backdrop-filter: blur(24px) saturate(1.3);
+    padding: 20px 14px;
+    display: flex; flex-direction: column; gap: 4px;
+    overflow-y: auto;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; padding: 4px 10px 18px; }
+  .logo {
+    width: 38px; height: 38px; border-radius: 12px; flex: 0 0 auto;
+    background: linear-gradient(160deg, color-mix(in oklab, var(--cyan) 30%, transparent), color-mix(in oklab, var(--cyan) 6%, transparent));
+    border: 1px solid color-mix(in oklab, var(--cyan) 40%, transparent);
+    display: grid; place-items: center; font-weight: 700; color: var(--cyan);
+    box-shadow: 0 0 24px color-mix(in oklab, var(--cyan) 18%, transparent);
+  }
+  .brand b { font-size: 14.5px; font-weight: 650; letter-spacing: .2px; }
+  .brand small { display: block; color: var(--muted); font-size: 10.5px; font-weight: 400; }
+  .nav-item {
+    display: flex; align-items: center; gap: 11px;
+    padding: 9px 12px; border-radius: var(--radius-sm);
+    color: var(--muted); cursor: pointer; border: 1px solid transparent;
+    transition: all .12s; font-size: 13.5px; user-select: none;
+  }
+  .nav-item:hover { color: var(--txt2); background: var(--glass); }
+  .nav-item.active {
+    color: var(--cyan); background: color-mix(in oklab, var(--cyan) 9%, transparent);
+    border-color: color-mix(in oklab, var(--cyan) 25%, transparent);
+    font-weight: 600;
+  }
+  .nav-item .ico { width: 20px; text-align: center; font-size: 15px; }
+  .nav-item .badge {
+    margin-left: auto; background: color-mix(in oklab, var(--cyan) 15%, transparent);
+    color: var(--cyan); border-radius: 999px; padding: 1px 8px; font-size: 10.5px; font-weight: 700;
+  }
+  .nav-sep { margin: 14px 10px 6px; font-size: 10px; letter-spacing: 1.4px; color: var(--muted2); text-transform: uppercase; }
+
+  /* ============ THE MAIN ============ */
+  main { overflow-y: auto; padding: 26px 30px 70px; }
+  .top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; }
+  .top h1 { font-size: 20px; font-weight: 650; margin: 0; letter-spacing: .2px; }
+  .top .sub { color: var(--muted); font-size: 12.5px; margin-top: 3px; }
+  .ver {
+    border: 1px solid var(--line-2); border-radius: 999px; padding: 5px 14px;
+    font-size: 11.5px; color: var(--txt2); background: var(--glass);
+  }
+  .ver b { color: var(--cyan); font-weight: 650; }
+
+  .view { display: none; }
+  .view.active { display: block; animation: fade .25s ease; }
+  @keyframes fade { from { opacity: 0; transform: translateY(6px); } }
+
+  /* ============ THE CARDS ============ */
+  .card {
+    background: linear-gradient(160deg, rgba(255,255,255,.055), rgba(255,255,255,.02) 55%, rgba(0,0,0,.14));
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 16px 18px;
+    backdrop-filter: blur(14px);
+    transition: border-color .15s;
+  }
+  .card:hover { border-color: var(--line-2); }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+  .stack > .card + .card { margin-top: 12px; }
+
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .row + .row { margin-top: 12px; }
+  .name { font-size: 15px; font-weight: 600; }
+  .meta { color: var(--muted); font-size: 12px; margin-top: 3px; line-height: 1.5; }
+  .meta .sep { color: var(--muted2); margin: 0 5px; }
+
+  .pill {
+    border-radius: 999px; padding: 3px 10px; font-size: 11px; font-weight: 650;
+    background: var(--glass-2); color: var(--muted); display: inline-block; white-space: nowrap;
+  }
+  .pill.on  { background: color-mix(in oklab, var(--green) 16%, transparent); color: var(--green); }
+  .pill.off { background: color-mix(in oklab, var(--red) 15%, transparent); color: var(--red); }
+  .pill.new { background: color-mix(in oklab, var(--cyan) 14%, transparent); color: var(--cyan); }
+  .pill.amber { background: color-mix(in oklab, var(--amber) 15%, transparent); color: var(--amber); }
+
+  .btns { display: flex; gap: 8px; flex-wrap: wrap; }
+  .btn {
+    border: 1px solid var(--line-2); background: var(--glass-2);
+    color: var(--txt); border-radius: 12px; padding: 7px 14px; font-size: 12.5px;
+    cursor: pointer; font-family: inherit; transition: all .12s; white-space: nowrap;
+  }
+  .btn:hover { background: color-mix(in oklab, white 13%, transparent); transform: translateY(-1px); }
+  .btn.primary { border-color: color-mix(in oklab, var(--cyan) 45%, transparent); color: var(--cyan); }
+  .btn.primary:hover { background: color-mix(in oklab, var(--cyan) 10%, transparent); box-shadow: 0 0 20px color-mix(in oklab, var(--cyan) 12%, transparent); }
+  .btn.danger { border-color: color-mix(in oklab, var(--red) 40%, transparent); color: var(--red); }
+  .btn.ghost { border-color: transparent; color: var(--muted); }
+  .btn.ghost:hover { color: var(--txt); }
+
+  input[type=text], input[type=number], select {
+    background: color-mix(in oklab, white 6%, transparent);
+    border: 1px solid var(--line-2); color: var(--txt);
+    border-radius: 12px; padding: 9px 13px; font-size: 13.5px;
+    font-family: inherit; outline: none; width: 100%;
+  }
+  input:focus, select:focus { border-color: color-mix(in oklab, var(--cyan) 55%, transparent); box-shadow: 0 0 0 3px color-mix(in oklab, var(--cyan) 10%, transparent); }
+  label { display: block; color: var(--muted); font-size: 11.5px; margin: 12px 0 5px; text-transform: uppercase; letter-spacing: .8px; }
+
+  h2.sec { font-size: 11.5px; text-transform: uppercase; letter-spacing: 1.4px; color: var(--muted); margin: 24px 0 10px; font-weight: 650; }
+  hr.thin { border: none; border-top: 1px solid var(--line); margin: 13px 0; }
+  .empty { color: var(--muted2); font-size: 13px; padding: 8px 0; }
+  .switch {
+    position: relative; width: 42px; height: 24px; border-radius: 999px;
+    background: var(--glass-2); border: 1px solid var(--line-2); cursor: pointer; transition: all .15s;
+  }
+  .switch::after {
+    content: ""; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px;
+    border-radius: 999px; background: var(--muted); transition: all .15s;
+  }
+  .switch.on { background: color-mix(in oklab, var(--green) 25%, transparent); border-color: color-mix(in oklab, var(--green) 40%, transparent); }
+  .switch.on::after { left: 20px; background: var(--green); }
+
+  /* ============ THE OVERVIEW STATS ============ */
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 22px; }
+  .stat {
+    border-radius: var(--radius); padding: 14px 16px;
+    background: linear-gradient(160deg, rgba(255,255,255,.055), rgba(255,255,255,.02) 55%, rgba(0,0,0,.14));
+    border: 1px solid var(--line);
+  }
+  .stat .v { font-size: 23px; font-weight: 700; }
+  .stat .k { color: var(--muted); font-size: 10.5px; text-transform: uppercase; letter-spacing: 1.1px; margin-top: 3px; }
+  .c-cyan { color: var(--cyan); } .c-green { color: var(--green); }
+
+  /* ============ THE PANEL DETAIL TABS ============ */
+  .tabs { display: flex; gap: 4px; margin-bottom: 14px; background: var(--glass); padding: 4px; border-radius: 12px; width: fit-content; }
+  .tab {
+    padding: 7px 16px; border-radius: 10px; font-size: 12.5px; color: var(--muted);
+    cursor: pointer; border: none; background: transparent; font-family: inherit; font-weight: 600;
+  }
+  .tab.active { background: color-mix(in oklab, var(--cyan) 12%, transparent); color: var(--cyan); }
+  .tabpane { display: none; } .tabpane.active { display: block; }
+
+  /* ============ THE STUDIO ============ */
+  .studio { display: grid; grid-template-columns: 260px 1fr 300px; gap: 14px; }
+  .pages-list .pg {
+    display: flex; align-items: center; gap: 9px; padding: 9px 12px;
+    border-radius: 12px; cursor: pointer; border: 1px solid transparent; font-size: 13px;
+  }
+  .pages-list .pg:hover { background: var(--glass); }
+  .pages-list .pg.active { border-color: color-mix(in oklab, var(--cyan) 30%, transparent); background: color-mix(in oklab, var(--cyan) 7%, transparent); color: var(--cyan); }
+  .pg .n { width: 22px; height: 22px; border-radius: 8px; background: var(--glass-2); display: grid; place-items: center; font-size: 11px; font-weight: 700; }
+  .pg.active .n { background: color-mix(in oklab, var(--cyan) 20%, transparent); }
+
+  .nsp-screen {
+    aspect-ratio: 1.5 / 1; max-width: 460px; margin: 0 auto;
+    border-radius: 18px; border: 1px solid var(--line-2);
+    background: linear-gradient(180deg, #05070a, #0a0e14);
+    padding: 14px; display: flex; flex-direction: column; gap: 10px;
+    box-shadow: inset 0 0 40px rgba(0,0,0,.5), 0 0 30px rgba(0,0,0,.4);
+  }
+  .nsp-time { text-align: center; font-size: 34px; font-weight: 200; color: #dfe7ee; letter-spacing: 2px; }
+  .nsp-date { text-align: center; color: #7d8a97; font-size: 11px; margin-top: -6px; }
+  .nsp-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; flex: 1; }
+  .nsp-tile {
+    border-radius: 12px; background: linear-gradient(160deg, rgba(255,255,255,.05), rgba(0,0,0,.25));
+    border: 1px solid rgba(255,255,255,.06); padding: 10px;
+    display: flex; flex-direction: column; justify-content: space-between;
+  }
+  .nsp-tile .t { color: #9aa7b5; font-size: 10.5px; }
+  .nsp-tile .v { color: #e8ecf1; font-size: 17px; font-weight: 600; }
+  .nsp-tile .v small { font-size: 11px; color: #8b98a5; font-weight: 400; }
+  .nsp-tile.lit .v { color: var(--amber); }
+
+  .tile-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .tile {
+    border-radius: 14px; border: 1px solid var(--line); padding: 12px;
+    background: var(--glass); cursor: pointer; transition: all .12s;
+  }
+  .tile:hover { border-color: color-mix(in oklab, var(--cyan) 35%, transparent); }
+  .tile.sel { border-color: var(--cyan); background: color-mix(in oklab, var(--cyan) 6%, transparent); box-shadow: 0 0 18px color-mix(in oklab, var(--cyan) 10%, transparent); }
+  .tile .t { color: var(--muted); font-size: 11px; }
+  .tile .v { font-size: 15px; font-weight: 600; margin-top: 3px; }
+
+  /* ============ THE UPDATES ============ */
+  .upd { display: flex; align-items: center; gap: 14px; }
+  .upd .ring {
+    width: 52px; height: 52px; border-radius: 999px; flex: 0 0 auto;
+    display: grid; place-items: center; font-size: 10.5px; font-weight: 700;
+    border: 2px solid var(--line-2); color: var(--muted);
+  }
+  .ring.ok { border-color: color-mix(in oklab, var(--green) 50%, transparent); color: var(--green); }
+  .ring.behind { border-color: color-mix(in oklab, var(--amber) 55%, transparent); color: var(--amber); }
+
+  .logbox {
+    font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: 11.5px;
+    background: oklch(0.10 0.01 250); border: 1px solid var(--line);
+    border-radius: 12px; padding: 12px 14px; color: var(--txt2); line-height: 1.75;
+    max-height: 260px; overflow-y: auto;
+  }
+  .logbox .i { color: var(--muted2); margin-right: 8px; }
+  .logbox .warn { color: var(--amber); } .logbox .err { color: var(--red); } .logbox .ok { color: var(--green); }
+
+  .mockbar {
+    position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%);
+    border-radius: 999px; padding: 8px 18px; font-size: 11.5px;
+    background: color-mix(in oklab, var(--amber) 12%, oklch(0.15 0.01 250) 85%);
+    border: 1px solid color-mix(in oklab, var(--amber) 35%, transparent);
+    color: var(--amber); backdrop-filter: blur(20px); z-index: 9;
+  }
+  .mockbar b { font-weight: 700; }
+</style>
+</head>
+<body>
+
+<div class="ha-topbar">
+  <div class="ha-logo">H</div>
+  <div class="ha-title">Home Assistant</div>
+  <div class="ha-search">⌕ Search for an entity…</div>
+  <div class="spacer"></div>
+  <span class="ver"><b>0.4.4</b> · NSPanel Core</span>
+  <div class="u">A</div>
+</div>
+
+<div class="ha-sidebar">
+  <div class="ha-item"><span class="i">◈</span> Overview</div>
+  <div class="ha-item"><span class="i">⚡</span> Energy</div>
+  <div class="ha-item"><span class="i">🗺</span> Map</div>
+  <div class="ha-item active"><span class="i">▭</span> NSPanel Core</div>
+  <div class="ha-item dim"><span class="i">⧉</span> NSPanel Backup</div>
+  <div class="ha-item"><span class="i">▤</span> Activity</div>
+  <div class="ha-item"><span class="i">☰</span> History</div>
+  <div class="ha-item"><span class="i">📅</span> Calendar</div>
+  <div class="ha-item dim"><span class="i">⚙</span> ESPHome Builder</div>
+  <div class="ha-item dim"><span class="i">✎</span> File editor</div>
+  <div class="ha-item dim"><span class="i">↻</span> Firefox (Edge)</div>
+</div>
+
+<main>
+  <!-- the APP sub-navigation (inside the HA content area) -->
+  <div class="app-nav">
+    <div class="app-nav-item active" data-v="overview">Panels</div>
+    <div class="app-nav-item" data-v="studio">Dashboard</div>
+    <div class="app-nav-item" data-v="discovery">Discovery <span class="new-dot"></span></div>
+    <div class="app-nav-item" data-v="rooms">Rooms</div>
+    <div class="app-nav-item" data-v="updates">Updates</div>
+    <div class="app-nav-item" data-v="settings">Settings</div>
+    <div class="app-nav-item" data-v="logs">Logs</div>
+  </div>
+  <!-- ==================== THE OVERVIEW ==================== -->
+  <section class="view active" id="v-overview">
+    <div class="top">
+      <div><h1>Overview</h1><div class="sub">Everything at a glance — nothing moves without you.</div></div>
+      <span class="ver">cockpit <b>v1.0.0</b></span>
+    </div>
+
+    <div class="stats">
+      <div class="stat"><div class="v c-green">2 / 2</div><div class="k">panels online</div></div>
+      <div class="stat"><div class="v c-cyan">2</div><div class="k">discovered</div></div>
+      <div class="stat"><div class="v">3</div><div class="k">rooms</div></div>
+      <div class="stat"><div class="v">0</div><div class="k">updates waiting</div></div>
+    </div>
+
+    <h2 class="sec">Discovered on the network</h2>
+    <div class="card">
+      <div class="row">
+        <div>
+          <div class="name">dressing-nspanel <span class="pill new">new</span></div>
+          <div class="meta">Blackymas.NSPanel_HA_Blueprint · v2026.4 · via mDNS</div>
+        </div>
+        <div class="btns">
+          <button class="btn primary">Accept</button>
+          <button class="btn danger">Ignore</button>
+        </div>
+      </div>
+      <hr class="thin">
+      <div class="row">
+        <div>
+          <div class="name">kitchen-nspanel-easy <span class="pill new">new</span></div>
+          <div class="meta">edwardtfn.NSPanel-Easy · v4.0 · via mDNS</div>
+        </div>
+        <div class="btns">
+          <button class="btn primary">Accept</button>
+          <button class="btn danger">Ignore</button>
+        </div>
+      </div>
+      <div class="meta" style="margin-top:12px;color:var(--muted2)">
+        Accepted panels never appear here again — the discovery forgets them the moment you accept.
+      </div>
+    </div>
+
+    <h2 class="sec">Your panels</h2>
+    <div class="card">
+      <div class="row">
+        <div>
+          <div class="name">Kitchen Panel <span class="pill on">online</span></div>
+          <div class="meta">nspanel_core · v1.0.0 · 192.168.50.23 · −63 dBm · 32.1°C</div>
+        </div>
+        <span class="pill amber">auto: off</span>
+      </div>
+      <div class="btns" style="margin-top:12px">
+        <button class="btn">Update firmware</button>
+        <button class="btn">Update graphics</button>
+        <button class="btn ghost">Reboot</button>
+        <button class="btn ghost" data-go="panels">Open</button>
+      </div>
+    </div>
+    <div class="card">
+      <div class="row">
+        <div>
+          <div class="name">Dressing Room <span class="pill on">online</span></div>
+          <div class="meta">nspanel_core · v1.0.0 · 192.168.50.28 · −71 dBm · 29.4°C</div>
+        </div>
+        <span class="pill amber">auto: off</span>
+      </div>
+      <div class="btns" style="margin-top:12px">
+        <button class="btn">Update firmware</button>
+        <button class="btn">Update graphics</button>
+        <button class="btn ghost">Reboot</button>
+        <button class="btn ghost" data-go="panels">Open</button>
+      </div>
+    </div>
+
+    <h2 class="sec">Rooms</h2>
+    <div class="card">
+      <div class="rooms">
+        <span class="room">Kitchen <span class="cnt">1 panel</span></span>
+        <span class="room">Dressing Room <span class="cnt">1 panel</span></span>
+        <span class="room">Conservatory <span class="cnt">—</span></span>
+      </div>
+      <div class="row">
+        <input type="text" placeholder="New room name">
+        <button class="btn primary" style="flex:0 0 auto">Add room</button>
+      </div>
+    </div>
+
+    <div class="two" style="margin-top:22px">
+      <div>
+        <h2 class="sec" style="margin-top:0">Your control</h2>
+        <div class="card"><div class="meta" style="line-height:1.65;color:var(--txt2)">
+          Nothing updates without your click. The cockpit never flashes a
+          panel on its own — every firmware and graphics push is an explicit
+          button press.
+        </div></div>
+      </div>
+      <div>
+        <h2 class="sec" style="margin-top:0">Your approval</h2>
+        <div class="card"><div class="meta" style="line-height:1.65;color:var(--txt2)">
+          New panels announce themselves and wait. Nothing is accepted,
+          provisioned or configured until you press Accept.
+        </div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== THE PANELS ==================== -->
+  <section class="view" id="v-panels">
+    <div class="top">
+      <div><h1>Panels</h1><div class="sub">The detail, the settings, the logs — per panel.</div></div>
+      <span class="ver">2 accepted</span>
+    </div>
+
+    <div class="card" style="padding:0;overflow:hidden">
+      <div style="padding:16px 18px;border-bottom:1px solid var(--line)" class="row">
+        <div>
+          <div class="name">Kitchen Panel <span class="pill on">online</span></div>
+          <div class="meta">e465b849a100 · nspanel_core · 192.168.50.23 · −63 dBm</div>
+        </div>
+        <div class="btns">
+          <button class="btn primary">Update firmware</button>
+          <button class="btn">Update graphics</button>
+          <button class="btn ghost">Reboot</button>
+        </div>
+      </div>
+      <div class="tabs" style="margin:14px 18px 0">
+        <button class="tab active" data-t="general">General</button>
+        <button class="tab" data-t="display">Display</button>
+        <button class="tab" data-t="hardware">Hardware</button>
+        <button class="tab" data-t="klogs">Logs</button>
+      </div>
+      <div class="tabpane active" id="tp-general" style="padding:18px">
+        <div class="grid2">
+          <div>
+            <label>Display name</label>
+            <input type="text" value="Kitchen Panel">
+            <label>Room</label>
+            <select><option>Kitchen</option><option>Dressing Room</option><option>— none —</option></select>
+          </div>
+          <div>
+            <label>Hostname</label>
+            <input type="text" value="kitchen-panel" disabled style="opacity:.55">
+            <label>MAC</label>
+            <input type="text" value="e465b849a100" disabled style="opacity:.55">
+          </div>
+        </div>
+        <div class="row" style="margin-top:18px">
+          <div>
+            <div class="name" style="font-size:13.5px">Auto-update</div>
+            <div class="meta">Flash new firmware when the cockpit updates it</div>
+          </div>
+          <div class="switch" onclick="this.classList.toggle('on')"></div>
+        </div>
+        <div class="btns" style="margin-top:16px">
+          <button class="btn primary">Save</button>
+          <button class="btn danger">Delete panel</button>
+        </div>
+      </div>
+      <div class="tabpane" id="tp-display" style="padding:18px">
+        <div class="grid2">
+          <div>
+            <label>Screensaver mode</label>
+            <select><option>With background</option><option>Without background</option><option>Datetime only</option><option>Off</option></select>
+            <label>Clock font</label>
+            <select><option>Large</option><option>Medium</option><option>Small</option></select>
+          </div>
+          <div>
+            <label>Screen dim level — <b id="dv" style="color:var(--cyan)">20%</b></label>
+            <input type="range" min="5" max="100" value="20" style="width:100%;accent-color:var(--cyan)" oninput="document.getElementById('dv').textContent=this.value+'%'">
+            <label>Dim after (minutes)</label>
+            <input type="number" value="15">
+          </div>
+        </div>
+        <div class="btns" style="margin-top:16px"><button class="btn primary">Save display</button></div>
+      </div>
+      <div class="tabpane" id="tp-hardware" style="padding:18px">
+        <div class="meta" style="line-height:1.7">
+          Temperature <b style="color:var(--txt)">32.1°C</b><br>
+          RAM free <b style="color:var(--txt)">47%</b> · Flash free <b style="color:var(--txt)">46.1%</b><br>
+          Uptime <b style="color:var(--txt)">16 days</b> · Wi-Fi −63 dBm
+        </div>
+      </div>
+      <div class="tabpane" id="tp-klogs" style="padding:18px">
+        <div class="logbox">
+          <div><span class="i">21:58:02</span><span class="ok">MQTT connected</span></div>
+          <div><span class="i">21:58:03</span>Config received (4 pages, 12 entities)</div>
+          <div><span class="i">21:58:05</span>Display driver ready</div>
+          <div><span class="i">22:14:31</span>Status report: 32.1°C, −63 dBm</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:14px;padding:0;overflow:hidden">
+      <div style="padding:16px 18px;border-bottom:1px solid var(--line)" class="row">
+        <div>
+          <div class="name">Dressing Room <span class="pill on">online</span></div>
+          <div class="meta">b0cbd8993754 · nspanel_core · 192.168.50.28 · −71 dBm</div>
+        </div>
+        <div class="btns">
+          <button class="btn primary">Update firmware</button>
+          <button class="btn">Update graphics</button>
+          <button class="btn ghost">Reboot</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== THE DISCOVERY ==================== -->
+  <section class="view" id="v-discovery">
+    <div class="top">
+      <div><h1>Discovery</h1><div class="sub">New panels announce themselves — nothing joins without your approval.</div></div>
+      <span class="ver">mDNS + MQTT watching</span>
+    </div>
+    <div class="card">
+      <div class="row">
+        <div>
+          <div class="name">dressing-nspanel <span class="pill new">new</span></div>
+          <div class="meta">Blackymas.NSPanel_HA_Blueprint · v2026.4 · 192.168.50.28 · seen 12 s ago</div>
+        </div>
+        <div class="btns">
+          <button class="btn primary">Accept</button>
+          <button class="btn danger">Ignore</button>
+        </div>
+      </div>
+      <hr class="thin">
+      <div class="row">
+        <div>
+          <div class="name">kitchen-nspanel-easy <span class="pill new">new</span></div>
+          <div class="meta">edwardtfn.NSPanel-Easy · v4.0 · 192.168.50.23 · seen 31 s ago</div>
+        </div>
+        <div class="btns">
+          <button class="btn primary">Accept</button>
+          <button class="btn danger">Ignore</button>
+        </div>
+      </div>
+    </div>
+    <div class="card" style="margin-top:14px">
+      <div class="name" style="font-size:13.5px">How acceptance works</div>
+      <div class="meta" style="line-height:1.7;margin-top:8px">
+        Accept sends the panel its MQTT settings (your broker comes from Home
+        Assistant — the app never holds credentials). The panel reboots
+        into the broker, registers, and moves to <b style="color:var(--txt)">Your panels</b>.
+        The discovery entry is removed the instant you accept, and an
+        accepted panel <b style="color:var(--txt)">never</b> appears here again.
+      </div>
+    </div>
+    <div class="card" style="margin-top:14px;border-style:dashed">
+      <div class="name" style="font-size:13.5px;color:var(--muted)">Ignored</div>
+      <div class="meta" style="margin-top:6px">rituals-genie-1 <span class="sep">·</span> athom-plug-2 <span class="sep">·</span> <button class="btn ghost" style="padding:2px 8px">restore</button></div>
+    </div>
+  </section>
+
+  <!-- ==================== THE ROOMS ==================== -->
+  <section class="view" id="v-rooms">
+    <div class="top">
+      <div><h1>Rooms</h1><div class="sub">The rooms group the panels and the dashboard pages.</div></div>
+      <span class="ver">3 rooms</span>
+    </div>
+    <div class="grid3">
+      <div class="card">
+        <div class="row">
+          <div class="name">Kitchen</div>
+          <button class="btn ghost">✎</button>
+        </div>
+        <div class="meta">1 panel · 1 dashboard · 6 tiles</div>
+        <hr class="thin">
+        <div class="meta">Kitchen Panel</div>
+      </div>
+      <div class="card">
+        <div class="row">
+          <div class="name">Dressing Room</div>
+          <button class="btn ghost">✎</button>
+        </div>
+        <div class="meta">1 panel · 1 dashboard · 4 tiles</div>
+        <hr class="thin">
+        <div class="meta">Dressing Room</div>
+      </div>
+      <div class="card" style="border-style:dashed">
+        <div class="row">
+          <div class="name" style="color:var(--muted)">Conservatory</div>
+          <button class="btn ghost">✎</button>
+        </div>
+        <div class="meta">no panels yet</div>
+      </div>
+    </div>
+    <div class="card" style="margin-top:14px">
+      <label>New room</label>
+      <div class="row">
+        <input type="text" placeholder="Office">
+        <button class="btn primary" style="flex:0 0 auto;width:auto">Create room</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== THE STUDIO ==================== -->
+  <section class="view" id="v-studio">
+    <div class="top">
+      <div class="row" style="gap:12px">
+        <select style="width:auto;min-width:210px"><option>Kitchen Panel — e465b849a100</option><option>Dressing Room — b0cbd8993754</option></select>
+        <span class="pill on">design saved</span>
+      </div>
+      <div class="btns">
+        <button class="btn">Compile preview</button>
+        <button class="btn primary">Send to panel</button>
+      </div>
+    </div>
+
+    <div class="studio">
+      <!-- the left: the pages + the screensaver -->
+      <div class="card" style="padding:12px">
+        <div class="name" style="font-size:13px;margin-bottom:8px">Pages</div>
+        <div class="pages-list">
+          <div class="pg active"><span class="n">1</span> Kitchen</div>
+          <div class="pg"><span class="n">2</span> Lighting</div>
+          <div class="pg"><span class="n">3</span> Climate</div>
+          <div class="pg" style="border-style:dashed;justify-content:center;color:var(--muted)">+ Add page</div>
+        </div>
+        <hr class="thin">
+        <label>Screensaver background</label>
+        <select><option>Kitchen (photo)</option><option>Lighting</option><option>plain dark</option></select>
+        <div class="meta" style="margin-top:10px;line-height:1.6">
+          Every page = one screen on the panel. The tiles snap to the
+          2×4 grid, the photos go full-bleed behind the tiles.
+        </div>
+      </div>
+
+      <!-- the center: the landscape panel preview -->
+      <div class="card" style="display:flex;flex-direction:column;align-items:center;justify-content:center;padding:22px">
+        <div class="nsp-screen" style="aspect-ratio:1.5/1;max-width:440px;width:100%">
+          <div class="nsp-time">21:47</div>
+          <div class="nsp-date">Tuesday, Dec 9 · Kitchen</div>
+          <div class="nsp-tiles" style="grid-template-columns:repeat(4,1fr)">
+            <div class="nsp-tile lit"><div class="t">CEILING</div><div class="v">80<small>%</small></div></div>
+            <div class="nsp-tile"><div class="t">TEMP</div><div class="v">22.4<small>°C</small></div></div>
+            <div class="nsp-tile"><div class="t">COFFEE</div><div class="v">OFF</div></div>
+            <div class="nsp-tile"><div class="t">WINDOW</div><div class="v">OPEN</div></div>
+            <div class="nsp-tile lit"><div class="t">STRIP</div><div class="v">WARM</div></div>
+            <div class="nsp-tile"><div class="t">HUMID</div><div class="v">41<small>%</small></div></div>
+            <div class="nsp-tile"><div class="t">OVEN</div><div class="v">OFF</div></div>
+            <div class="nsp-tile"><div class="t">SPARE</div><div class="v">—</div></div>
+          </div>
+        </div>
+        <div class="meta" style="margin-top:12px;text-align:center">
+          The panel preview — the tiles live on the screen. Click a tile to edit it.
+        </div>
+        <div class="btns" style="margin-top:10px">
+          <button class="btn ghost">Grid 2×4</button>
+          <button class="btn ghost">Photo background</button>
+          <button class="btn ghost">Tile detail page</button>
+        </div>
+      </div>
+
+      <!-- the right: the entity picker + the tile properties -->
+      <div class="card" style="padding:12px">
+        <div class="name" style="font-size:13px;margin-bottom:8px">Tile — Ceiling light</div>
+        <label>Entity</label>
+        <input type="text" value="light.kitchen_ceiling">
+        <label>Label on the panel</label>
+        <input type="text" value="Ceiling">
+        <div class="row" style="margin-top:12px">
+          <span class="meta" style="margin:0">Brightness slider</span>
+          <div class="switch on" onclick="this.classList.toggle('on')"></div>
+        </div>
+        <div class="row" style="margin-top:8px">
+          <span class="meta" style="margin:0">Color temperature</span>
+          <div class="switch on" onclick="this.classList.toggle('on')"></div>
+        </div>
+        <div class="row" style="margin-top:8px">
+          <span class="meta" style="margin:0">Detail page (the entity card on tap)</span>
+          <div class="switch on" onclick="this.classList.toggle('on')"></div>
+        </div>
+        <hr class="thin">
+        <div class="name" style="font-size:13px;margin-bottom:8px">Background photo</div>
+        <div class="row" style="gap:8px">
+          <div style="width:64px;height:44px;border-radius:8px;background:linear-gradient(140deg,#2b3a4a,#141c26);border:1px solid var(--line-2)"></div>
+          <div style="width:64px;height:44px;border-radius:8px;background:linear-gradient(140deg,#3a2f1e,#1c1710);border:1px solid color-mix(in oklab, var(--amber) 40%, transparent)"></div>
+          <button class="btn ghost" style="padding:6px 10px">upload</button>
+        </div>
+        <div class="meta" style="margin-top:10px">The photos darkened automatically behind the tiles.</div>
+        <hr class="thin">
+        <button class="btn danger" style="width:100%">Remove tile</button>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:14px">
+      <div class="row">
+        <div class="meta" style="margin:0;line-height:1.6">
+          <b style="color:var(--txt)">The engine</b> compiles this design into the panel's
+          graphics — the fonts, the photos, the tiles, the detail pages — and the
+          <b style="color:var(--txt)">Send to panel</b> pushes it over your network.
+          The engine updates through the cockpit, never through the Marketplace.
+        </div>
+        <span class="pill amber">engine 0.4.4.1</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== THE UPDATES ==================== -->
+  <section class="view" id="v-updates">
+    <div class="top">
+      <div><h1>Updates</h1><div class="sub">Three channels, all explicit: the cockpit, the engine, the panels.</div></div>
+    </div>
+    <div class="stack">
+      <div class="card">
+        <div class="row">
+          <div class="upd">
+            <div class="ring ok">1.0</div>
+            <div>
+              <div class="name">The cockpit (this integration)</div>
+              <div class="meta">Updated through the Marketplace — the HACS update entity. The button does not exist by design.</div>
+            </div>
+          </div>
+          <span class="pill on">current</span>
+        </div>
+      </div>
+      <div class="card">
+        <div class="row">
+          <div class="upd">
+            <div class="ring behind">0.4</div>
+            <div>
+              <div class="name">The panel engine <span class="pill amber">0.4.4.1 available</span></div>
+              <div class="meta">The compiler, the HMI kit, the stock graphics — updated by this integration in one atomic swap. No restart.</div>
+            </div>
+          </div>
+          <button class="btn primary">Update engine</button>
+        </div>
+      </div>
+      <div class="card">
+        <div class="row">
+          <div class="upd">
+            <div class="ring ok">1.0</div>
+            <div>
+              <div class="name">The panel firmware — Kitchen Panel</div>
+              <div class="meta">The panel pulls it only when you press Update firmware. Never on its own.</div>
+            </div>
+          </div>
+          <button class="btn">Update panel</button>
+        </div>
+      </div>
+      <div class="card">
+        <div class="row">
+          <div class="upd">
+            <div class="ring ok">1.0</div>
+            <div>
+              <div class="name">The panel firmware — Dressing Room</div>
+              <div class="meta">Explicit updates only.</div>
+            </div>
+          </div>
+          <button class="btn">Update panel</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== THE SETTINGS ==================== -->
+  <section class="view" id="v-settings">
+    <div class="top">
+      <div><h1>Settings</h1><div class="sub">The few things the cockpit actually needs.</div></div>
+    </div>
+    <div class="grid2">
+      <div class="card">
+        <div class="name" style="margin-bottom:6px">MQTT</div>
+        <div class="meta" style="margin-bottom:12px">The broker comes from Home Assistant's own MQTT integration. The cockpit holds no credentials — ever.</div>
+        <div class="pill on">connected · 192.168.50.20:1883</div>
+      </div>
+      <div class="card">
+        <div class="name" style="margin-bottom:6px">Discovery</div>
+        <div class="meta" style="margin-bottom:12px">mDNS + the MQTT presence watching. The accepted panels are excluded forever.</div>
+        <div class="row">
+          <span class="meta" style="margin:0">Discovery enabled</span>
+          <div class="switch on" onclick="this.classList.toggle('on')"></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="name" style="margin-bottom:6px">Panels — the defaults</div>
+        <div class="row" style="margin-top:8px">
+          <span class="meta" style="margin:0">Auto-update panels by default</span>
+          <div class="switch" onclick="this.classList.toggle('on')"></div>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <span class="meta" style="margin:0">Units</span>
+          <select style="width:120px"><option>Metric</option><option>Imperial</option></select>
+        </div>
+      </div>
+      <div class="card">
+        <div class="name" style="margin-bottom:6px">The stack</div>
+        <div class="meta" style="line-height:1.8">
+          panel_custom web component — inside the HA frontend<br>
+          HA's websocket API — every byte of data<br>
+          HA's mqtt integration — the only broker connection<br>
+          Lit-free vanilla components, OKLCH + the modern CSS
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== THE LOGS ==================== -->
+  <section class="view" id="v-logs">
+    <div class="top">
+      <div><h1>Logs</h1><div class="sub">The app's own log — everything it does, in the open.</div></div>
+      <span class="ver">live</span>
+    </div>
+    <div class="logbox">
+      <div><span class="i">21:58:01</span><span class="ok">Cockpit started — 2 panels, 3 rooms</span></div>
+      <div><span class="i">21:58:02</span>MQTT connected via Home Assistant</div>
+      <div><span class="i">21:58:02</span>Discovery running (mDNS: _esphomelib._tcp)</div>
+      <div><span class="i">21:58:09</span>Discovery: dressing-nspanel (Blackymas.NSPanel_HA_Blueprint) — waiting for approval</div>
+      <div><span class="i">21:58:11</span>Discovery: kitchen-nspanel-easy (edwardtfn.NSPanel-Easy) — waiting for approval</div>
+      <div><span class="i">22:14:31</span>Kitchen Panel status: 32.1°C, −63 dBm</div>
+      <div><span class="i">22:14:44</span>Dressing Room status: 29.4°C, −71 dBm</div>
+      <div><span class="i">22:20:02</span><span class="warn">Conservatory: offline (the last report 2 h ago)</span></div>
+      <div><span class="i">22:41:00</span>OTA serving: the SPECIAL build (the requester 192.168.50.77 is not an identified Core panel)</div>
+    </div>
+  </section>
+
+</main>
+
+<div class="mockbar"><b>THE MOCK</b> — every screen of the app, the graphics for your approval · nothing ships until you say so</div>
+
+<script>
+  // the nav
+  document.querySelectorAll('.app-nav-item').forEach(function (item) {
+    item.addEventListener('click', function () {
+      document.querySelectorAll('.nav-item').forEach(function (x) { x.classList.remove('active'); });
+      item.classList.add('active');
+      document.querySelectorAll('.view').forEach(function (v) { v.classList.remove('active'); });
+      document.getElementById('v-' + item.dataset.v).classList.add('active');
+      document.querySelector('main').scrollTop = 0;
+      if (document.startViewTransition) document.startViewTransition(function () {});
+    });
+  });
+  document.querySelectorAll('[data-go]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      document.querySelector('.nav-item[data-v="panels"]').click();
+    });
+  });
+  // the panel detail tabs
+  document.querySelectorAll('.tab').forEach(function (t) {
+    t.addEventListener('click', function () {
+      t.parentElement.querySelectorAll('.tab').forEach(function (x) { x.classList.remove('active'); });
+      t.classList.add('active');
+      const scope = t.closest('.card');
+      scope.querySelectorAll(':scope > .tabpane').forEach(function (p) { p.classList.remove('active'); });
+      scope.querySelector('#tp-' + t.dataset.t).classList.add('active');
+    });
+  });
+  // the studio pages
+  document.querySelectorAll('.pages-list .pg').forEach(function (pg) {
+    pg.addEventListener('click', function () {
+      document.querySelectorAll('.pages-list .pg').forEach(function (x) { x.classList.remove('active'); });
+      pg.classList.add('active');
+    });
+  });
+  document.querySelectorAll('.tile').forEach(function (tl) {
+    tl.addEventListener('click', function () {
+      document.querySelectorAll('.tile').forEach(function (x) { x.classList.remove('sel'); });
+      tl.classList.add('sel');
+    });
+  });
+</script>
+</body>
+</html>

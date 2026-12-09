@@ -1,0 +1,141 @@
+"""NSPanel Cockpit — the store: the panels, the rooms, the settings.
+
+Migrated once from the old app's store (.storage/nspanel_core_config).
+"""
+from __future__ import annotations
+
+import json
+import logging
+from dataclasses import dataclass, field, asdict
+from typing import Any
+
+from homeassistant.helpers.storage import Store
+
+from .const import DOMAIN
+
+_LOGGER = logging.getLogger(__name__)
+
+STORAGE_VERSION = 1
+OLD_STORAGE_KEY = "nspanel_core_config"
+
+
+@dataclass
+class Panel:
+    """A known panel. N2: it is never flashed on its own initiative."""
+
+    mac: str
+    name: str
+    hostname: str = ""
+    ip: str = ""
+    family: str = "nspanel_core"  # nspanel_core | nspanel_manager | special | esphome | tasmota
+    version: str = ""
+    fw_md5: str = ""
+    tft_md5: str = ""
+    accepted: bool = False
+    denied: bool = False
+    online: bool = False
+    auto_update: bool = False  # N2: explicit updates only
+    room_id: int = 0
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "Panel":
+        known = {f for f in cls.__dataclass_fields__}
+        return cls(**{k: v for k, v in data.items() if k in known})
+
+
+@dataclass
+class Room:
+    id: int
+    name: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass
+class CockpitConfig:
+    panels: list[Panel] = field(default_factory=list)
+    rooms: list[Room] = field(default_factory=list)
+    next_id: int = 1
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "panels": [p.to_dict() for p in self.panels],
+            "rooms": [r.to_dict() for r in self.rooms],
+            "next_id": self.next_id,
+        }
+
+    def panel_by_mac(self, mac: str) -> Panel | None:
+        mac = (mac or "").lower()
+        return next((p for p in self.panels if p.mac == mac), None)
+
+    def accepted_panels(self) -> list[Panel]:
+        return [p for p in self.panels if p.accepted and not p.denied]
+
+    def is_accepted_identity(self, node: str) -> bool:
+        """N1: an accepted panel NEVER re-appears in the discovery."""
+        node_l = (node or "").strip().lower()
+        if not node_l:
+            return False
+        for p in self.panels:
+            if not p.accepted:
+                continue
+            for cand in (p.hostname, p.name, p.mac):
+                if cand and cand.strip().lower() == node_l:
+                    return True
+        return False
+
+
+class CockpitStore:
+    """The config store + the one-time migration from the old app."""
+
+    def __init__(self, hass, config) -> None:
+        self.hass = hass
+        self.config = config
+        self._store = Store(hass, STORAGE_VERSION, f"{DOMAIN}_config")
+
+    async def async_load(self) -> None:
+        raw = await self._store.async_load()
+        if raw:
+            self.config.panels = [Panel.from_dict(x) for x in raw.get("panels", [])]
+            self.config.rooms = [Room(**x) for x in raw.get("rooms", [])]
+            self.config.next_id = int(raw.get("next_id", 1))
+            return
+        await self._migrate_from_old_app()
+
+    async def _migrate_from_old_app(self) -> None:
+        """One-time import: the old app's panels/rooms (accepted state kept;
+        auto_update is NOT imported — N2, explicit updates only)."""
+        old_raw = await Store(self.hass, 1, OLD_STORAGE_KEY).async_load()
+        if not old_raw:
+            return
+        data = old_raw.get("data", old_raw)
+        old_panels = data.get("panels", [])
+        for op in old_panels:
+            self.config.panels.append(Panel(
+                mac=str(op.get("mac", "")).lower(),
+                name=str(op.get("name", "")),
+                hostname=str(op.get("wifi_hostname", "")),
+                ip=str(op.get("ip_address", "")),
+                family="nspanel_core",
+                version=str(op.get("version", "")),
+                fw_md5=str(op.get("firmware_md5", "")),
+                tft_md5=str(op.get("tft_md5", "")),
+                accepted=bool(op.get("accepted", False)),
+                denied=bool(op.get("denied", False)),
+                room_id=int(op.get("room_id", 0) or 0),
+            ))
+        for orr in data.get("rooms", []):
+            self.config.rooms.append(Room(id=int(orr.get("id", 0)),
+                                          name=str(orr.get("name", ""))))
+        used = [p.id for p in self.config.panels] + [r.id for r in self.config.rooms]
+        self.config.next_id = (max(used) + 1) if used else 1
+        await self.async_save()
+        _LOGGER.info("Migrated %s panels and %s rooms from the old app",
+                     len(old_panels), len(data.get("rooms", [])))
+
+    async def async_save(self) -> None:
+        await self._store.async_save(self.config.to_dict())
