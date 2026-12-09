@@ -11,12 +11,18 @@ import logging
 
 from homeassistant.components import mqtt
 
-from .const import TOPIC_PANEL_COMMAND, TOPIC_PANEL_STATUS, TOPIC_PANEL_LOG
+from ..const import TOPIC_PANEL_COMMAND, TOPIC_PANEL_STATUS, TOPIC_PANEL_LOG
 
 _LOGGER = logging.getLogger(__name__)
 
 
 async def async_subscribe_panels(hass, cockpit) -> None:
+    """The degraded-safe: without a configured broker the cockpit still runs
+    (the panels' flows wait for the broker — the P393 lesson carried)."""
+    if not await mqtt.async_wait_for_mqtt_client(hass):
+        _LOGGER.warning("Cockpit: no MQTT broker — the panels' flows wait "
+                        "until one is configured")
+        return
     """The status/log subscriptions for every accepted panel mac + the
     wildcard topics for the discovery. Unsubscribes are held on cockpit."""
 

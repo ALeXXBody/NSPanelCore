@@ -328,8 +328,7 @@
   <!-- the APP sub-navigation (inside the HA content area) -->
   <div class="app-nav">
     <div class="app-nav-item active" data-v="overview">Panels</div>
-    <div class="app-nav-item" data-v="studio">Dashboard</div>
-    <div class="app-nav-item" data-v="discovery">Discovery <span class="new-dot"></span></div>
+    <div class="app-nav-item" data-v="studio">Studio</div>
     <div class="app-nav-item" data-v="rooms">Rooms</div>
     <div class="app-nav-item" data-v="updates">Updates</div>
     <div class="app-nav-item" data-v="settings">Settings</div>
@@ -539,51 +538,6 @@
           <button class="btn ghost">Reboot</button>
         </div>
       </div>
-    </div>
-  </section>
-
-  <!-- ==================== THE DISCOVERY ==================== -->
-  <section class="view" id="v-discovery">
-    <div class="top">
-      <div><h1>Discovery</h1><div class="sub">New panels announce themselves — nothing joins without your approval.</div></div>
-      <span class="ver">mDNS + MQTT watching</span>
-    </div>
-    <div class="card">
-      <div class="row">
-        <div>
-          <div class="name">dressing-nspanel <span class="pill new">new</span></div>
-          <div class="meta">Blackymas.NSPanel_HA_Blueprint · v2026.4 · 192.168.50.28 · seen 12 s ago</div>
-        </div>
-        <div class="btns">
-          <button class="btn primary">Accept</button>
-          <button class="btn danger">Ignore</button>
-        </div>
-      </div>
-      <hr class="thin">
-      <div class="row">
-        <div>
-          <div class="name">kitchen-nspanel-easy <span class="pill new">new</span></div>
-          <div class="meta">edwardtfn.NSPanel-Easy · v4.0 · 192.168.50.23 · seen 31 s ago</div>
-        </div>
-        <div class="btns">
-          <button class="btn primary">Accept</button>
-          <button class="btn danger">Ignore</button>
-        </div>
-      </div>
-    </div>
-    <div class="card" style="margin-top:14px">
-      <div class="name" style="font-size:13.5px">How acceptance works</div>
-      <div class="meta" style="line-height:1.7;margin-top:8px">
-        Accept sends the panel its MQTT settings (your broker comes from Home
-        Assistant — the app never holds credentials). The panel reboots
-        into the broker, registers, and moves to <b style="color:var(--txt)">Your panels</b>.
-        The discovery entry is removed the instant you accept, and an
-        accepted panel <b style="color:var(--txt)">never</b> appears here again.
-      </div>
-    </div>
-    <div class="card" style="margin-top:14px;border-style:dashed">
-      <div class="name" style="font-size:13.5px;color:var(--muted)">Ignored</div>
-      <div class="meta" style="margin-top:6px">rituals-genie-1 <span class="sep">·</span> athom-plug-2 <span class="sep">·</span> <button class="btn ghost" style="padding:2px 8px">restore</button></div>
     </div>
   </section>
 

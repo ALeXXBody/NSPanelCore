@@ -6,10 +6,11 @@ manager/internals — only this snapshot/subscription surface.
 from __future__ import annotations
 
 import logging
+import os
 
 from homeassistant.core import callback
 
-from .const import DOMAIN
+from ..const import DOMAIN
 from .discovery import Discovery
 from .store import CockpitConfig, CockpitStore
 
@@ -25,14 +26,25 @@ class Cockpit:
         self.unsubs: list = []
         self._subscribers: dict[int, callable] = {}
         self._event_seq = 0
+        # P501: the per-panel live state (the hardware telemetry) + the logs
+        self.status_data: dict[str, dict] = {}
+        self.logs: dict[str, list] = {}
+        # P501: the dashboard designs (the studio) — the store file
+        self.designs: dict[str, dict] = {}
+        self._design_store = None
 
     # -- the lifecycle ---------------------------------------------------
 
     async def async_start(self) -> None:
         await self.config_store.async_load()
+        from homeassistant.helpers.storage import Store
+        self._design_store = Store(self.hass, 1, f"{DOMAIN}_designs")
+        raw = await self._design_store.async_load()
+        if raw:
+            self.designs = raw.get("designs", {})
         from .mqtt import async_subscribe_panels
         await async_subscribe_panels(self.hass, self)
-        self.discovery.start()
+        await self.discovery.start()
         _LOGGER.info("Cockpit started: %s panels, %s rooms",
                      len(self.config.panels), len(self.config.rooms))
 
@@ -80,10 +92,73 @@ class Cockpit:
 
     @callback
     def push_status(self, panel, data: dict) -> None:
+        # P501: keep the last telemetry for the panel detail (the hardware)
+        self.status_data[panel.mac] = data
         self.emit({"kind": "status", "mac": panel.mac, "data": data})
 
     def push_log(self, ident: str, line: str) -> None:
-        self.emit({"kind": "log", "ident": ident, "line": line})
+        panel = self.resolve_identity(ident)
+        key = panel.mac if panel else ident
+        buf = self.logs.setdefault(key, [])
+        buf.append(line)
+        del buf[:-60]
+        self.emit({"kind": "log", "ident": key, "line": line})
+
+    def panel_detail(self, mac: str) -> dict:
+        """The panel detail for the UI: the identity + the last telemetry +
+        the log tail + the settings."""
+        panel = self.config.panel_by_mac(mac)
+        if panel is None:
+            return {}
+        return {
+            "panel": panel.to_dict(),
+            "telemetry": self.status_data.get(panel.mac, {}),
+            "logs": self.logs.get(panel.mac, [])[-40:],
+        }
+
+    # -- the designs (the studio) ----------------------------------------
+
+    def get_design(self, mac: str) -> dict:
+        return self.designs.get(mac, {"mac": mac, "pages": [], "items": []})
+
+    def save_design(self, design: dict) -> None:
+        mac = str(design.get("mac", ""))
+        if not mac:
+            raise ValueError("the design has no mac")
+        self.designs[mac] = design
+
+        # P501: the lazy init — the async_start crash no longer orphans the
+        # design store (the saves must always work)
+        from homeassistant.helpers.storage import Store
+        if self._design_store is None:
+            self._design_store = Store(self.hass, 1, f"{DOMAIN}_designs")
+
+        async def _persist():
+            await self._design_store.async_save({"designs": self.designs})
+        self.hass.async_create_task(_persist())
+        self.emit({"kind": "design_saved", "mac": mac})
+
+    # -- the update channels (P407 carried: the probes + the cache-bust) --
+
+    def update_channels(self) -> dict:
+        """The update channels: the on-disk versions. The 'latest' probes
+        are fetched by the status endpoint (the network, cache-busted)."""
+        # P501: the engine lives OUTSIDE the component (N5): at
+        # <config>/nspanel_core_engine — installed by the engine update
+        # channel or the boot restore.
+        engine_dir = os.path.join(self.hass.config.config_dir,
+                                  "nspanel_core_engine")
+        manifest = os.path.join(engine_dir, "manifest.json")
+        engine_disk = ""
+        try:
+            with open(manifest) as f:
+                engine_disk = str(json.load(f).get("version", ""))
+        except OSError:
+            pass
+        return {
+            "app": {"disk": self.hass.data.get(f"{DOMAIN}_version", "")},
+            "engine": {"disk": engine_disk},
+        }
 
     # -- the actions -------------------------------------------------------
 
@@ -130,6 +205,17 @@ class Cockpit:
             self.discovery.found.pop(k, None)
         self.hass.async_create_task(self.config_store.async_save())
         self.emit({"kind": "panels_changed"})
+
+    def apply_panel_fields(self, mac: str, fields: dict) -> dict | None:
+        """P501: the validated settings application (the explicit action)."""
+        panel = self.config.panel_by_mac(mac)
+        if panel is None:
+            return None
+        applied = panel.apply_fields(fields)
+        if applied:
+            self.hass.async_create_task(self.config_store.async_save())
+            self.emit({"kind": "panels_changed"})
+        return panel
 
     def add_room(self, name: str) -> dict:
         from .store import Room

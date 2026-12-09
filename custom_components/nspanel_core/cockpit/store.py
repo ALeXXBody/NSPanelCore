@@ -11,7 +11,7 @@ from typing import Any
 
 from homeassistant.helpers.storage import Store
 
-from .const import DOMAIN
+from ..const import DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -36,6 +36,47 @@ class Panel:
     online: bool = False
     auto_update: bool = False  # N2: explicit updates only
     room_id: int = 0
+    # P501: the display settings (the useful 0.4.4 functions, the new logic:
+    # the validated enums, saved explicitly, no hidden writes)
+    screensaver_mode: str = "clock"  # clock | photo | blank
+    screen_dim: int = 20             # 5..100
+    dim_after_min: int = 15          # 1..120
+    temp_unit: str = "c"             # c | f
+    show_weather: bool = True
+
+    _SS_MODES = ("clock", "photo", "blank")
+
+    def apply_fields(self, fields: dict[str, Any]) -> list[str]:
+        """P501: apply the user's explicit settings — the validated enums,
+        the bounded numbers. Returns the applied field names. N2: this is
+        the ONLY way the panel's settings change (the explicit action)."""
+        applied = []
+        for key, val in fields.items():
+            if key == "name" and isinstance(val, str) and val.strip():
+                self.name = val.strip()[:64]
+                applied.append(key)
+            elif key == "room_id" and isinstance(val, int):
+                self.room_id = val
+                applied.append(key)
+            elif key == "auto_update" and isinstance(val, bool):
+                self.auto_update = val
+                applied.append(key)
+            elif key == "screensaver_mode" and val in self._SS_MODES:
+                self.screensaver_mode = val
+                applied.append(key)
+            elif key == "screen_dim" and isinstance(val, int) and 5 <= val <= 100:
+                self.screen_dim = val
+                applied.append(key)
+            elif key == "dim_after_min" and isinstance(val, int) and 1 <= val <= 120:
+                self.dim_after_min = val
+                applied.append(key)
+            elif key == "temp_unit" and val in ("c", "f"):
+                self.temp_unit = val
+                applied.append(key)
+            elif key == "show_weather" and isinstance(val, bool):
+                self.show_weather = val
+                applied.append(key)
+        return applied
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

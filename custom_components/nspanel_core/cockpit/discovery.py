@@ -10,7 +10,7 @@ import logging
 
 from homeassistant.core import callback
 
-from .const import MDNS_ESPHOME, NSPANEL_PROJECT_TOKENS
+from ..const import MDNS_ESPHOME, NSPANEL_PROJECT_TOKENS
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -22,10 +22,19 @@ class Discovery:
         self.cockpit = cockpit
         self.found: dict[str, dict] = {}
 
-    def start(self) -> None:
-        """The mDNS browser (the executor — zeroconf runs its own thread)."""
+    async def start(self) -> None:
+        """The mDNS browser — the EXACT pattern the old app ran for months:
+        async_get_instance + the sync ServiceBrowser in the executor."""
+        try:
+            from homeassistant.components.zeroconf import async_get_instance
+            zc = await async_get_instance(self.cockpit.hass)
+        except Exception:  # noqa: BLE001 — zeroconf not available: no discovery
+            _LOGGER.warning("Cockpit: zeroconf unavailable — the discovery "
+                            "is off")
+            return
         from zeroconf import ServiceBrowser
-        zc = self.cockpit.hass.data["zeroconf"]
+
+        cockpit = self.cockpit
 
         class _L:
             def add_service(self, zc_, type_, name):
@@ -33,16 +42,14 @@ class Discovery:
                     info = zc_.get_service_info(type_, name, timeout=2000)
                 except Exception:  # noqa: BLE001
                     info = None
-                self._handle(name, info)
+                Discovery._on_mdns(cockpit, name, info)
 
             def update_service(self, zc_, type_, name):
                 self.add_service(zc_, type_, name)
 
-            def _handle(self, name, info):
-                Discovery._on_mdns(self.cockpit, name, info)
-
-        self.cockpit.unsubs.append(
-            ServiceBrowser(zc, MDNS_ESPHOME, _L()))
+        browser = await self.cockpit.hass.async_add_executor_job(
+            ServiceBrowser, zc, MDNS_ESPHOME, _L())
+        self.cockpit.unsubs.append(browser)
         _LOGGER.info("Cockpit discovery running on %s", MDNS_ESPHOME)
 
     @staticmethod

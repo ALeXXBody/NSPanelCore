@@ -5,13 +5,14 @@ every call. The live status pushes ride hass.connection.subscribe.
 """
 from __future__ import annotations
 
+import json
 import logging
 
 import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 
-from .const import DOMAIN
+from ..const import DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -58,6 +59,7 @@ def ws_subscribe(hass, connection, msg):
     vol.Required("mac"): str,
     vol.Required("command"): str,
 })
+@websocket_api.async_response
 async def ws_send_command(hass, connection, msg):
     """An EXPLICIT user action (N2: nothing auto-triggers this path)."""
     from .mqtt import async_send_command
@@ -78,6 +80,7 @@ async def ws_send_command(hass, connection, msg):
     vol.Required("mac"): str,
     vol.Optional("name"): str,
 })
+@websocket_api.async_response
 async def ws_accept_panel(hass, connection, msg):
     """Accept a discovered panel (N1: the discovery then drops it)."""
     cockpit = _cockpit(hass)
@@ -95,6 +98,7 @@ async def ws_accept_panel(hass, connection, msg):
     vol.Required("type"): f"{DOMAIN}/deny_panel",
     vol.Required("mac"): str,
 })
+@websocket_api.async_response
 async def ws_deny_panel(hass, connection, msg):
     cockpit = _cockpit(hass)
     if cockpit is None:
@@ -109,21 +113,19 @@ async def ws_deny_panel(hass, connection, msg):
     vol.Required("mac"): str,
     vol.Required("fields"): dict,
 })
+@websocket_api.async_response
 async def ws_set_panel(hass, connection, msg):
-    """The per-panel settings (the name, the room, auto_update...)."""
+    """P501: the per-panel settings — VALIDATED (the enums, the bounds).
+    The unknown/invalid fields are silently skipped; the response lists
+    what was applied."""
     cockpit = _cockpit(hass)
     if cockpit is None:
         connection.send_error(msg["id"], "not_loaded", "Cockpit not started")
         return
-    panel = cockpit.config.panel_by_mac(msg["mac"])
+    panel = cockpit.apply_panel_fields(msg["mac"], msg["fields"])
     if panel is None:
         connection.send_error(msg["id"], "unknown", "no such panel")
         return
-    allowed = {"name", "room_id", "auto_update"}
-    for k, v in msg["fields"].items():
-        if k in allowed:
-            setattr(panel, k, v)
-    await cockpit.config_store.async_save()
     connection.send_result(msg["id"], {"ok": True, "panel": panel.to_dict()})
 
 
@@ -131,6 +133,7 @@ async def ws_set_panel(hass, connection, msg):
     vol.Required("type"): f"{DOMAIN}/add_room",
     vol.Required("name"): str,
 })
+@websocket_api.async_response
 async def ws_add_room(hass, connection, msg):
     """The room add — a REAL websocket command (the old app 405'd it)."""
     cockpit = _cockpit(hass)
@@ -141,12 +144,87 @@ async def ws_add_room(hass, connection, msg):
     if not name or len(name) > 64:
         connection.send_error(msg["id"], "bad_name", "the room name is empty or too long")
         return
-    room = cockpit.add_room(name)
-    connection.send_result(msg["id"], {"ok": True, "room": room.to_dict()})
+    room = cockpit.add_room(name)  # P501: already a dict (the hub returns to_dict)
+    connection.send_result(msg["id"], {"ok": True, "room": room})
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/get_panel_detail",
+    vol.Required("mac"): str,
+})
+@callback
+def ws_get_panel_detail(hass, connection, msg):
+    cockpit = _cockpit(hass)
+    if cockpit is None:
+        connection.send_error(msg["id"], "not_loaded", "Cockpit not started")
+        return
+    detail = cockpit.panel_detail(msg["mac"])
+    if not detail:
+        connection.send_error(msg["id"], "unknown", "no such panel")
+        return
+    connection.send_result(msg["id"], detail)
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/get_design",
+    vol.Required("mac"): str,
+})
+@callback
+def ws_get_design(hass, connection, msg):
+    cockpit = _cockpit(hass)
+    if cockpit is None:
+        connection.send_error(msg["id"], "not_loaded", "Cockpit not started")
+        return
+    connection.send_result(msg["id"], {"design": cockpit.get_design(msg["mac"])})
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/save_design",
+    vol.Required("design"): dict,
+})
+@websocket_api.async_response
+async def ws_save_design(hass, connection, msg):
+    cockpit = _cockpit(hass)
+    if cockpit is None:
+        connection.send_error(msg["id"], "not_loaded", "Cockpit not started")
+        return
+    try:
+        cockpit.save_design(msg["design"])
+    except ValueError as err:
+        connection.send_error(msg["id"], "bad_design", str(err))
+        return
+    connection.send_result(msg["id"], {"ok": True})
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/update_status",
+})
+@callback
+def ws_update_status(hass, connection, msg):
+    """The update channels: the on-disk versions + the published probes."""
+    cockpit = _cockpit(hass)
+    if cockpit is None:
+        connection.send_error(msg["id"], "not_loaded", "Cockpit not started")
+        return
+    import time as _t
+    import urllib.request
+    channels = cockpit.update_channels()
+    base = "https://github.com/ALeXXBody/NSPanelCore/releases/latest/download/"
+    for name, asset in (("app", "app-manifest.json"), ("engine", "engine-manifest.json")):
+        try:
+            with urllib.request.urlopen(f"{base}{asset}?v={int(_t.time())}", timeout=15) as resp:
+                latest = str(json.loads(resp.read().decode()).get("version", ""))
+            channels[name]["latest"] = latest
+            channels[name]["update_available"] = latest != channels[name]["disk"]
+        except Exception:  # noqa: BLE001 — offline: the buttons stay hidden
+            channels[name]["latest"] = ""
+            channels[name]["update_available"] = False
+    connection.send_result(msg["id"], channels)
 
 
 HANDLERS = (ws_get_state, ws_subscribe, ws_send_command, ws_accept_panel,
-            ws_deny_panel, ws_set_panel, ws_add_room)
+            ws_deny_panel, ws_set_panel, ws_add_room, ws_get_panel_detail,
+            ws_get_design, ws_save_design, ws_update_status)
 
 
 async def async_setup_ws(hass: HomeAssistant) -> None:
