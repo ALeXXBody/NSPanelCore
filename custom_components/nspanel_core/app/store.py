@@ -23,6 +23,7 @@ STORAGE_KEY = "nspanel_core_app_config"
 import re
 
 _ENTITY_RE = re.compile(r"^[a-z_]+\.[a-z0-9_]+$")
+_HEX_RE = re.compile(r"^#[0-9a-fA-F]{3,8}$")
 
 
 @dataclass
@@ -58,6 +59,18 @@ class Panel:
     button1_entity: str = ""         # the entity the DETACHED button toggles
     button2_entity: str = ""
     ss_timeout: int = 15             # the screensaver activation, seconds; 0 = never
+    # P508: the REAL screensaver editor (the 0.4.4 function set, the wire
+    # contract from screensaver_parse.cpp): the clock/date styles
+    clock_color: str = "#c8cbce"
+    clock_size: str = "large"        # small | medium | large | xlarge
+    clock_bold: bool = False
+    clock_hidden: bool = False
+    date_color: str = "#8b93a1"
+    date_size: str = "medium"        # small | medium | large
+    date_bold: bool = False
+    date_hidden: bool = False
+    outside_override: str = ""       # the sanitized text, <= 24 chars
+    room_override: str = ""
     ss_outside_temp: bool = True
     ss_room_temp: bool = True
     ss_forecast: bool = False
@@ -110,6 +123,24 @@ class Panel:
                 applied.append(key)
             elif key.startswith("ss_") and key != "ss_timeout" and isinstance(val, bool):
                 setattr(self, key, val)
+                applied.append(key)
+            elif key == "clock_color" and isinstance(val, str) and _HEX_RE.match(val):
+                self.clock_color = val
+                applied.append(key)
+            elif key == "date_color" and isinstance(val, str) and _HEX_RE.match(val):
+                self.date_color = val
+                applied.append(key)
+            elif key == "clock_size" and val in ("small", "medium", "large", "xlarge"):
+                self.clock_size = val
+                applied.append(key)
+            elif key == "date_size" and val in ("small", "medium", "large"):
+                self.date_size = val
+                applied.append(key)
+            elif key in ("clock_bold", "date_bold", "clock_hidden", "date_hidden") and isinstance(val, bool):
+                setattr(self, key, val)
+                applied.append(key)
+            elif key in ("outside_override", "room_override") and isinstance(val, str) and len(val) <= 24:
+                setattr(self, key, val.strip())
                 applied.append(key)
         return applied
 

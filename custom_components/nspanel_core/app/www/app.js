@@ -231,128 +231,148 @@ class NSPanelCoreApp extends HTMLElement {
   _renderShell() {
     this.innerHTML = `
       <style>
-        :host { display: block; min-height: 100%; color: #e8ecf1;
-                font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; font-size: 14px; }
-        #content, .status { max-width: 1080px; margin: 0 auto; }
-        .app-head { max-width: 1080px; margin: 0 auto 4px; padding: 18px 0 0;
+nspanel-core-ui { display: block; min-height: 100%; color: #e8ecf1;
+                font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; font-size: 14px;
+                /* P508: the app carries its OWN approved dark glasshouse look —
+                it renders identically in HA's light AND dark themes */
+                background:
+                  radial-gradient(1100px 500px at 85% -8%, rgba(103,225,247,.07), transparent 60%),
+                  linear-gradient(180deg, #23282f 0%, #171b21 100%);
+                box-sizing: border-box; padding: 0 26px 40px; }
+nspanel-core-ui *, :host *::before, :host *::after { box-sizing: border-box; }
+nspanel-core-ui #content { max-width: 1080px; margin: 0 auto; }
+nspanel-core-ui .app-head { max-width: 1080px; margin: 0 auto 4px; padding: 18px 0 0;
                     display: flex; align-items: flex-end; justify-content: space-between;
                     gap: 16px; flex-wrap: wrap; border-bottom: 1px solid rgba(255,255,255,.07); }
-        .app-brand { display: flex; align-items: center; gap: 13px; padding-bottom: 14px; }
-        .app-logo { width: 44px; height: 44px; flex: 0 0 auto;
-                    filter: drop-shadow(0 0 14px rgba(103,225,247,.25)); }
-        .app-title { font-size: 19px; font-weight: 750; letter-spacing: .3px; }
-        .app-sub { color: #8b98a5; font-size: 11.5px; margin-top: 1px; }
-        .app-nav { display: flex; gap: 2px; padding-bottom: 0; }
-        .app-nav-item { padding: 10px 16px 13px; font-size: 13.5px; color: #9aa7b5; cursor: pointer;
+nspanel-core-ui .app-brand { display: flex; align-items: center; gap: 13px; padding-bottom: 14px; }
+nspanel-core-ui .app-logo { width: 44px; height: 44px; flex: 0 0 auto; border-radius: 10px;
+                    box-shadow: 0 0 18px rgba(103,225,247,.25); }
+nspanel-core-ui .app-title { font-size: 19px; font-weight: 750; letter-spacing: .3px; }
+nspanel-core-ui .app-sub { color: #8b98a5; font-size: 11.5px; margin-top: 1px; }
+nspanel-core-ui .app-nav { display: flex; gap: 2px; padding-bottom: 0; }
+nspanel-core-ui .app-nav-item { padding: 10px 16px 13px; font-size: 13.5px; color: #9aa7b5; cursor: pointer;
                         border-bottom: 2px solid transparent; font-weight: 600; margin-bottom: -1px; }
-        .app-nav-item.active { color: #67e1f7; border-bottom-color: #67e1f7; }
-        .app-nav-item:hover { color: #dfe7ee; }
-        .card { background: linear-gradient(160deg, rgba(255,255,255,.055), rgba(255,255,255,.02) 55%, rgba(0,0,0,.14));
+nspanel-core-ui .app-nav-item.active { color: #67e1f7; border-bottom-color: #67e1f7; }
+nspanel-core-ui .app-nav-item:hover { color: #dfe7ee; }
+nspanel-core-ui .card { background: linear-gradient(160deg, rgba(255,255,255,.055), rgba(255,255,255,.02) 55%, rgba(0,0,0,.14));
                 border: 1px solid rgba(255,255,255,.06); border-radius: 16px; padding: 16px 18px; margin-bottom: 12px; }
-        .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-        .row > div:first-child { min-width: 0; }
-        .row .name { overflow-wrap: anywhere; }
-        .row .btns { flex: 0 0 auto; }
-        .chip { border-radius: 999px; padding: 3px 10px; font-size: 11px; font-weight: 600;
+nspanel-core-ui .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+nspanel-core-ui .row > div:first-child { min-width: 0; }
+nspanel-core-ui .row .name { overflow-wrap: anywhere; }
+nspanel-core-ui .row .btns { flex: 0 0 auto; }
+nspanel-core-ui .chip { border-radius: 999px; padding: 3px 10px; font-size: 11px; font-weight: 600;
                 background: rgba(103,225,247,.08); color: #9fdcec; display: inline-block;
                 margin: 2px 4px 2px 0; }
-        .disc-card { border: 1px dashed rgba(103,225,247,.25); background: rgba(103,225,247,.03); }
-        .name { font-size: 15px; font-weight: 600; }
-        .meta { color: #8b98a5; font-size: 12px; margin-top: 3px; line-height: 1.55; }
-        .meta .sep { color: #6b7784; margin: 0 5px; }
-        .pill { border-radius: 999px; padding: 3px 10px; font-size: 11px; font-weight: 650;
+nspanel-core-ui .disc-card { border: 1px dashed rgba(103,225,247,.25); background: rgba(103,225,247,.03); }
+nspanel-core-ui .name { font-size: 15px; font-weight: 600; }
+nspanel-core-ui .meta { color: #8b98a5; font-size: 12px; margin-top: 3px; line-height: 1.55; }
+nspanel-core-ui .meta .sep { color: #6b7784; margin: 0 5px; }
+nspanel-core-ui .pill { border-radius: 999px; padding: 3px 10px; font-size: 11px; font-weight: 650;
                 background: rgba(255,255,255,.07); color: #9aa7b5; display: inline-block; }
-        .pill.on { background: rgba(62,207,142,.16); color: #3ecf8e; }
-        .pill.off { background: rgba(239,83,80,.16); color: #ef5350; }
-        .pill.new { background: rgba(103,225,247,.13); color: #67e1f7; }
-        .pill.amber { background: rgba(255,180,105,.15); color: #ffb469; }
-        .btns { display: flex; gap: 8px; flex-wrap: wrap; }
-        .btn { border: 1px solid rgba(255,255,255,.13); background: rgba(255,255,255,.055);
+nspanel-core-ui .pill.on { background: rgba(62,207,142,.16); color: #3ecf8e; }
+nspanel-core-ui .pill.off { background: rgba(239,83,80,.16); color: #ef5350; }
+nspanel-core-ui .pill.new { background: rgba(103,225,247,.13); color: #67e1f7; }
+nspanel-core-ui .pill.amber { background: rgba(255,180,105,.15); color: #ffb469; }
+nspanel-core-ui .btns { display: flex; gap: 8px; flex-wrap: wrap; }
+nspanel-core-ui .btn { border: 1px solid rgba(255,255,255,.13); background: rgba(255,255,255,.055);
                color: #e8ecf1; border-radius: 12px; padding: 7px 14px; font-size: 12.5px;
                cursor: pointer; font-family: inherit; transition: all .12s; white-space: nowrap; }
-        .btn:hover { background: rgba(255,255,255,.1); }
-        .btn.primary { border-color: rgba(103,225,247,.45); color: #67e1f7; }
-        .btn.primary:hover { background: rgba(103,225,247,.09); box-shadow: 0 0 20px rgba(103,225,247,.1); }
-        .btn.danger { border-color: rgba(239,83,80,.4); color: #ef5350; }
-        .btn.ghost { border-color: transparent; color: #8b98a5; }
-        .btn.ghost:hover { color: #e8ecf1; }
-        input[type=text], select { background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.13);
+nspanel-core-ui .btn:hover { background: rgba(255,255,255,.1); }
+nspanel-core-ui .btn.primary { border-color: rgba(103,225,247,.45); color: #67e1f7; }
+nspanel-core-ui .btn.primary:hover { background: rgba(103,225,247,.09); box-shadow: 0 0 20px rgba(103,225,247,.1); }
+nspanel-core-ui .btn.danger { border-color: rgba(239,83,80,.4); color: #ef5350; }
+nspanel-core-ui .btn.ghost { border-color: transparent; color: #8b98a5; }
+nspanel-core-ui .btn.ghost:hover { color: #e8ecf1; }
+nspanel-core-ui input[type=text],
+nspanel-core-ui select { background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.13);
                color: #e8ecf1; border-radius: 12px; padding: 9px 13px; font-size: 13.5px;
                font-family: inherit; outline: none; width: 100%; }
-        input:focus, select:focus { border-color: rgba(103,225,247,.55); }
-        label { display: block; color: #8b98a5; font-size: 11.5px; margin: 12px 0 5px;
+nspanel-core-ui input:focus,
+nspanel-core-ui select:focus { border-color: rgba(103,225,247,.55); }
+nspanel-core-ui label { display: block; color: #8b98a5; font-size: 11.5px; margin: 12px 0 5px;
                 text-transform: uppercase; letter-spacing: .8px; }
-        h2.sec { font-size: 11.5px; text-transform: uppercase; letter-spacing: 1.4px;
+nspanel-core-ui h2.sec { font-size: 11.5px; text-transform: uppercase; letter-spacing: 1.4px;
                  color: #8b98a5; margin: 22px 0 10px; font-weight: 650; }
-        hr.thin { border: none; border-top: 1px solid rgba(255,255,255,.05); margin: 13px 0; }
-        .empty { color: #6b7784; font-size: 13px; padding: 8px 0; }
-        .status { min-height: 18px; color: #67e1f7; font-size: 12px; margin: 8px 0; }
-        .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 20px; }
-        .stat { border-radius: 16px; padding: 14px 16px;
+nspanel-core-ui hr.thin { border: none; border-top: 1px solid rgba(255,255,255,.05); margin: 13px 0; }
+nspanel-core-ui .empty { color: #6b7784; font-size: 13px; padding: 8px 0; }
+nspanel-core-ui .status { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+                  background: rgba(13,17,23,.92); border: 1px solid rgba(103,225,247,.35);
+                  color: #67e1f7; font-size: 12.5px; padding: 9px 18px; border-radius: 999px;
+                  box-shadow: 0 6px 24px rgba(0,0,0,.45); z-index: 50;
+                  max-width: 70vw; text-align: center; opacity: 0; pointer-events: none;
+                  transition: opacity .25s; }
+nspanel-core-ui .status.show { opacity: 1; }
+nspanel-core-ui .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 20px; }
+nspanel-core-ui .stat { border-radius: 16px; padding: 14px 16px;
                 background: linear-gradient(160deg, rgba(255,255,255,.055), rgba(255,255,255,.02) 55%, rgba(0,0,0,.14));
                 border: 1px solid rgba(255,255,255,.06); }
-        .stat .v { font-size: 23px; font-weight: 700; }
-        .stat .k { color: #8b98a5; font-size: 10.5px; text-transform: uppercase; letter-spacing: 1.1px; margin-top: 3px; }
-        .c-cyan { color: #67e1f7; } .c-green { color: #3ecf8e; }
-        .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-        .ssbar { max-width: 1080px; margin: 0 auto 12px; display: flex; align-items: center;
-                 justify-content: space-between; gap: 14px; flex-wrap: wrap;
+nspanel-core-ui .stat .v { font-size: 23px; font-weight: 700; }
+nspanel-core-ui .stat .k { color: #8b98a5; font-size: 10.5px; text-transform: uppercase; letter-spacing: 1.1px; margin-top: 3px; }
+nspanel-core-ui .c-cyan { color: #67e1f7; }
+nspanel-core-ui .c-green { color: #3ecf8e; }
+nspanel-core-ui .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+nspanel-core-ui .ssbar { max-width: 1080px; margin: 0 auto 12px; display: grid;
+                 grid-template-columns: 300px 1fr; gap: 18px;
                  border: 1px solid rgba(103,225,247,.18); background: rgba(103,225,247,.045);
-                 border-radius: 16px; padding: 12px 18px; }
-        .ss-controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-        .ss-controls label { display: flex; align-items: center; gap: 5px; margin: 0;
-                             color: #9aa7b5; font-size: 11.5px; text-transform: none;
-                             letter-spacing: 0; }
-        .ss-controls input[type=checkbox] { accent-color: #67e1f7; }
-        .studio { max-width: 1080px; margin: 0 auto; display: grid; grid-template-columns: 240px 1fr 290px; gap: 12px; }
-        .pages-list .pg { display: flex; align-items: center; gap: 9px; padding: 9px 12px; border-radius: 12px;
+                 border-radius: 16px; padding: 16px 18px; }
+@media (max-width: 900px) {
+  nspanel-core-ui .ssbar { grid-template-columns: 1fr; }
+}
+nspanel-core-ui .ss-preview { background: linear-gradient(180deg, #05070a, #0a0e14);
+                      border: 1px solid rgba(255,255,255,.1); border-radius: 14px;
+                      min-height: 180px; padding: 22px; display: flex; flex-direction: column;
+                      align-items: center; justify-content: center; gap: 6px;
+                      box-shadow: inset 0 0 40px rgba(0,0,0,.5); }
+nspanel-core-ui .ss-clock { font-weight: 200; letter-spacing: 2px; color: #c8cbce; }
+nspanel-core-ui .ss-date { color: #8b93a1; }
+nspanel-core-ui .ss-wx { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center;
+                 color: #9aa7b5; font-size: 11.5px; margin-top: 8px; }
+nspanel-core-ui .ss-wxi { white-space: nowrap; }
+nspanel-core-ui .ss-controls { display: flex; gap: 16px; flex-wrap: wrap; align-items: flex-start; }
+nspanel-core-ui .ss-col { display: flex; flex-direction: column; gap: 4px; min-width: 150px; flex: 1; }
+nspanel-core-ui .ss-col label { margin: 6px 0 0; color: #8b98a5; font-size: 11px; }
+nspanel-core-ui .ss-col input[type=color] { width: 100%; height: 32px; border: 1px solid rgba(255,255,255,.13);
+                                    border-radius: 10px; background: rgba(255,255,255,.05); padding: 2px; cursor: pointer; }
+nspanel-core-ui .ss-controls input[type=checkbox] { accent-color: #67e1f7; width: auto; }
+nspanel-core-ui .studio { max-width: 1080px; margin: 0 auto; display: grid; grid-template-columns: 240px 1fr 290px; gap: 12px; }
+nspanel-core-ui .pages-list .pg { display: flex; align-items: center; gap: 9px; padding: 9px 12px; border-radius: 12px;
                           cursor: pointer; border: 1px solid transparent; font-size: 13px; }
-        .pages-list .pg:hover { background: rgba(255,255,255,.05); }
-        .pages-list .pg.active { border-color: rgba(103,225,247,.35); background: rgba(103,225,247,.07); color: #67e1f7; }
-        .pg .n { width: 22px; height: 22px; border-radius: 8px; background: rgba(255,255,255,.08);
+nspanel-core-ui .pages-list .pg:hover { background: rgba(255,255,255,.05); }
+nspanel-core-ui .pages-list .pg.active { border-color: rgba(103,225,247,.35); background: rgba(103,225,247,.07); color: #67e1f7; }
+nspanel-core-ui .pg .n { width: 22px; height: 22px; border-radius: 8px; background: rgba(255,255,255,.08);
                  display: grid; place-items: center; font-size: 11px; font-weight: 700; }
-        .nsp-screen { aspect-ratio: 1.5/1; width: 100%; border-radius: 18px; border: 1px solid rgba(255,255,255,.1);
+nspanel-core-ui .nsp-screen { aspect-ratio: 1.5/1; width: 100%; border-radius: 18px; border: 1px solid rgba(255,255,255,.1);
                       background: linear-gradient(180deg, #05070a, #0a0e14); padding: 14px;
                       display: flex; flex-direction: column; gap: 10px;
                       box-shadow: inset 0 0 40px rgba(0,0,0,.5), 0 0 30px rgba(0,0,0,.4); }
-        .nsp-time { text-align: center; font-size: 30px; font-weight: 200; color: #dfe7ee; letter-spacing: 2px; }
-        .nsp-date { text-align: center; color: #7d8a97; font-size: 11px; margin-top: -6px; }
-        .nsp-tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 9px; flex: 1; }
-        .nsp-tile { border-radius: 12px; background: linear-gradient(160deg, rgba(255,255,255,.05), rgba(0,0,0,.25));
+nspanel-core-ui .nsp-time { text-align: center; font-size: 30px; font-weight: 200; color: #dfe7ee; letter-spacing: 2px; }
+nspanel-core-ui .nsp-date { text-align: center; color: #7d8a97; font-size: 11px; margin-top: -6px; }
+nspanel-core-ui .nsp-tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 9px; flex: 1; }
+nspanel-core-ui .nsp-tile { border-radius: 12px; background: linear-gradient(160deg, rgba(255,255,255,.05), rgba(0,0,0,.25));
                     border: 1px solid rgba(255,255,255,.06); padding: 9px;
                     display: flex; flex-direction: column; justify-content: space-between; }
-        .nsp-tile .t { color: #9aa7b5; font-size: 10px; }
-        .nsp-tile .v { color: #e8ecf1; font-size: 14px; font-weight: 600; }
-        .nsp-tile.lit .v { color: #ffb469; }
-        .logbox { font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: 11.5px;
+nspanel-core-ui .nsp-tile .t { color: #9aa7b5; font-size: 10px; }
+nspanel-core-ui .nsp-tile .v { color: #e8ecf1; font-size: 14px; font-weight: 600; }
+nspanel-core-ui .nsp-tile.lit .v { color: #ffb469; }
+nspanel-core-ui .logbox { font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: 11.5px;
                   background: #0a0d12; border: 1px solid rgba(255,255,255,.06); border-radius: 12px;
                   padding: 12px 14px; color: #c7d0d9; line-height: 1.75; max-height: 300px; overflow-y: auto; }
-        .upd { display: flex; align-items: center; gap: 14px; }
-        .ring { width: 52px; height: 52px; border-radius: 999px; flex: 0 0 auto; display: grid; place-items: center;
+nspanel-core-ui .upd { display: flex; align-items: center; gap: 14px; }
+nspanel-core-ui .ring { width: 52px; height: 52px; border-radius: 999px; flex: 0 0 auto; display: grid; place-items: center;
                 font-size: 10.5px; font-weight: 700; border: 2px solid rgba(255,255,255,.13); color: #8b98a5; }
-        .ring.ok { border-color: rgba(62,207,142,.5); color: #3ecf8e; }
-        .ring.behind { border-color: rgba(255,180,105,.55); color: #ffb469; }
-        .entlist { max-height: 240px; overflow-y: auto; }
-        .ent { display: flex; justify-content: space-between; gap: 8px; padding: 7px 10px;
+nspanel-core-ui .ring.ok { border-color: rgba(62,207,142,.5); color: #3ecf8e; }
+nspanel-core-ui .ring.behind { border-color: rgba(255,180,105,.55); color: #ffb469; }
+nspanel-core-ui .entlist { max-height: 240px; overflow-y: auto; }
+nspanel-core-ui .ent { display: flex; justify-content: space-between; gap: 8px; padding: 7px 10px;
                border-radius: 10px; cursor: pointer; font-size: 12.5px; }
-        .ent:hover { background: rgba(255,255,255,.06); }
-        .ent .d { color: #8b98a5; font-size: 11px; }
-        .view { display: none; } .view.active { display: block; }
-      </style>
+nspanel-core-ui .ent:hover { background: rgba(255,255,255,.06); }
+nspanel-core-ui .ent .d { color: #8b98a5; font-size: 11px; }
+nspanel-core-ui .view { display: none; }
+nspanel-core-ui .view.active { display: block; }
+</style>
       <div class="app-head">
         <div class="app-brand">
-          <svg class="app-logo" viewBox="0 0 48 48" aria-hidden="true">
-            <defs>
-              <linearGradient id="lg1" x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0" stop-color="#67e1f7"/><stop offset="1" stop-color="#3ecf8e"/>
-              </linearGradient>
-            </defs>
-            <rect x="4" y="4" width="40" height="40" rx="10" fill="none" stroke="url(#lg1)" stroke-width="2.5"/>
-            <rect x="10" y="9" width="28" height="24" rx="5" fill="rgba(103,225,247,.12)" stroke="rgba(103,225,247,.4)" stroke-width="1"/>
-            <circle cx="17" cy="39" r="2.1" fill="#67e1f7"/>
-            <circle cx="24" cy="39" r="2.1" fill="rgba(255,255,255,.35)"/>
-            <circle cx="31" cy="39" r="2.1" fill="rgba(255,255,255,.35)"/>
-          </svg>
+          <img class="app-logo" src="/nspanel_core_static/logo.png" alt="NSPanel Core" draggable="false">
           <div>
             <div class="app-title">NSPanel Core</div>
             <div class="app-sub">the wall panels, the studio, the hardware</div>
@@ -379,7 +399,17 @@ class NSPanelCoreApp extends HTMLElement {
       x.classList.toggle("active", x.dataset.v === this._view);
     });
     const st = this.querySelector(".status");
-    if (st) st.textContent = this._status || "";
+    if (st) {
+      st.textContent = this._status || "";
+      st.classList.toggle("show", !!this._status);
+      if (this._status) {  // P508: the toast fades after 4s — no stray text
+        clearTimeout(this._statusTimer);
+        this._statusTimer = setTimeout(() => {
+          this._status = "";
+          if (st.isConnected) { st.textContent = ""; st.classList.remove("show"); }
+        }, 4000);
+      }
+    }
     const c = this.querySelector("#content");
     if (!c) return;
     const fn = this["_view_" + this._view];
@@ -415,7 +445,12 @@ class NSPanelCoreApp extends HTMLElement {
     });
     root.querySelectorAll("[data-delroom]").forEach((b) => {
       b.addEventListener("click", () => {
-        if (confirm("Delete this room?")) this._delRoom(parseInt(b.dataset.delroom, 10));
+        const room = this._data.rooms.find((r) => r.id === parseInt(b.dataset.delroom, 10));
+        const panels = this._data.panels.filter((p) => p.room_id === room?.id && !p.denied);
+        const warn = panels.length
+          ? `Delete the room "${room?.name}"? The ${panels.length} panel(s) in it will be unassigned.`
+          : `Delete the room "${room?.name}"?`;
+        if (confirm(warn)) this._delRoom(parseInt(b.dataset.delroom, 10));
       });
     });
     const roomAdd = root.querySelector("#room_add");
@@ -486,6 +521,11 @@ class NSPanelCoreApp extends HTMLElement {
         this._designOps().addTile(b.dataset.addentity, b.dataset.name, b.dataset.domain);
       });
     });
+    // the live screensaver preview: the inputs re-render only the preview
+    root.querySelectorAll("[data-ss]").forEach((el) => {
+      el.addEventListener("input", () => this._ssPreviewUpdate());
+      el.addEventListener("change", () => this._ssPreviewUpdate());
+    });
     const ssSave = root.querySelector("#ss_save");
     if (ssSave) ssSave.addEventListener("click", () => {
       const fields = {};
@@ -518,8 +558,7 @@ class NSPanelCoreApp extends HTMLElement {
         <div class="stat"><div class="v">${this._data.rooms.length}</div><div class="k">rooms</div></div>
         <div class="stat"><div class="v c-cyan">${this._data.discovered.length}</div><div class="k">new on the network</div></div>
       </div>
-      ${this._data.discovered.length === 0 ? `
-        <div class="card meta" style="text-align:center">New panels appear here automatically the moment they join the network.</div>`
+      ${this._data.discovered.length === 0 ? ""
       : `
       <h2 class="sec">New on the network (${this._data.discovered.length})</h2>
       <div class="card disc-card">
@@ -653,30 +692,54 @@ class NSPanelCoreApp extends HTMLElement {
         </div>
       </div>
       <div class="ssbar">
-        <div class="ss-left">
-          <div class="name" style="font-size:13.5px">Screensaver for this panel</div>
-          <div class="meta">The mode, the weather elements, and how long the screen stays awake.</div>
+        <div class="ss-preview" id="ss_preview">
+          <div class="ss-clock" id="sspv_clock" style="color:${p.clock_color};font-size:${{small: 22, medium: 30, large: 40, xlarge: 52}[p.clock_size] || 40}px;${p.clock_bold ? "font-weight:700;" : ""}${p.clock_hidden ? "display:none;" : ""}">21:36</div>
+          <div class="ss-date" id="sspv_date" style="color:${p.date_color};font-size:${{small: 11, medium: 14, large: 18}[p.date_size] || 14}px;${p.date_bold ? "font-weight:700;" : ""}${p.date_hidden ? "display:none;" : ""}">Tuesday 9 December</div>
+          <div class="ss-wx" id="sspv_wx">${this._ssWeatherRow(p)}</div>
         </div>
         <div class="ss-controls">
-          <select data-ss="screensaver_mode" style="width:auto;min-width:110px">
-            ${["clock", "photo", "blank"].map((m) => `<option value="${m}" ${p.screensaver_mode === m ? "selected" : ""}>${m}</option>`).join("")}
-          </select>
-          <label style="margin:0">weather
-            <input type="checkbox" data-ss="show_weather" ${p.show_weather ? "checked" : ""}></label>
-          <label style="margin:0">outside
-            <input type="checkbox" data-ss="ss_outside_temp" ${p.ss_outside_temp ? "checked" : ""}></label>
-          <label style="margin:0">room
-            <input type="checkbox" data-ss="ss_room_temp" ${p.ss_room_temp ? "checked" : ""}></label>
-          <label style="margin:0">forecast
-            <input type="checkbox" data-ss="ss_forecast" ${p.ss_forecast ? "checked" : ""}></label>
-          <label style="margin:0">wind
-            <input type="checkbox" data-ss="ss_wind" ${p.ss_wind ? "checked" : ""}></label>
-          <label style="margin:0">rain
-            <input type="checkbox" data-ss="ss_rain" ${p.ss_rain ? "checked" : ""}></label>
-          <label style="margin:0">sun
-            <input type="checkbox" data-ss="ss_sunrise_sunset" ${p.ss_sunrise_sunset ? "checked" : ""}></label>
-          <input type="text" data-ss="ss_timeout" value="${p.ss_timeout}" style="width:64px" title="seconds awake; 0 = never sleep">
-          <button class="btn primary" id="ss_save">Save screensaver</button>
+          <div class="ss-col">
+            <label>Clock color</label>
+            <input type="color" data-ss="clock_color" value="${p.clock_color}">
+            <label>Size</label>
+            <select data-ss="clock_size">
+              ${["small", "medium", "large", "xlarge"].map((s) => `<option value="${s}" ${p.clock_size === s ? "selected" : ""}>${s}</option>`).join("")}
+            </select>
+            <label style="display:flex;align-items:center;gap:6px;text-transform:none;letter-spacing:0"><input type="checkbox" data-ss="clock_bold" ${p.clock_bold ? "checked" : ""}> bold</label>
+            <label style="display:flex;align-items:center;gap:6px;text-transform:none;letter-spacing:0"><input type="checkbox" data-ss="clock_hidden" ${p.clock_hidden ? "checked" : ""}> hide clock</label>
+          </div>
+          <div class="ss-col">
+            <label>Date color</label>
+            <input type="color" data-ss="date_color" value="${p.date_color}">
+            <label>Size</label>
+            <select data-ss="date_size">
+              ${["small", "medium", "large"].map((s) => `<option value="${s}" ${p.date_size === s ? "selected" : ""}>${s}</option>`).join("")}
+            </select>
+            <label style="display:flex;align-items:center;gap:6px;text-transform:none;letter-spacing:0"><input type="checkbox" data-ss="date_bold" ${p.date_bold ? "checked" : ""}> bold</label>
+            <label style="display:flex;align-items:center;gap:6px;text-transform:none;letter-spacing:0"><input type="checkbox" data-ss="date_hidden" ${p.date_hidden ? "checked" : ""}> hide date</label>
+          </div>
+          <div class="ss-col">
+            <label>Mode</label>
+            <select data-ss="screensaver_mode">
+              ${["clock", "photo", "blank"].map((m) => `<option value="${m}" ${p.screensaver_mode === m ? "selected" : ""}>${m}</option>`).join("")}
+            </select>
+            <label>Weather elements</label>
+            <label style="display:flex;align-items:center;gap:6px;text-transform:none;letter-spacing:0"><input type="checkbox" data-ss="show_weather" ${p.show_weather ? "checked" : ""}> weather row</label>
+            <label style="display:flex;align-items:center;gap:6px;text-transform:none;letter-spacing:0"><input type="checkbox" data-ss="ss_outside_temp" ${p.ss_outside_temp ? "checked" : ""}> outside temp</label>
+            <label style="display:flex;align-items:center;gap:6px;text-transform:none;letter-spacing:0"><input type="checkbox" data-ss="ss_room_temp" ${p.ss_room_temp ? "checked" : ""}> room temp</label>
+            <label style="display:flex;align-items:center;gap:6px;text-transform:none;letter-spacing:0"><input type="checkbox" data-ss="ss_forecast" ${p.ss_forecast ? "checked" : ""}> forecast</label>
+            <label style="display:flex;align-items:center;gap:6px;text-transform:none;letter-spacing:0"><input type="checkbox" data-ss="ss_wind" ${p.ss_wind ? "checked" : ""}> wind</label>
+            <label style="display:flex;align-items:center;gap:6px;text-transform:none;letter-spacing:0"><input type="checkbox" data-ss="ss_rain" ${p.ss_rain ? "checked" : ""}> rain</label>
+            <label style="display:flex;align-items:center;gap:6px;text-transform:none;letter-spacing:0"><input type="checkbox" data-ss="ss_sunrise_sunset" ${p.ss_sunrise_sunset ? "checked" : ""}> sunrise/sunset</label>
+          </div>
+          <div class="ss-col">
+            <label>Overrides (max 24 chars)</label>
+            <input type="text" data-ss="outside_override" value="${p.outside_override || ""}" placeholder="outside temp override" style="max-width:180px">
+            <input type="text" data-ss="room_override" value="${p.room_override || ""}" placeholder="room temp override" style="max-width:180px">
+            <label>Awake time (seconds, 0 = never)</label>
+            <input type="text" data-ss="ss_timeout" value="${p.ss_timeout}" style="max-width:120px">
+            <button class="btn primary" id="ss_save" style="margin-top:12px">Save screensaver</button>
+          </div>
         </div>
       </div>
       <div class="studio">
@@ -757,7 +820,7 @@ class NSPanelCoreApp extends HTMLElement {
                     <div class="meta">${panels.length ? panels.map((x) => `<span class="chip">${x.name}</span>`).join("") : "No panels assigned yet."}</div>
                   </div>
                   <div class="btns">
-                    ${panels.length === 0 ? `<button class="btn danger" data-delroom="${r.id}">Delete</button>` : ""}
+                    <button class="btn danger" data-delroom="${r.id}">Delete</button>
                   </div>
                 </div><hr class="thin">`;
             }).join("")}
@@ -771,6 +834,44 @@ class NSPanelCoreApp extends HTMLElement {
     this._ws({ type: "nspanel_core/delete_room", room_id: id })
       .then(() => { this._status = "the room deleted"; this._refresh(); })
       .catch((e) => { this._status = "the delete failed: " + (e.message || e); this._paint(); });
+  }
+  _ssWeatherRow(p) {
+    const parts = [];
+    if (p.show_weather && p.ss_outside_temp) parts.push("☁ 6.2°C");
+    if (p.ss_room_temp) parts.push("⌂ 23.1°C");
+    if (p.show_weather && p.ss_forecast) parts.push(" Monroe Tue Wed Thu Fri Sat · 8° 7° 6° 6° 7°");
+    if (p.show_weather && p.ss_wind) parts.push("↯ 12 km/h");
+    if (p.show_weather && p.ss_rain) parts.push("☂ 40%");
+    if (p.show_weather && p.ss_sunrise_sunset) parts.push("↑08:12 ↓15:48");
+    return parts.map((x) => `<span class="ss-wxi">${x}</span>`).join("") ||
+           `<span class="ss-wxi" style="opacity:.35">the weather row off</span>`;
+  }
+  _ssPreviewUpdate() {
+    const root = this.querySelector("#ss_preview");
+    if (!root) return;
+    const get = (f) => { const el = this.querySelector(`[data-ss="${f}"]`); return el; };
+    const val = (f) => { const el = get(f); return el ? (el.type === "checkbox" ? el.checked : el.value) : ""; };
+    const chk = (f) => { const el = get(f); return el ? el.checked : false; };
+    const clock = this.querySelector("#sspv_clock");
+    if (clock) {
+      clock.style.color = val("clock_color");
+      clock.style.fontSize = ({ small: 22, medium: 30, large: 40, xlarge: 52 })[val("clock_size")] || 40;
+      clock.style.fontWeight = chk("clock_bold") ? "700" : "200";
+      clock.style.display = chk("clock_hidden") ? "none" : "";
+    }
+    const date = this.querySelector("#sspv_date");
+    if (date) {
+      date.style.color = val("date_color");
+      date.style.fontSize = ({ small: 11, medium: 14, large: 18 })[val("date_size")] || 14;
+      date.style.fontWeight = chk("date_bold") ? "700" : "400";
+      date.style.display = chk("date_hidden") ? "none" : "";
+    }
+    const wx = this.querySelector("#sspv_wx");
+    if (wx) wx.innerHTML = this._ssWeatherRow({
+      show_weather: chk("show_weather"), ss_outside_temp: chk("ss_outside_temp"),
+      ss_room_temp: chk("ss_room_temp"), ss_forecast: chk("ss_forecast"),
+      ss_wind: chk("ss_wind"), ss_rain: chk("ss_rain"),
+      ss_sunrise_sunset: chk("ss_sunrise_sunset") });
   }
   _updateEngine() {
     this._ws({ type: "nspanel_core/update_engine" })

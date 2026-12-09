@@ -303,11 +303,15 @@ class NSPanelCoreApp:
         """P507: the retained screensaver payload + the mode — the wire
         contract from screensaver_parse.cpp (the flags, the overrides, the
         timeout as the string; 0 = never sleep)."""
-        from . import mqtt as mqtt_mod
+        from homeassistant.components import mqtt as mqtt_mod
         host = panel.hostname or panel.mac
         payload = json.dumps({
-            "clock": {"color": "#FFFFFF", "font": "32"},
-            "date": {"color": "#9AA7B5", "font": "16"},
+            "clock": {"color": panel.clock_color, "font": panel.clock_size,
+                      "weight": "bold" if panel.clock_bold else "normal",
+                      "hidden": "true" if panel.clock_hidden else "false"},
+            "date": {"color": panel.date_color, "font": panel.date_size,
+                     "weight": "bold" if panel.date_bold else "normal",
+                     "hidden": "true" if panel.date_hidden else "false"},
             "weather": {
                 "outside_temp": panel.ss_outside_temp and panel.show_weather,
                 "room_temp": panel.ss_room_temp,
@@ -315,8 +319,8 @@ class NSPanelCoreApp:
                 "wind": panel.ss_wind and panel.show_weather,
                 "rain": panel.ss_rain and panel.show_weather,
                 "sunrise_sunset": panel.ss_sunrise_sunset and panel.show_weather,
-                "outside_temp_override": "",
-                "room_temp_override": "",
+                "outside_temp_override": panel.outside_override,
+                "room_temp_override": panel.room_override,
             },
             "activation_timeout": str(panel.ss_timeout),
         })
