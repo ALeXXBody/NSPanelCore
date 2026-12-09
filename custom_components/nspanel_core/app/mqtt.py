@@ -133,6 +133,69 @@ async def async_subscribe_panels(hass, app_obj) -> None:
 
     unsub_touch = await mqtt.async_subscribe(
         hass, "nspanel/+/touch", _on_touch, 0)
+
+    async def _on_button(msg):
+        """P507: the physical button event {"button":N,"event":"press"} —
+        the DETACHED buttons toggle the bound entity (the firmware's
+        FOLLOW buttons actuate their relay locally)."""
+        parts = msg.topic.split("/")
+        if len(parts) < 3:
+            return
+        panel = app_obj.resolve_identity(parts[1])
+        if panel is None:
+            return
+        try:
+            data = json.loads(msg.payload)
+        except (ValueError, TypeError):
+            return
+        n = data.get("button")
+        if data.get("event") != "press" or n not in (1, 2):
+            return
+        if getattr(panel, f"button{n}_mode", "follow") != "detached":
+            return  # FOLLOW: the panel handles it locally
+        entity_id = getattr(panel, f"button{n}_entity", "")
+        if not entity_id:
+            return
+        st = hass.states.get(entity_id)
+        if st is None:
+            return
+        domain = entity_id.split(".")[0]
+        service = "turn_off" if st.state == "on" else "turn_on"
+        hass.async_create_task(hass.services.async_call(
+            domain, service, {"entity_id": entity_id}, blocking=False))
+
+    async def _on_relay_state(msg):
+        """P507: the panel's relay state "1"/"0" -> the bound HA entity
+        (the hardware switched while HA looked away)."""
+        parts = msg.topic.split("/")
+        if len(parts) < 3:
+            return
+        ident = parts[1]
+        m = parts[2]  # r1_state | r2_state
+        if m not in ("r1_state", "r2_state"):
+            return
+        relay_no = 1 if m == "r1_state" else 2
+        panel = app_obj.resolve_identity(ident)
+        if panel is None:
+            return
+        entity_id = getattr(panel, f"r{relay_no}_entity", "")
+        if not entity_id:
+            return
+        st = hass.states.get(entity_id)
+        if st is None:
+            return
+        want = "on" if str(msg.payload).strip() == "1" else "off"
+        if st.state == want:
+            return  # in sync — no loop
+        domain = entity_id.split(".")[0]
+        service = "turn_on" if want == "on" else "turn_off"
+        hass.async_create_task(hass.services.async_call(
+            domain, service, {"entity_id": entity_id}, blocking=False))
+
+    unsub_button = await mqtt.async_subscribe(hass, "nspanel/+/button", _on_button, 0)
+    unsub_r1 = await mqtt.async_subscribe(hass, "nspanel/+/r1_state", _on_relay_state, 0)
+    unsub_r2 = await mqtt.async_subscribe(hass, "nspanel/+/r2_state", _on_relay_state, 0)
+    app_obj.unsubs.extend([unsub_button, unsub_r1, unsub_r2])
     app_obj.unsubs.extend([unsub_status, unsub_log, unsub_cmd, unsub_touch])
 
 

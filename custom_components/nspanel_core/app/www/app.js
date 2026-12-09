@@ -1,4 +1,4 @@
-/* NSPanel Core — the cockpit UI (the rewrite, v1.0.0).
+/* NSPanel Core — the app UI (the rewrite, v1.0.0).
  * A panel_custom web component INSIDE Home Assistant: HA hands it the live
  * hass object; every byte of data rides HA's own websocket. No auth code —
  * there is none.
@@ -12,7 +12,7 @@ class NSPanelCoreApp extends HTMLElement {
     this._hass = null;
     this._unsub = null;
     this._view = "panels";
-    this._data = { panels: [], discovered: [], rooms: [] };
+    this._data = { panels: [], discovered: [], rooms: [], events: [] };
     this._detail = null;
     this._detailMac = null;
     this._design = null;
@@ -63,6 +63,11 @@ class NSPanelCoreApp extends HTMLElement {
     } else if (m.kind === "log") {
       if (this._detailMac && this._detail && this._detail.panel.mac === m.ident)
         this._detail.logs.push(m.line);
+    } else if (m.kind === "panels_changed" || m.kind === "rooms_changed") {
+      // P507: a settings/rooms change re-fetches the snapshot — the views
+      // (the rooms' chips, the panels' cards) never show the stale data
+      this._refresh();
+      return;
     }
     this._paintSafe();
   }
@@ -127,12 +132,22 @@ class NSPanelCoreApp extends HTMLElement {
   _addRoom() {
     const input = this.querySelector("#room_name");
     const name = (input?.value || "").trim();
-    if (!name) return;
-    this._ws({ type: "nspanel_core/add_room", name }).then(() => { if (input) input.value = ""; });
+    if (!name) { this._status = "type a room name first"; this._paint(); return; }
+    this._ws({ type: "nspanel_core/add_room", name })
+      .then(() => {
+        this._status = "the room \"" + name + "\" created";
+        if (input) { input.value = ""; input.blur(); }
+        this._refresh();
+      })
+      .catch((e) => { this._status = "the room add failed: " + (e.message || e); this._paint(); });
   }
-  _savePanelFields(mac, fields) {
+  _savePanelFields(mac, fields, stay) {
     this._ws({ type: "nspanel_core/set_panel", mac, fields })
-      .then((r) => { this._status = "saved (" + (r.applied || "ok") + ")"; this._openDetail(mac); })
+      .then((r) => {
+        this._status = "saved (" + Object.keys(r.applied || {}).length + " fields)";
+        this._refresh();
+        if (stay) { this._paint(); } else { this._openDetail(mac); }
+      })
       .catch((e) => { this._status = String(e.message || e); this._paint(); });
   }
 
@@ -171,6 +186,22 @@ class NSPanelCoreApp extends HTMLElement {
       save() { self._saveDesign(); },
     };
   }
+  _entityOptions(current, domains) {
+    const states = this._hass ? this.hass.states : {};
+    const opts = [`<option value="">— none —</option>`];
+    const names = [];
+    for (const eid in states) {
+      const domain = eid.split(".")[0];
+      if (!domains.includes(domain)) continue;
+      const st = states[eid];
+      const name = st.attributes && st.attributes.friendly_name ? st.attributes.friendly_name : eid;
+      names.push({ eid, name });
+    }
+    names.sort((a, b) => a.name.localeCompare(b.name));
+    for (const { eid, name } of names)
+      opts.push(`<option value="${eid}" ${current === eid ? "selected" : ""}>${name}</option>`);
+    return opts.join("");
+  }
   _entities() {
     const q = (this._entityQuery || "").toLowerCase().trim();
     const states = this._hass ? this.hass.states : {};
@@ -202,13 +233,30 @@ class NSPanelCoreApp extends HTMLElement {
       <style>
         :host { display: block; min-height: 100%; color: #e8ecf1;
                 font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; font-size: 14px; }
-        .app-nav { display: flex; gap: 4px; margin-bottom: 20px; border-bottom: 1px solid rgba(255,255,255,.07); }
-        .app-nav-item { padding: 9px 18px 11px; font-size: 13.5px; color: #9aa7b5; cursor: pointer;
+        #content, .status { max-width: 1080px; margin: 0 auto; }
+        .app-head { max-width: 1080px; margin: 0 auto 4px; padding: 18px 0 0;
+                    display: flex; align-items: flex-end; justify-content: space-between;
+                    gap: 16px; flex-wrap: wrap; border-bottom: 1px solid rgba(255,255,255,.07); }
+        .app-brand { display: flex; align-items: center; gap: 13px; padding-bottom: 14px; }
+        .app-logo { width: 44px; height: 44px; flex: 0 0 auto;
+                    filter: drop-shadow(0 0 14px rgba(103,225,247,.25)); }
+        .app-title { font-size: 19px; font-weight: 750; letter-spacing: .3px; }
+        .app-sub { color: #8b98a5; font-size: 11.5px; margin-top: 1px; }
+        .app-nav { display: flex; gap: 2px; padding-bottom: 0; }
+        .app-nav-item { padding: 10px 16px 13px; font-size: 13.5px; color: #9aa7b5; cursor: pointer;
                         border-bottom: 2px solid transparent; font-weight: 600; margin-bottom: -1px; }
         .app-nav-item.active { color: #67e1f7; border-bottom-color: #67e1f7; }
+        .app-nav-item:hover { color: #dfe7ee; }
         .card { background: linear-gradient(160deg, rgba(255,255,255,.055), rgba(255,255,255,.02) 55%, rgba(0,0,0,.14));
                 border: 1px solid rgba(255,255,255,.06); border-radius: 16px; padding: 16px 18px; margin-bottom: 12px; }
         .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+        .row > div:first-child { min-width: 0; }
+        .row .name { overflow-wrap: anywhere; }
+        .row .btns { flex: 0 0 auto; }
+        .chip { border-radius: 999px; padding: 3px 10px; font-size: 11px; font-weight: 600;
+                background: rgba(103,225,247,.08); color: #9fdcec; display: inline-block;
+                margin: 2px 4px 2px 0; }
+        .disc-card { border: 1px dashed rgba(103,225,247,.25); background: rgba(103,225,247,.03); }
         .name { font-size: 15px; font-weight: 600; }
         .meta { color: #8b98a5; font-size: 12px; margin-top: 3px; line-height: 1.55; }
         .meta .sep { color: #6b7784; margin: 0 5px; }
@@ -247,7 +295,16 @@ class NSPanelCoreApp extends HTMLElement {
         .stat .k { color: #8b98a5; font-size: 10.5px; text-transform: uppercase; letter-spacing: 1.1px; margin-top: 3px; }
         .c-cyan { color: #67e1f7; } .c-green { color: #3ecf8e; }
         .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-        .studio { display: grid; grid-template-columns: 240px 1fr 290px; gap: 12px; }
+        .ssbar { max-width: 1080px; margin: 0 auto 12px; display: flex; align-items: center;
+                 justify-content: space-between; gap: 14px; flex-wrap: wrap;
+                 border: 1px solid rgba(103,225,247,.18); background: rgba(103,225,247,.045);
+                 border-radius: 16px; padding: 12px 18px; }
+        .ss-controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+        .ss-controls label { display: flex; align-items: center; gap: 5px; margin: 0;
+                             color: #9aa7b5; font-size: 11.5px; text-transform: none;
+                             letter-spacing: 0; }
+        .ss-controls input[type=checkbox] { accent-color: #67e1f7; }
+        .studio { max-width: 1080px; margin: 0 auto; display: grid; grid-template-columns: 240px 1fr 290px; gap: 12px; }
         .pages-list .pg { display: flex; align-items: center; gap: 9px; padding: 9px 12px; border-radius: 12px;
                           cursor: pointer; border: 1px solid transparent; font-size: 13px; }
         .pages-list .pg:hover { background: rgba(255,255,255,.05); }
@@ -282,12 +339,32 @@ class NSPanelCoreApp extends HTMLElement {
         .ent .d { color: #8b98a5; font-size: 11px; }
         .view { display: none; } .view.active { display: block; }
       </style>
-      <div class="app-nav">
-        <div class="app-nav-item" data-v="panels">Panels</div>
-        <div class="app-nav-item" data-v="studio">Studio</div>
-        <div class="app-nav-item" data-v="rooms">Rooms</div>
-        <div class="app-nav-item" data-v="updates">Updates</div>
-        <div class="app-nav-item" data-v="logs">Logs</div>
+      <div class="app-head">
+        <div class="app-brand">
+          <svg class="app-logo" viewBox="0 0 48 48" aria-hidden="true">
+            <defs>
+              <linearGradient id="lg1" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stop-color="#67e1f7"/><stop offset="1" stop-color="#3ecf8e"/>
+              </linearGradient>
+            </defs>
+            <rect x="4" y="4" width="40" height="40" rx="10" fill="none" stroke="url(#lg1)" stroke-width="2.5"/>
+            <rect x="10" y="9" width="28" height="24" rx="5" fill="rgba(103,225,247,.12)" stroke="rgba(103,225,247,.4)" stroke-width="1"/>
+            <circle cx="17" cy="39" r="2.1" fill="#67e1f7"/>
+            <circle cx="24" cy="39" r="2.1" fill="rgba(255,255,255,.35)"/>
+            <circle cx="31" cy="39" r="2.1" fill="rgba(255,255,255,.35)"/>
+          </svg>
+          <div>
+            <div class="app-title">NSPanel Core</div>
+            <div class="app-sub">the wall panels, the studio, the hardware</div>
+          </div>
+        </div>
+        <div class="app-nav">
+          <div class="app-nav-item" data-v="panels">Panels</div>
+          <div class="app-nav-item" data-v="studio">Studio</div>
+          <div class="app-nav-item" data-v="rooms">Rooms</div>
+          <div class="app-nav-item" data-v="updates">Updates</div>
+          <div class="app-nav-item" data-v="logs">Logs</div>
+        </div>
       </div>
       <div class="status"></div>
       <div id="content"></div>
@@ -336,6 +413,11 @@ class NSPanelCoreApp extends HTMLElement {
         this._savePanelFields(this._detailMac, { screensaver_mode: b.dataset.ssmode });
       });
     });
+    root.querySelectorAll("[data-delroom]").forEach((b) => {
+      b.addEventListener("click", () => {
+        if (confirm("Delete this room?")) this._delRoom(parseInt(b.dataset.delroom, 10));
+      });
+    });
     const roomAdd = root.querySelector("#room_add");
     if (roomAdd) roomAdd.addEventListener("click", () => this._addRoom());
     const roomName = root.querySelector("#room_name");
@@ -343,16 +425,17 @@ class NSPanelCoreApp extends HTMLElement {
     const saveP = root.querySelector("#panel_save");
     if (saveP) saveP.addEventListener("click", () => {
       const fields = {};
-      const name = root.querySelector('[data-f="name"]');
-      if (name) fields.name = name.value;
-      const dim = root.querySelector('[data-f="screen_dim"]');
-      if (dim) fields.screen_dim = parseInt(dim.value, 10);
-      const after = root.querySelector('[data-f="dim_after_min"]');
-      if (after) fields.dim_after_min = parseInt(after.value, 10);
-      const mode = root.querySelector('[data-f="screensaver_mode"]');
-      if (mode) fields.screensaver_mode = mode.value;
-      const unit = root.querySelector('[data-f="temp_unit"]');
-      if (unit) fields.temp_unit = unit.value;
+      root.querySelectorAll("[data-f]").forEach((el) => {
+        const f = el.dataset.f;
+        if (f === "screen_dim" || f === "dim_after_min" || f === "ss_timeout") {
+          const n = parseInt(el.value, 10);
+          if (!isNaN(n)) fields[f] = n;
+        } else if (f === "room_id") {
+          fields[f] = parseInt(el.value, 10) || 0;
+        } else {
+          fields[f] = el.value;
+        }
+      });
       this._savePanelFields(this._detailMac, fields);
     });
     this._bindUpdates(root);
@@ -403,6 +486,22 @@ class NSPanelCoreApp extends HTMLElement {
         this._designOps().addTile(b.dataset.addentity, b.dataset.name, b.dataset.domain);
       });
     });
+    const ssSave = root.querySelector("#ss_save");
+    if (ssSave) ssSave.addEventListener("click", () => {
+      const fields = {};
+      root.querySelectorAll("[data-ss]").forEach((el) => {
+        const f = el.dataset.ss;
+        if (f === "ss_timeout") {
+          const n = parseInt(el.value, 10);
+          if (!isNaN(n)) fields[f] = n;
+        } else if (el.type === "checkbox") {
+          fields[f] = el.checked;
+        } else {
+          fields[f] = el.value;
+        }
+      });
+      this._savePanelFields(this._designMac, fields, true);
+    });
     root.querySelectorAll("[data-deltile2]").forEach((b) => {
       b.addEventListener("click", () => {
         this._design.pages[this._selPage].tiles.splice(parseInt(b.dataset.deltile2, 10), 1);
@@ -416,23 +515,25 @@ class NSPanelCoreApp extends HTMLElement {
     return `
       <div class="stats">
         <div class="stat"><div class="v c-green">${accepted.filter((p) => p.online).length} / ${accepted.length}</div><div class="k">panels online</div></div>
-        <div class="stat"><div class="v c-cyan">${this._data.discovered.length}</div><div class="k">discovered</div></div>
         <div class="stat"><div class="v">${this._data.rooms.length}</div><div class="k">rooms</div></div>
+        <div class="stat"><div class="v c-cyan">${this._data.discovered.length}</div><div class="k">new on the network</div></div>
       </div>
-      <h2 class="sec">Discovered on the network</h2>
-      <div class="card">
-        ${this._data.discovered.length === 0 ? `<div class="empty">Nothing new on the network. New panels appear here automatically.</div>`
-          : this._data.discovered.map((d) => `
-            <div class="row">
-              <div><div class="name">${d.node} <span class="pill new">new</span></div>
-              <div class="meta">${d.project || ""} ${d.version ? "· v" + d.version : ""} · via mDNS</div></div>
-              <div class="btns">
-                <button class="btn primary" data-accept="${d.node}">Accept</button>
-                <button class="btn danger" data-deny="${d.node}">Ignore</button>
-              </div>
-            </div><hr class="thin">`).join("")}
+      ${this._data.discovered.length === 0 ? `
+        <div class="card meta" style="text-align:center">New panels appear here automatically the moment they join the network.</div>`
+      : `
+      <h2 class="sec">New on the network (${this._data.discovered.length})</h2>
+      <div class="card disc-card">
+        ${this._data.discovered.map((d) => `
+          <div class="row">
+            <div><div class="name">${d.node} <span class="pill new">new</span></div>
+            <div class="meta">${d.project || ""} ${d.version ? "· v" + d.version : ""} · via mDNS</div></div>
+            <div class="btns">
+              <button class="btn primary" data-accept="${d.node}">Accept</button>
+              <button class="btn danger" data-deny="${d.node}">Ignore</button>
+            </div>
+          </div><hr class="thin">`).join("")}
         <div class="meta">Accepted panels never appear here again — the discovery forgets them the moment you accept.</div>
-      </div>
+      </div>`}
       <h2 class="sec">Your panels</h2>
       ${accepted.length === 0 ? `<div class="card"><div class="empty">No panels yet — accept one from the discovery above.</div></div>`
         : accepted.map((p) => `
@@ -484,16 +585,38 @@ class NSPanelCoreApp extends HTMLElement {
         </div>
         <div class="row" style="margin-top:16px">
           <div><div class="name" style="font-size:13.5px">Auto-update</div>
-          <div class="meta">Flash new firmware when you update the cockpit</div></div>
+          <div class="meta">Flash new firmware when you update the app</div></div>
           <div class="switch ${p.auto_update ? "on" : ""}" data-autotoggle="${p.mac}"
                style="position:relative;width:42px;height:24px;border-radius:999px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.13);cursor:pointer"></div>
+        </div>
+        <h2 class="sec">Physical hardware</h2>
+        <div class="grid2">
+          <div><label>Relay 1 follows</label>
+            <select data-f="r1_entity">${this._entityOptions(p.r1_entity, ["switch", "light", "fan"])}</select>
+            <div class="meta">The Home Assistant entity this physical relay drives. The panel's relay state also syncs back here.</div></div>
+          <div><label>Relay 2 follows</label>
+            <select data-f="r2_entity">${this._entityOptions(p.r2_entity, ["switch", "light", "fan"])}</select></div>
+        </div>
+        <div class="grid2" style="margin-top:4px">
+          <div><label>Physical button 1</label>
+            <select data-f="button1_mode">
+              <option value="follow" ${p.button1_mode === "follow" ? "selected" : ""}>Follow relay 1</option>
+              <option value="detached" ${p.button1_mode === "detached" ? "selected" : ""}>Detached — control an entity</option>
+            </select>
+            ${p.button1_mode === "detached" ? `<div style="margin-top:6px"><label>Button 1 toggles</label>
+              <select data-f="button1_entity">${this._entityOptions(p.button1_entity, ["switch", "light", "fan", "scene", "script", "cover"])}</select></div>` : ""}</div>
+          <div><label>Physical button 2</label>
+            <select data-f="button2_mode">
+              <option value="follow" ${p.button2_mode === "follow" ? "selected" : ""}>Follow relay 2</option>
+              <option value="detached" ${p.button2_mode === "detached" ? "selected" : ""}>Detached — control an entity</option>
+            </select>
+            ${p.button2_mode === "detached" ? `<div style="margin-top:6px"><label>Button 2 toggles</label>
+              <select data-f="button2_entity">${this._entityOptions(p.button2_entity, ["switch", "light", "fan", "scene", "script", "cover"])}</select></div>` : ""}</div>
         </div>
         <div class="btns" style="margin-top:16px">
           <button class="btn primary" id="panel_save">Save settings</button>
           <button class="btn" data-cmd="${p.mac}" data-command="firmware_update"
                   data-confirm="Flash the current firmware to this panel?">Update firmware</button>
-          <button class="btn" data-cmd="${p.mac}" data-command="gui_update"
-                  data-confirm="Push the graphics (TFT) to this panel?">Update graphics</button>
           <button class="btn ghost" data-cmd="${p.mac}" data-command="reboot"
                   data-confirm="Reboot this panel?">Reboot</button>
           <button class="btn danger" data-delpanel="${p.mac}">Delete</button>
@@ -514,6 +637,10 @@ class NSPanelCoreApp extends HTMLElement {
     const pages = this._design.pages || [];
     const page = pages[this._selPage];
     const entities = this._entities();
+    const p = this._data.panels.find((x) => x.mac === this._designMac) ||
+              { screensaver_mode: "clock", show_weather: true, ss_outside_temp: true,
+                ss_room_temp: true, ss_forecast: false, ss_wind: false,
+                ss_rain: false, ss_sunrise_sunset: false, ss_timeout: 15 };
     return `
       <div class="card">
         <div class="row">
@@ -523,6 +650,33 @@ class NSPanelCoreApp extends HTMLElement {
             <button class="btn" id="design_save">Save design</button>
             <button class="btn primary" id="studio_send">Send to panel</button>
           </div>
+        </div>
+      </div>
+      <div class="ssbar">
+        <div class="ss-left">
+          <div class="name" style="font-size:13.5px">Screensaver for this panel</div>
+          <div class="meta">The mode, the weather elements, and how long the screen stays awake.</div>
+        </div>
+        <div class="ss-controls">
+          <select data-ss="screensaver_mode" style="width:auto;min-width:110px">
+            ${["clock", "photo", "blank"].map((m) => `<option value="${m}" ${p.screensaver_mode === m ? "selected" : ""}>${m}</option>`).join("")}
+          </select>
+          <label style="margin:0">weather
+            <input type="checkbox" data-ss="show_weather" ${p.show_weather ? "checked" : ""}></label>
+          <label style="margin:0">outside
+            <input type="checkbox" data-ss="ss_outside_temp" ${p.ss_outside_temp ? "checked" : ""}></label>
+          <label style="margin:0">room
+            <input type="checkbox" data-ss="ss_room_temp" ${p.ss_room_temp ? "checked" : ""}></label>
+          <label style="margin:0">forecast
+            <input type="checkbox" data-ss="ss_forecast" ${p.ss_forecast ? "checked" : ""}></label>
+          <label style="margin:0">wind
+            <input type="checkbox" data-ss="ss_wind" ${p.ss_wind ? "checked" : ""}></label>
+          <label style="margin:0">rain
+            <input type="checkbox" data-ss="ss_rain" ${p.ss_rain ? "checked" : ""}></label>
+          <label style="margin:0">sun
+            <input type="checkbox" data-ss="ss_sunrise_sunset" ${p.ss_sunrise_sunset ? "checked" : ""}></label>
+          <input type="text" data-ss="ss_timeout" value="${p.ss_timeout}" style="width:64px" title="seconds awake; 0 = never sleep">
+          <button class="btn primary" id="ss_save">Save screensaver</button>
         </div>
       </div>
       <div class="studio">
@@ -578,15 +732,45 @@ class NSPanelCoreApp extends HTMLElement {
       </div>`;
   }
   _view_rooms() {
+    // P507: the rooms are the organisation center — each room card shows
+    // the panels that live there, with the delete for the empty rooms
+    const byRoom = {};
+    for (const p of this._data.panels) {
+      if (p.denied) continue;
+      byRoom[p.room_id] = byRoom[p.room_id] || [];
+      byRoom[p.room_id].push(p);
+    }
     return `
       <div class="card">
-        ${this._data.rooms.length === 0 ? `<div class="empty">No rooms yet.</div>`
-          : this._data.rooms.map((r) => `<div class="row"><div class="name" style="font-size:13.5px">${r.name}</div></div><hr class="thin">`).join("")}
-        <div class="row">
-          <input type="text" id="room_name" placeholder="New room name">
+        <div class="row" style="margin-bottom:2px">
+          <div><div class="name">Rooms</div>
+          <div class="meta">The rooms organise the panels and the studio pages.</div></div>
+        </div>
+        ${this._data.rooms.length === 0 ? `<div class="empty" style="padding:14px 0">No rooms yet — create the first one below.</div>`
+          : this._data.rooms.map((r) => {
+              const panels = byRoom[r.id] || [];
+              return `
+                <div class="row" style="margin-top:10px">
+                  <div>
+                    <div class="name" style="font-size:13.5px">${r.name}
+                      <span class="pill" style="margin-left:6px">${panels.length} panel${panels.length === 1 ? "" : "s"}</span></div>
+                    <div class="meta">${panels.length ? panels.map((x) => `<span class="chip">${x.name}</span>`).join("") : "No panels assigned yet."}</div>
+                  </div>
+                  <div class="btns">
+                    ${panels.length === 0 ? `<button class="btn danger" data-delroom="${r.id}">Delete</button>` : ""}
+                  </div>
+                </div><hr class="thin">`;
+            }).join("")}
+        <div class="row" style="margin-top:14px">
+          <input type="text" id="room_name" placeholder="New room name — type and press Enter or Add room">
           <button class="btn primary" id="room_add" style="flex:0 0 auto">Add room</button>
         </div>
       </div>`;
+  }
+  _delRoom(id) {
+    this._ws({ type: "nspanel_core/delete_room", room_id: id })
+      .then(() => { this._status = "the room deleted"; this._refresh(); })
+      .catch((e) => { this._status = "the delete failed: " + (e.message || e); this._paint(); });
   }
   _updateEngine() {
     this._ws({ type: "nspanel_core/update_engine" })
@@ -612,13 +796,43 @@ class NSPanelCoreApp extends HTMLElement {
       </div>`;
     return `
       ${u ? `
-        ${ch("The cockpit (this integration)", "Updated through the Marketplace — the update entity. The button does not exist by design.", u.app.disk, u.app.latest, u.app.update_available)}
+        ${ch("NSPanel Core (this integration)", "Updated through the Marketplace — the update entity. The button does not exist by design.", u.app.disk, u.app.latest, u.app.update_available)}
         ${ch("The panel engine", "The compiler, the HMI kit, the stock graphics — updated by this integration in one atomic swap. No restart.", u.engine.disk, u.engine.latest, u.engine.update_available)}
-        <div class="card"><div class="meta">The panel firmware and the graphics update from each panel's own page (Panels → Open) — explicit actions only.</div></div>`
+        <h2 class="sec">Panel firmware</h2>
+        ${this._data.panels.filter((x) => !x.denied).length === 0
+          ? `<div class="card"><div class="empty">No panels yet.</div></div>`
+          : this._data.panels.filter((x) => !x.denied).map((x) => `
+            <div class="card">
+              <div class="row">
+                <div><div class="name">${x.name} <span class="pill ${x.online ? "on" : "off"}">${x.online ? "online" : "offline"}</span></div>
+                <div class="meta">${x.mac} · ${x.version ? "v" + x.version : "no version reported"} · ${x.auto_update ? "auto-update ON" : "manual"}</div></div>
+                <div class="btns">
+                  <button class="btn" data-open="${x.mac}">Open</button>
+                  ${x.auto_update ? "" : `<button class="btn" data-cmd="${x.mac}" data-command="firmware_update" data-confirm="Flash the current firmware to ${x.name}?">Update firmware</button>`}
+                </div>
+              </div>
+            </div>`).join("")}`
       : `<div class="card"><div class="empty">Checking the update channels…</div></div>`}`;
   }
   _view_logs() {
-    return `<div class="card"><div class="empty">The per-panel logs live on each panel's page (Panels → Open → Logs).</div></div>`;
+    // P507: the app's own event ring + the per-panel pointers
+    const evs = (this._data.events || []).slice().reverse();
+    const fmt = (e) => {
+      const when = new Date().toTimeString().slice(0, 8);
+      if (e.kind === "status") return `${when} · status · ${e.mac} online`;
+      if (e.kind === "log") return `${when} · log · ${e.ident}: ${e.line}`;
+      if (e.kind === "discovered") return `${when} · discovery · ${e.panel.node} appeared`;
+      return `${when} · ${e.kind || "event"}`;
+    };
+    return `
+      <div class="card">
+        <div class="name" style="font-size:13.5px;margin-bottom:8px">What the app did, most recent first</div>
+        ${evs.length ? `<div class="logbox">${evs.map((e) => `<div>${fmt(e)}</div>`).join("")}</div>`
+                     : `<div class="empty">Nothing yet — the events appear as the panels connect and the settings change.</div>`}
+      </div>
+      <div class="card">
+        <div class="meta">The per-panel logs live on each panel's page (Panels → Open → Logs).</div>
+      </div>`;
   }
 }
 customElements.define("nspanel-core-ui", NSPanelCoreApp);

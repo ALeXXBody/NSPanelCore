@@ -20,6 +20,11 @@ OLD_STORAGE_KEY = "nspanel_core_config"
 STORAGE_KEY = "nspanel_core_app_config"
 
 
+import re
+
+_ENTITY_RE = re.compile(r"^[a-z_]+\.[a-z0-9_]+$")
+
+
 @dataclass
 class Panel:
     """A known panel. N2: it is never flashed on its own initiative."""
@@ -44,8 +49,24 @@ class Panel:
     dim_after_min: int = 15          # 1..120
     temp_unit: str = "c"             # c | f
     show_weather: bool = True
+    # P507: the physical hardware bindings (the relays + the buttons) and
+    # the screensaver detail — the validated, explicit-only settings
+    r1_entity: str = ""              # the HA entity the relay 1 follows
+    r2_entity: str = ""
+    button1_mode: str = "follow"     # follow | detached
+    button2_mode: str = "follow"
+    button1_entity: str = ""         # the entity the DETACHED button toggles
+    button2_entity: str = ""
+    ss_timeout: int = 15             # the screensaver activation, seconds; 0 = never
+    ss_outside_temp: bool = True
+    ss_room_temp: bool = True
+    ss_forecast: bool = False
+    ss_wind: bool = False
+    ss_rain: bool = False
+    ss_sunrise_sunset: bool = False
 
     _SS_MODES = ("clock", "photo", "blank")
+    _BUTTON_MODES = ("follow", "detached")
 
     def apply_fields(self, fields: dict[str, Any]) -> list[str]:
         """P501: apply the user's explicit settings — the validated enums,
@@ -76,6 +97,19 @@ class Panel:
                 applied.append(key)
             elif key == "show_weather" and isinstance(val, bool):
                 self.show_weather = val
+                applied.append(key)
+            elif key in ("r1_entity", "r2_entity", "button1_entity", "button2_entity") \
+                    and isinstance(val, str) and (val == "" or _ENTITY_RE.match(val)):
+                setattr(self, key, val)
+                applied.append(key)
+            elif key in ("button1_mode", "button2_mode") and val in self._BUTTON_MODES:
+                self.__setattr__(key, val)
+                applied.append(key)
+            elif key == "ss_timeout" and isinstance(val, int) and (val == 0 or 5 <= val <= 3600):
+                self.ss_timeout = val
+                applied.append(key)
+            elif key.startswith("ss_") and key != "ss_timeout" and isinstance(val, bool):
+                setattr(self, key, val)
                 applied.append(key)
         return applied
 

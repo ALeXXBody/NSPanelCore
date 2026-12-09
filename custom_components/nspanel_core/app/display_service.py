@@ -30,6 +30,12 @@ _LOGGER = logging.getLogger(__name__)
 _TOGGLE_WIDGETS = ("light", "switch")
 
 
+async def _publish_relay(hass, host: str, relay_no: int, state: str) -> None:
+    """P507: the physical relay command — the firmware's own wire topic."""
+    from homeassistant.components import mqtt
+    await mqtt.async_publish(hass, f"nspanel/{host}/r{relay_no}_cmd", state, 0, False)
+
+
 def _cmd_topic(panel) -> str:
     """The panel subscribes to nspanel/<hostname VERBATIM>/command — the
     display name NEVER goes in the topic (the spaces/handling differ); the
@@ -140,6 +146,15 @@ class DisplayService:
             self._unsub_state()
             self._unsub_state = None
         entities = set()
+        self._relay_map = {}  # entity_id -> [(mac, relay_no), ...]
+        for p in self.app.config.panels:
+            if not p.accepted:
+                continue
+            for n, key in ((1, "r1_entity"), (2, "r2_entity")):
+                ent = getattr(p, key, "")
+                if ent:
+                    entities.add(ent)
+                    self._relay_map.setdefault(ent, []).append((p.mac, n))
         for d in self.delivered.values():
             for page in d.get("pages", []):
                 for tile in page.get("tiles", []):
@@ -155,6 +170,17 @@ class DisplayService:
             new_state = event.data.get("new_state")
             if new_state is None:
                 return
+            # P507: the relay bindings first — the HA entity drives the
+            # panel's physical relay (the explicit binding, never hidden)
+            for mac, relay_no in self._relay_map.get(entity_id, []):
+                panel = self.app.config.panel_by_mac(mac)
+                if panel is None or not panel.online:
+                    continue
+                # the relay command on its OWN wire: nspanel/<host>/r{N}_cmd
+                host = panel.hostname or panel.mac
+                self.hass.async_create_task(_publish_relay(
+                    self.hass, host, relay_no,
+                    "1" if new_state.state == "on" else "0"))
             for mac, design in self.delivered.items():
                 panel = self.app.config.panel_by_mac(mac)
                 if panel is None or not panel.online:
@@ -211,6 +237,10 @@ class DisplayService:
 
     def _mirror_mac(self) -> str:
         return ""
+
+    async def refresh_listeners(self) -> None:
+        """P507: re-registered after the relay/button bindings change."""
+        self._start_state_listener()
 
     # -- the touch routing: the panel presses -> the entity services ------
 

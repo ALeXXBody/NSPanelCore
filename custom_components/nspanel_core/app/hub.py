@@ -50,6 +50,9 @@ class NSPanelCoreApp:
         from .mqtt import async_subscribe_panels
         await async_subscribe_panels(self.hass, self)
         await self.discovery.start()
+        # P507: the relay bindings + the design mirrors live from the boot —
+        # not only after a send or a settings change
+        self.display_service._start_state_listener()
         _LOGGER.info("NSPanel Core started: %s panels, %s rooms",
                      len(self.config.panels), len(self.config.rooms))
 
@@ -68,6 +71,7 @@ class NSPanelCoreApp:
             "discovered": list(self.discovery.found.values()),
             "rooms": [r.to_dict() for r in self.config.rooms],
             "app_version": self.hass.data.get(f"{DOMAIN}_version", ""),
+            "events": list(getattr(self, "events", [])),
         }
 
     def subscribe_events(self, forward) -> callable:
@@ -78,6 +82,12 @@ class NSPanelCoreApp:
         return lambda: self._subscribers.pop(token, None)
 
     def emit(self, data: dict) -> None:
+        # P507: the app's event ring — the Logs view reads the last 40
+        try:
+            self.events.append(data)
+            del self.events[:-40]
+        except AttributeError:
+            self.events = [data]
         for fwd in list(self._subscribers.values()):
             try:
                 fwd(data)
@@ -266,15 +276,55 @@ class NSPanelCoreApp:
         return True
 
     def apply_panel_fields(self, mac: str, fields: dict) -> dict | None:
-        """P501: the validated settings application (the explicit action)."""
+        """P501: the validated settings application (the explicit action).
+        P507: the entity bindings are checked against the real hass states;
+        the screensaver fields trigger the retained payload republish (the
+        panels read it on every reconnect — N2: only on the explicit save)."""
         panel = self.config.panel_by_mac(mac)
         if panel is None:
             return None
+        # the entity bindings: silently drop the ones that do not exist —
+        # the applied list in the response is the user's feedback
+        for key in ("r1_entity", "r2_entity", "button1_entity", "button2_entity"):
+            val = fields.get(key)
+            if isinstance(val, str) and val and self.hass.states.get(val) is None:
+                fields = {k: v for k, v in fields.items() if k != key}
         applied = panel.apply_fields(fields)
         if applied:
             self.hass.async_create_task(self.config_store.async_save())
             self.emit({"kind": "panels_changed"})
+            if any(k.startswith("ss_") or k == "show_weather" for k in applied):
+                self.hass.async_create_task(self.publish_screensaver(panel))
+            if any(k.startswith(("r1_", "r2_", "button")) for k in applied):
+                self.hass.async_create_task(self.display_service.refresh_listeners())
         return panel
+
+    async def publish_screensaver(self, panel) -> None:
+        """P507: the retained screensaver payload + the mode — the wire
+        contract from screensaver_parse.cpp (the flags, the overrides, the
+        timeout as the string; 0 = never sleep)."""
+        from . import mqtt as mqtt_mod
+        host = panel.hostname or panel.mac
+        payload = json.dumps({
+            "clock": {"color": "#FFFFFF", "font": "32"},
+            "date": {"color": "#9AA7B5", "font": "16"},
+            "weather": {
+                "outside_temp": panel.ss_outside_temp and panel.show_weather,
+                "room_temp": panel.ss_room_temp,
+                "forecast": panel.ss_forecast and panel.show_weather,
+                "wind": panel.ss_wind and panel.show_weather,
+                "rain": panel.ss_rain and panel.show_weather,
+                "sunrise_sunset": panel.ss_sunrise_sunset and panel.show_weather,
+                "outside_temp_override": "",
+                "room_temp_override": "",
+            },
+            "activation_timeout": str(panel.ss_timeout),
+        })
+        await mqtt_mod.async_publish(self.hass, f"nspanel/{host}/screensaver", payload, 1, True)
+        await mqtt_mod.async_publish(self.hass, f"nspanel/{host}/screensaver_mode",
+                                     panel.screensaver_mode, 1, True)
+        self.emit({"kind": "log", "ident": panel.mac,
+                   "line": "the screensaver config pushed (mode " + panel.screensaver_mode + ")"})
 
     async def send_to_panel(self, mac: str) -> dict:
         """P505: the Studio's Send — the explicit action."""
