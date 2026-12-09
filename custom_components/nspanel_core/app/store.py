@@ -43,6 +43,7 @@ class Panel:
     online: bool = False
     auto_update: bool = False  # N2: explicit updates only
     room_id: int = 0
+    model: str = ""                 # eu | us — auto-detected from the panel's own TFT pull (the firmware requests its region), the manual override in the settings
     # P501: the display settings (the useful 0.4.4 functions, the new logic:
     # the validated enums, saved explicitly, no hidden writes)
     screensaver_mode: str = "clock"  # clock | photo | blank
@@ -110,6 +111,9 @@ class Panel:
                 applied.append(key)
             elif key == "show_weather" and isinstance(val, bool):
                 self.show_weather = val
+                applied.append(key)
+            elif key == "model" and val in ("eu", "us", ""):
+                self.model = val
                 applied.append(key)
             elif key in ("r1_entity", "r2_entity", "button1_entity", "button2_entity") \
                     and isinstance(val, str) and (val == "" or _ENTITY_RE.match(val)):

@@ -45,6 +45,12 @@ class NSPanelCoreApp extends HTMLElement {
       this._data = await this._ws({ type: "nspanel_core/get_state" });
       this._unsub = await this.hass.connection.subscribeMessage(
         (m) => this._onPush(m), { type: "nspanel_core/subscribe" });
+      // P511: the LIVE states for the 1:1 preview — the entity changes
+      // update the tiles in place, exactly as the panel would render them
+      try {
+        this._unsubStates = await this.hass.connection.subscribeEvents(
+          (e) => this._onHassState(e), "state_changed");
+      } catch (e2) {}
       if (this._view === "updates") this._loadUpdates();
       this._paint();
     } catch (e) { this._status = "error: " + (e.message || e); this._paint(); }
@@ -73,6 +79,30 @@ class NSPanelCoreApp extends HTMLElement {
       if (f && (f.tagName === "INPUT" || f.tagName === "SELECT" || f.tagName === "TEXTAREA")) return;
     } catch (e) {}
     this._paint();
+  }
+  _onHassState(e) {
+    // the 1:1 preview: the changed entity's tile updates in place —
+    // no repaint, no focus loss, exactly the panel's immediate feedback
+    const eid = e.data.entity_id;
+    const st = e.data.new_state;
+    if (!st) return;
+    this.querySelectorAll(`[data-tileentity="${eid}"]`).forEach((el) => {
+      const kind = el.dataset.tilekind;
+      let v, lit = false;
+      const s = String(st.state).toLowerCase();
+      if (kind === "light" || kind === "switch" || kind === "fan") { v = s === "on" ? "ON" : "OFF"; lit = s === "on"; }
+      else if (kind === "cover") { v = s === "open" ? "OPEN" : "CLOSED"; lit = s === "open"; }
+      else if (kind === "climate") {
+        const temp = st.attributes ? st.attributes.current_temperature : null;
+        v = temp != null ? parseFloat(temp).toFixed(1) + "°" : "—";
+      } else if (kind === "sensor") {
+        if (s === "unknown" || s === "unavailable") v = "—";
+        else { const unit = st.attributes && st.attributes.unit_of_measurement ? st.attributes.unit_of_measurement : ""; v = (s + unit).slice(0, 8); }
+      } else { v = s === "on" ? "ON" : "—"; lit = s === "on"; }
+      const vel = el.querySelector(".v");
+      if (vel) vel.textContent = v;
+      el.classList.toggle("lit", lit);
+    });
   }
   _ws(msg) { return this.hass.callWS(msg); }
   _refresh() { return this._ws({ type: "nspanel_core/get_state" }).then((s) => { this._data = s; this._paint(); }); }
@@ -218,6 +248,41 @@ class NSPanelCoreApp extends HTMLElement {
     this._ws({ type: "nspanel_core/update_engine" })
       .then((r) => { this._status = "the engine updated to " + (r.version || "?"); this._loadUpdates(); })
       .catch((e) => { this._status = "the engine update failed: " + (e.message || e); this._loadUpdates(); });
+  }
+  _tileState(tl) {
+    // P511: the tile shows the REAL entity state, exactly like the panel
+    const st = this._hass ? this._hass.states[tl.entity_id] : null;
+    const s = st ? String(st.state).toLowerCase() : "unknown";
+    const kind = tl.kind;
+    if (kind === "light" || kind === "switch" || kind === "fan")
+      return { v: s === "on" ? "ON" : "OFF", lit: s === "on" };
+    if (kind === "climate") {
+      const temp = st && st.attributes ? st.attributes.current_temperature : null;
+      return { v: temp != null ? parseFloat(temp).toFixed(1) + "°" : "—", lit: false };
+    }
+    if (kind === "cover") return { v: s === "open" ? "OPEN" : "CLOSED", lit: s === "open" };
+    if (kind === "sensor") {
+      if (s === "unknown" || s === "unavailable") return { v: "—", lit: false };
+      const unit = st.attributes && st.attributes.unit_of_measurement ? st.attributes.unit_of_measurement : "";
+      return { v: (s + unit).slice(0, 8), lit: false };
+    }
+    return { v: s === "on" ? "ON" : "—", lit: s === "on" };
+  }
+  _tilePress(entityId) {
+    // P511: the 1:1 press — the same routing the panel's touch does
+    if (!entityId) return;
+    const st = this._hass.states[entityId];
+    if (!st) return;
+    const domain = entityId.split(".")[0];
+    if (["light", "switch", "fan", "cover"].includes(domain)) {
+      const turnOn = st.state === "off" || st.state === "closed";
+      const service = domain === "cover" ? (turnOn ? "open_cover" : "close_cover")
+                                        : (turnOn ? "turn_on" : "turn_off");
+      this._hass.callService(domain, service, { entity_id: entityId });
+    } else if (domain === "scene" || domain === "script") {
+      this._hass.callService(domain, "turn_on", { entity_id: entityId });
+    }
+    // climate/sensor: nothing to press — the panel shows them read-only too
   }
   _ssWeatherRow(p) {
     const parts = [];
@@ -608,7 +673,13 @@ class NSPanelCoreApp extends HTMLElement {
       el.addEventListener("click", () => { this._selPage = parseInt(el.dataset.selpage, 10); this._paint(); });
     });
     root.querySelectorAll("[data-seltile]").forEach((el) => {
-      el.addEventListener("click", () => { this._selTile = parseInt(el.dataset.seltile, 10); this._paint(); });
+      el.addEventListener("click", () => {
+        this._selTile = parseInt(el.dataset.seltile, 10);
+        // P511: the 1:1 press — the tile toggles the bound entity exactly
+        // like the panel's touch, then the editor shows the tile
+        this._tilePress(el.dataset.tileentity);
+        this._paint();
+      });
     });
     const studioSel = root.querySelector("#studio_panel");
     if (studioSel) studioSel.addEventListener("change", () => {
@@ -623,10 +694,41 @@ class NSPanelCoreApp extends HTMLElement {
         this._designOps().addTile(b.dataset.addentity, b.dataset.name, b.dataset.domain);
       });
     });
-    // the live screensaver preview (the Display tab)
+    // the live screensaver preview (the studio + the Display tab)
     root.querySelectorAll("[data-ss]").forEach((el) => {
       el.addEventListener("input", () => this._ssPreviewUpdate());
       el.addEventListener("change", () => this._ssPreviewUpdate());
+    });
+    const ssSave2 = root.querySelector("#ss_save");
+    if (ssSave2) ssSave2.addEventListener("click", () => {
+      const fields = {};
+      root.querySelectorAll("[data-ss]").forEach((el) => {
+        const f = el.dataset.ss;
+        if (f === "ss_timeout") {
+          const n = parseInt(el.value, 10);
+          if (!isNaN(n)) fields[f] = n;
+        } else if (el.type === "checkbox") {
+          fields[f] = el.checked;
+        } else {
+          fields[f] = el.value;
+        }
+      });
+      this._savePanelFields(this._designMac, fields, true);
+    });
+    root.querySelectorAll('[data-f="button1_mode"],[data-f="button2_mode"]').forEach((s) => {
+      s.addEventListener("change", () => {
+        if (this._view !== "studio" || !this._designMac) return;
+        this._savePanelFields(this._designMac, { [s.dataset.f]: s.value }, true);
+      });
+    });
+    const hwSave = root.querySelector("#hw_save");
+    if (hwSave) hwSave.addEventListener("click", () => {
+      const fields = {};
+      root.querySelectorAll("[data-f]").forEach((el) => {
+        const f = el.dataset.f;
+        fields[f] = f === "room_id" ? (parseInt(el.value, 10) || 0) : el.value;
+      });
+      this._savePanelFields(this._designMac, fields, true);
     });
   }
   _bindUpdates(root) {
@@ -702,6 +804,17 @@ class NSPanelCoreApp extends HTMLElement {
               <option value="c" ${p.temp_unit === "c" ? "selected" : ""}>Celsius</option>
               <option value="f" ${p.temp_unit === "f" ? "selected" : ""}>Fahrenheit</option>
             </select></div>
+        </div>
+        <h2 class="sec">Panel model</h2>
+        <div class="grid2">
+          <div><label>Region / model</label>
+            <select data-f="model">
+              <option value="eu" ${p.model === "eu" ? "selected" : ""}>EU — 480×320</option>
+              <option value="us" ${p.model === "us" ? "selected" : ""}>US — 480×272</option>
+              ${p.model ? "" : `<option value="" selected>auto (not detected yet)</option>`}
+            </select>
+            <div class="meta">Detected automatically the first time the panel pulls its graphics. The Studio's preview uses the panel's real aspect.</div></div>
+          <div></div>
         </div>
         <h2 class="sec">Physical hardware</h2>
         <div class="grid2">
@@ -820,18 +933,27 @@ class NSPanelCoreApp extends HTMLElement {
     const page = pages[this._selPage];
     const entities = this._entities();
     const p = this._data.panels.find((x) => x.mac === this._designMac) ||
-              { screensaver_mode: "clock" };
+              { screensaver_mode: "clock", clock_color: "#c8cbce", clock_size: "large",
+                clock_bold: false, clock_hidden: false, date_color: "#8b93a1",
+                date_size: "medium", date_bold: false, date_hidden: false,
+                show_weather: true, ss_outside_temp: true, ss_room_temp: true,
+                ss_forecast: false, ss_wind: false, ss_rain: false,
+                ss_sunrise_sunset: false, ss_timeout: 15,
+                outside_override: "", room_override: "",
+                r1_entity: "", r2_entity: "", button1_mode: "follow",
+                button2_mode: "follow", button1_entity: "", button2_entity: "",
+                model: "eu" };
+    // P511: the model-aware aspect — the EU 480x320 (3:2), the US 480x272 (16:9)
+    const aspect = p.model === "us" ? "1.78/1" : "1.5/1";
+    const modelPill = p.model ? `<span class="pill ${p.model === "eu" ? "new" : "amber"}">${p.model.toUpperCase()}</span>` : `<span class="pill">model?</span>`;
     const panelOpts = this._data.panels.filter((x) => !x.denied)
       .map((x) => `<option value="${x.mac}" ${x.mac === this._designMac ? "selected" : ""}>${x.name}</option>`).join("");
     const selTile = page && page.tiles[this._selTile];
     return `
-      ${this._top("Studio", "The pages become the panel's screens; the tiles bind to your entities.", "")}
+      ${this._top("Studio", "The pages become the panel's screens; the tiles bind to your entities.", `${modelPill} <span class="pill on">design saved</span>`)}
       <div class="card">
         <div class="row">
-          <div class="row" style="gap:12px;flex:1;min-width:0">
-            <select id="studio_panel" style="width:auto;min-width:210px">${panelOpts}</select>
-            <span class="pill on">design saved</span>
-          </div>
+          <select id="studio_panel" style="width:auto;min-width:210px">${panelOpts}</select>
           <div class="btns">
             <button class="btn" id="design_save">Save design</button>
             <button class="btn primary" id="studio_send">Send to panel</button>
@@ -851,37 +973,35 @@ class NSPanelCoreApp extends HTMLElement {
               + Add page
             </div>
           </div>
-          <hr class="thin">
-          <label>Screensaver</label>
-          <select data-studiomode="${this._designMac}" style="margin-bottom:4px">
-            ${["clock", "photo", "blank"].map((m) => `<option value="${m}" ${p.screensaver_mode === m ? "selected" : ""}>${m === "clock" ? "clock + weather" : m === "photo" ? "with background" : "off"}</option>`).join("")}
-          </select>
           <div class="meta" style="margin-top:10px;line-height:1.6">
             Every page = one screen on the panel. The tiles snap to the
             2×4 grid, the photos go full-bleed behind the tiles.
-            The screensaver's clock, weather and colours live on the
-            panel's Display tab.
           </div>
         </div>
         <div class="card" style="display:flex;flex-direction:column;align-items:center;justify-content:center;padding:22px">
           ${page ? `
-            <div class="nsp-screen">
+            <div class="nsp-screen" style="aspect-ratio:${aspect}">
               <div class="nsp-time">${new Date().toTimeString().slice(0, 5)}</div>
               <div class="nsp-date">${page.title || page.name}</div>
               <div class="nsp-tiles">
                 ${Array.from({ length: Math.max(8, page.tiles.length) }, (_, i) => {
                   const tl = page.tiles[i];
-                  if (!tl) return `<div class="nsp-tile" style="opacity:.35"><div class="t">—</div><div class="v">—</div></div>`;
+                  if (!tl) return `<div class="nsp-tile" style="opacity:.35;cursor:default"><div class="t">—</div><div class="v">—</div></div>`;
+                  const stt = this._tileState(tl);
                   return `
-                    <div class="nsp-tile ${tl.kind === "light" ? "lit" : ""} ${i === this._selTile ? "sel" : ""}" data-seltile="${i}">
+                    <div class="nsp-tile ${stt.lit ? "lit" : ""} ${i === this._selTile ? "sel" : ""}"
+                         data-seltile="${i}" data-tileentity="${tl.entity_id}" data-tilekind="${tl.kind}"
+                         title="${tl.entity_id} — press to toggle (the same as the panel's touch)">
                       <div class="t">${(tl.label || "").toUpperCase().slice(0, 12)}</div>
-                      <div class="v">${tl.kind === "climate" ? "21.5°C" : tl.kind === "sensor" ? "—" : "OFF"}</div>
+                      <div class="v">${stt.v}</div>
                     </div>`;
                 }).join("")}
               </div>
             </div>
             <div class="meta" style="margin-top:12px;text-align:center">
-              The panel preview — click a tile to select it, add tiles from the picker.
+              The live display — the tiles show the REAL states and press
+              exactly like the panel's touch. The preview is the panel's
+              aspect (${p.model === "us" ? "US 480×272" : "EU 480×320"}).
             </div>`
           : `<div class="empty">Add a page first.</div>`}
         </div>
@@ -903,6 +1023,91 @@ class NSPanelCoreApp extends HTMLElement {
               </div>`).join("")}
             ${entities.length === 0 ? `<div class="empty">No matching entities.</div>` : ""}
           </div>
+        </div>
+      </div>
+
+      <h2 class="sec">Screensaver</h2>
+      <div class="card">
+        <div class="studio" style="grid-template-columns:300px 1fr">
+          <div class="ss-preview" style="aspect-ratio:${aspect}">
+            <div class="ss-clock" id="sspv_clock" style="color:${p.clock_color};font-size:${({ small: 20, medium: 26, large: 34, xlarge: 44 })[p.clock_size] || 34}px;${p.clock_bold ? "font-weight:700" : ""};${p.clock_hidden ? "display:none" : ""}">21:36</div>
+            <div class="ss-clock" id="sspv_date" style="color:${p.date_color};font-size:${({ small: 10, medium: 13, large: 17 })[p.date_size] || 13}px;${p.date_bold ? "font-weight:700" : ""};${p.date_hidden ? "display:none" : ""}">Tuesday 9 December</div>
+            <div class="ss-wx" id="sspv_wx">${this._ssWeatherRow(p)}</div>
+          </div>
+          <div>
+            <div class="grid2">
+              <div><label>Screensaver mode</label>
+                <select data-ss="screensaver_mode">
+                  ${["clock", "photo", "blank"].map((m) => `<option value="${m}" ${p.screensaver_mode === m ? "selected" : ""}>${m === "clock" ? "clock + weather" : m === "photo" ? "with background" : "off (blank)"}</option>`).join("")}
+                </select>
+                <label>Awake time (seconds, 0 = never)</label>
+                <input type="number" data-ss="ss_timeout" value="${p.ss_timeout}" min="0" max="3600"></div>
+              <div>
+                <label class="inline"><input type="checkbox" data-ss="show_weather" ${p.show_weather ? "checked" : ""}> weather row</label>
+                <label class="inline"><input type="checkbox" data-ss="ss_outside_temp" ${p.ss_outside_temp ? "checked" : ""}> outside temperature</label>
+                <label class="inline"><input type="checkbox" data-ss="ss_room_temp" ${p.ss_room_temp ? "checked" : ""}> room temperature</label>
+                <label class="inline"><input type="checkbox" data-ss="ss_forecast" ${p.ss_forecast ? "checked" : ""}> 5-day forecast</label>
+                <label class="inline"><input type="checkbox" data-ss="ss_wind" ${p.ss_wind ? "checked" : ""}> wind</label>
+                <label class="inline"><input type="checkbox" data-ss="ss_rain" ${p.ss_rain ? "checked" : ""}> rain</label>
+                <label class="inline"><input type="checkbox" data-ss="ss_sunrise_sunset" ${p.ss_sunrise_sunset ? "checked" : ""}> sunrise / sunset</label>
+              </div>
+            </div>
+            <div class="grid2" style="margin-top:10px">
+              <div>
+                <label>Clock color</label><input type="color" data-ss="clock_color" value="${p.clock_color}">
+                <label class="inline"><input type="checkbox" data-ss="clock_bold" ${p.clock_bold ? "checked" : ""}> bold</label>
+                <label class="inline"><input type="checkbox" data-ss="clock_hidden" ${p.clock_hidden ? "checked" : ""}> hide clock</label>
+                <label>Clock font size</label>
+                <select data-ss="clock_size">
+                  ${["small", "medium", "large", "xlarge"].map((s) => `<option value="${s}" ${p.clock_size === s ? "selected" : ""}>${s}</option>`).join("")}
+                </select></div>
+              <div>
+                <label>Date color</label><input type="color" data-ss="date_color" value="${p.date_color}">
+                <label class="inline"><input type="checkbox" data-ss="date_bold" ${p.date_bold ? "checked" : ""}> bold</label>
+                <label class="inline"><input type="checkbox" data-ss="date_hidden" ${p.date_hidden ? "checked" : ""}> hide date</label>
+                <label>Date font size</label>
+                <select data-ss="date_size">
+                  ${["small", "medium", "large"].map((s) => `<option value="${s}" ${p.date_size === s ? "selected" : ""}>${s}</option>`).join("")}
+                </select></div>
+            </div>
+            <div class="grid2" style="margin-top:10px">
+              <div><label>Outside temp override (max 24)</label><input type="text" data-ss="outside_override" value="${p.outside_override || ""}" maxlength="24"></div>
+              <div><label>Room temp override (max 24)</label><input type="text" data-ss="room_override" value="${p.room_override || ""}" maxlength="24"></div>
+            </div>
+            <div class="btns" style="margin-top:14px">
+              <button class="btn primary" id="ss_save">Save screensaver</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <h2 class="sec">Physical hardware — this panel</h2>
+      <div class="card">
+        <div class="grid2">
+          <div><label>Relay 1 follows</label>
+            <select data-f="r1_entity">${this._entityOptions(p.r1_entity, ["switch", "light", "fan"])}</select></div>
+          <div><label>Relay 2 follows</label>
+            <select data-f="r2_entity">${this._entityOptions(p.r2_entity, ["switch", "light", "fan"])}</select></div>
+        </div>
+        <div class="grid2" style="margin-top:10px">
+          <div><label>Physical button 1</label>
+            <select data-f="button1_mode">
+              <option value="follow" ${p.button1_mode === "follow" ? "selected" : ""}>Follow relay 1</option>
+              <option value="detached" ${p.button1_mode === "detached" ? "selected" : ""}>Detached — control an entity</option>
+            </select>
+            ${p.button1_mode === "detached" ? `<label>Button 1 toggles</label>
+              <select data-f="button1_entity">${this._entityOptions(p.button1_entity, ["switch", "light", "fan", "scene", "script", "cover"])}</select>` : ""}</div>
+          <div><label>Physical button 2</label>
+            <select data-f="button2_mode">
+              <option value="follow" ${p.button2_mode === "follow" ? "selected" : ""}>Follow relay 2</option>
+              <option value="detached" ${p.button2_mode === "detached" ? "selected" : ""}>Detached — control an entity</option>
+            </select>
+            ${p.button2_mode === "detached" ? `<label>Button 2 toggles</label>
+              <select data-f="button2_entity">${this._entityOptions(p.button2_entity, ["switch", "light", "fan", "scene", "script", "cover"])}</select>` : ""}</div>
+        </div>
+        <div class="meta" style="margin-top:8px">The bound entity drives the panel's relay (and the relay state syncs back); the DETACHED buttons toggle their bound entity.</div>
+        <div class="btns" style="margin-top:14px">
+          <button class="btn primary" id="hw_save">Save hardware</button>
         </div>
       </div>`;
   }

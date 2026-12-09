@@ -162,13 +162,27 @@ class DownloadDataFileView(_PanelView):
 
 
 def _identified_panel(request, hass, kwargs=None):
-    """P505: the panel identification — the explicit panel param first,
-    then the requester's IP, then the hostname."""
+    """P511: the panel identification — the ?panel= query param (the
+    firmware requests /download_tft_eu?panel=<hostname> — the param lives
+    in the QUERY, which aiohttp does NOT merge into the route kwargs: the
+    earlier kwargs-only read silently never matched and the panels got
+    the STOCK tft), then the route kwargs, then the requester's IP."""
     app_from_hass = request.app["hass"].data["nspanel_core"]["app"]
+    ident = None
     if kwargs and kwargs.get("panel"):
-        panel = app_from_hass.config.panel_by_mac(kwargs["panel"])
+        ident = kwargs["panel"]
+    if not ident:
+        try:
+            ident = request.query.get("panel")
+        except Exception:
+            ident = None
+    if ident:
+        panel = app_from_hass.config.panel_by_mac(ident)
         if panel:
             return panel
+        for q in app_from_hass.config.panels:
+            if q.accepted and q.hostname and q.hostname.lower() == str(ident).lower():
+                return q
     remote = request.remote
     for q in app_from_hass.config.panels:
         if q.accepted and q.ip and q.ip == remote:
@@ -204,13 +218,22 @@ class DownloadTftView(_PanelView):
         from aiohttp import web
         app = request.app["hass"].data["nspanel_core"]["app"]
         panel = _identified_panel(request, request.app["hass"], kwargs)
+        region = kwargs.get("region", "eu")
         if panel:
+            # P511: the panel DECLARES its own region here - the firmware
+            # requests /download_tft_eu or /download_tft_us by its model.
+            # Record it: the studio renders the preview in the panel real
+            # aspect without the user ever setting anything.
+            if panel.model != region and region in ("eu", "us"):
+                panel.model = region
+                import asyncio as _aio
+                _aio.ensure_future(app.config_store.async_save())
+                app.emit({"kind": "panels_changed"})
             own = os.path.join(display_mod.dashboards_dir(
                 request.app["hass"]), f"{panel.mac}.tft")
             if os.path.isfile(own):
                 return web.FileResponse(own)
-        path = _tft_path(kwargs.get("region", "eu"),
-                         request.app["hass"])
+        path = _tft_path(region, request.app["hass"])
         return web.FileResponse(path) if path else web.Response(status=404)
 
 
