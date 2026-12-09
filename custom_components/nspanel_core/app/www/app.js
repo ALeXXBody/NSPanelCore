@@ -274,13 +274,16 @@ class NSPanelCoreApp extends HTMLElement {
     const st = this._hass.states[entityId];
     if (!st) return;
     const domain = entityId.split(".")[0];
-    if (["light", "switch", "fan", "cover"].includes(domain)) {
-      const turnOn = st.state === "off" || st.state === "closed";
-      const service = domain === "cover" ? (turnOn ? "open_cover" : "close_cover")
-                                        : (turnOn ? "turn_on" : "turn_off");
-      this._hass.callService(domain, service, { entity_id: entityId });
+    if (["light", "switch", "fan"].includes(domain)) {
+      // P511: the press = TOGGLE (the 0.4.4 semantics, no state race)
+      this._hass.callService(domain, "toggle", { entity_id: entityId });
     } else if (domain === "scene" || domain === "script") {
       this._hass.callService(domain, "turn_on", { entity_id: entityId });
+    } else if (domain === "input_button") {
+      this._hass.callService(domain, "press", { entity_id: entityId });
+    } else if (domain === "cover") {
+      const service = st.state === "open" ? "close_cover" : "open_cover";
+      this._hass.callService(domain, service, { entity_id: entityId });
     }
     // climate/sensor: nothing to press — the panel shows them read-only too
   }
@@ -505,6 +508,9 @@ class NSPanelCoreApp extends HTMLElement {
           border-radius: 10px; cursor: pointer; font-size: 12.5px; }
         nspanel-core-ui .ent:hover { background: var(--glass); }
         nspanel-core-ui .ent .d { color: var(--muted); font-size: 11px; }
+        nspanel-core-ui .hwrow { display: grid; grid-template-columns: 240px 1fr; gap: 18px; align-items: start; }
+        @media (max-width: 900px) { nspanel-core-ui .hwrow { grid-template-columns: 1fr; } }
+        nspanel-core-ui .hwrow .hwfield select { max-width: 420px; }
       </style>
       <div class="brandrow">
         <img src="/nspanel_core_static/logo.png" alt="" draggable="false">
@@ -816,29 +822,22 @@ class NSPanelCoreApp extends HTMLElement {
             <div class="meta">Detected automatically the first time the panel pulls its graphics. The Studio's preview uses the panel's real aspect.</div></div>
           <div></div>
         </div>
-        <h2 class="sec">Physical hardware</h2>
+        <h2 class="sec">Physical buttons</h2>
         <div class="grid2">
-          <div><label>Relay 1 follows</label>
-            <select data-f="r1_entity">${this._entityOptions(p.r1_entity, ["switch", "light", "fan"])}</select></div>
-          <div><label>Relay 2 follows</label>
-            <select data-f="r2_entity">${this._entityOptions(p.r2_entity, ["switch", "light", "fan"])}</select></div>
-        </div>
-        <div class="meta" style="margin-top:6px">The bound entity drives the panel's physical relay — and the relay's own state syncs back to the entity.</div>
-        <div class="grid2" style="margin-top:10px">
-          <div><label>Physical button 1</label>
+          <div><label>Button 1</label>
             <select data-f="button1_mode">
-              <option value="follow" ${p.button1_mode === "follow" ? "selected" : ""}>Follow relay 1</option>
+              <option value="follow" ${p.button1_mode === "follow" ? "selected" : ""}>Follow relay 1 (the default)</option>
               <option value="detached" ${p.button1_mode === "detached" ? "selected" : ""}>Detached — control an entity</option>
             </select>
             ${p.button1_mode === "detached" ? `<label>Button 1 toggles</label>
-              <select data-f="button1_entity">${this._entityOptions(p.button1_entity, ["switch", "light", "fan", "scene", "script", "cover"])}</select>` : ""}</div>
-          <div><label>Physical button 2</label>
+              <select data-f="button1_entity">${this._entityOptions(p.button1_entity, ["switch", "light", "fan", "scene", "script", "cover", "input_button"])}</select>` : ""}</div>
+          <div><label>Button 2</label>
             <select data-f="button2_mode">
-              <option value="follow" ${p.button2_mode === "follow" ? "selected" : ""}>Follow relay 2</option>
+              <option value="follow" ${p.button2_mode === "follow" ? "selected" : ""}>Follow relay 2 (the default)</option>
               <option value="detached" ${p.button2_mode === "detached" ? "selected" : ""}>Detached — control an entity</option>
             </select>
             ${p.button2_mode === "detached" ? `<label>Button 2 toggles</label>
-              <select data-f="button2_entity">${this._entityOptions(p.button2_entity, ["switch", "light", "fan", "scene", "script", "cover"])}</select>` : ""}</div>
+              <select data-f="button2_entity">${this._entityOptions(p.button2_entity, ["switch", "light", "fan", "scene", "script", "cover", "input_button"])}</select>` : ""}</div>
         </div>
         <div class="row" style="margin-top:16px">
           <div><div class="name" style="font-size:13.5px">Auto-update</div>
@@ -1081,33 +1080,36 @@ class NSPanelCoreApp extends HTMLElement {
         </div>
       </div>
 
-      <h2 class="sec">Physical hardware — this panel</h2>
+      <h2 class="sec">Physical buttons — this panel</h2>
       <div class="card">
-        <div class="grid2">
-          <div><label>Relay 1 follows</label>
-            <select data-f="r1_entity">${this._entityOptions(p.r1_entity, ["switch", "light", "fan"])}</select></div>
-          <div><label>Relay 2 follows</label>
-            <select data-f="r2_entity">${this._entityOptions(p.r2_entity, ["switch", "light", "fan"])}</select></div>
-        </div>
-        <div class="grid2" style="margin-top:10px">
-          <div><label>Physical button 1</label>
+        <div class="hwrow">
+          <div class="hwlabel"><div class="name" style="font-size:13.5px">Button 1</div>
+            <div class="meta">The left physical button behind the screen.</div></div>
+          <div class="hwfield">
             <select data-f="button1_mode">
-              <option value="follow" ${p.button1_mode === "follow" ? "selected" : ""}>Follow relay 1</option>
-              <option value="detached" ${p.button1_mode === "detached" ? "selected" : ""}>Detached — control an entity</option>
+              <option value="follow" ${p.button1_mode === "follow" ? "selected" : ""}>Follow relay 1 (the default)</option>
+              <option value="detached" ${p.button1_mode === "detached" ? "selected" : ""}>Detached — control a Home Assistant entity instead</option>
             </select>
-            ${p.button1_mode === "detached" ? `<label>Button 1 toggles</label>
-              <select data-f="button1_entity">${this._entityOptions(p.button1_entity, ["switch", "light", "fan", "scene", "script", "cover"])}</select>` : ""}</div>
-          <div><label>Physical button 2</label>
-            <select data-f="button2_mode">
-              <option value="follow" ${p.button2_mode === "follow" ? "selected" : ""}>Follow relay 2</option>
-              <option value="detached" ${p.button2_mode === "detached" ? "selected" : ""}>Detached — control an entity</option>
-            </select>
-            ${p.button2_mode === "detached" ? `<label>Button 2 toggles</label>
-              <select data-f="button2_entity">${this._entityOptions(p.button2_entity, ["switch", "light", "fan", "scene", "script", "cover"])}</select>` : ""}</div>
+            ${p.button1_mode === "detached" ? `<label style="margin-top:8px">Button 1 toggles</label>
+              <select data-f="button1_entity">${this._entityOptions(p.button1_entity, ["switch", "light", "fan", "scene", "script", "cover", "input_button"])}</select>` : ""}
+          </div>
         </div>
-        <div class="meta" style="margin-top:8px">The bound entity drives the panel's relay (and the relay state syncs back); the DETACHED buttons toggle their bound entity.</div>
+        <hr class="thin">
+        <div class="hwrow">
+          <div class="hwlabel"><div class="name" style="font-size:13.5px">Button 2</div>
+            <div class="meta">The right physical button behind the screen.</div></div>
+          <div class="hwfield">
+            <select data-f="button2_mode">
+              <option value="follow" ${p.button2_mode === "follow" ? "selected" : ""}>Follow relay 2 (the default)</option>
+              <option value="detached" ${p.button2_mode === "detached" ? "selected" : ""}>Detached — control a Home Assistant entity instead</option>
+            </select>
+            ${p.button2_mode === "detached" ? `<label style="margin-top:8px">Button 2 toggles</label>
+              <select data-f="button2_entity">${this._entityOptions(p.button2_entity, ["switch", "light", "fan", "scene", "script", "cover", "input_button"])}</select>` : ""}
+          </div>
+        </div>
+        <div class="meta" style="margin-top:10px">Follow = the button works its own relay, like the hardware default. Detached = the button does NOT touch the relay; it toggles the entity you pick. The panel's own relay switches live in Home Assistant already — the app never binds a panel's relay to itself.</div>
         <div class="btns" style="margin-top:14px">
-          <button class="btn primary" id="hw_save">Save hardware</button>
+          <button class="btn primary" id="hw_save">Save buttons</button>
         </div>
       </div>`;
   }

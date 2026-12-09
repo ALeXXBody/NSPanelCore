@@ -156,11 +156,19 @@ async def async_subscribe_panels(hass, app_obj) -> None:
         entity_id = getattr(panel, f"button{n}_entity", "")
         if not entity_id:
             return
-        st = hass.states.get(entity_id)
-        if st is None:
-            return
         domain = entity_id.split(".")[0]
-        service = "turn_off" if st.state == "on" else "turn_on"
+        # P511: the press = TOGGLE (the 0.4.4 semantics)
+        if domain in ("light", "switch", "fan"):
+            service = "toggle"
+        elif domain in ("scene", "script"):
+            service = "turn_on"
+        elif domain == "input_button":
+            service = "press"
+        elif domain == "cover":
+            st = hass.states.get(entity_id)
+            service = "close_cover" if st and st.state == "open" else "open_cover"
+        else:
+            return
         hass.async_create_task(hass.services.async_call(
             domain, service, {"entity_id": entity_id}, blocking=False))
 

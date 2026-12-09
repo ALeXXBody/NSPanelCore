@@ -269,17 +269,26 @@ class DisplayService:
                 kind = tile.get("kind")
                 entity_id = tile.get("entity_id")
                 domain = entity_id.split(".")[0]
-                if domain in ("light", "switch"):
-                    # the toggle: read the current state, flip it
+                if domain in ("light", "switch", "fan"):
+                    # P511: the press = TOGGLE (the 0.4.4 semantics — the
+                    # state-read-then-set raced the rapid presses)
+                    self.hass.async_create_task(self.hass.services.async_call(
+                        domain, "toggle", {"entity_id": entity_id}, blocking=False))
+                    return
+                if domain in ("scene", "script"):
+                    self.hass.async_create_task(self.hass.services.async_call(
+                        domain, "turn_on", {"entity_id": entity_id},
+                        blocking=False))
+                    return
+                if domain == "input_button":
+                    self.hass.async_create_task(self.hass.services.async_call(
+                        domain, "press", {"entity_id": entity_id},
+                        blocking=False))
+                    return
+                if domain == "cover":
                     state = self.hass.states.get(entity_id)
-                    turn_on = state and state.state == "off"
-                    service = "turn_on" if turn_on else "turn_off"
+                    service = "close_cover" if state and state.state == "open" else "open_cover"
                     self.hass.async_create_task(self.hass.services.async_call(
                         domain, service, {"entity_id": entity_id}, blocking=False))
-                    return
-                if domain == "scene":
-                    self.hass.async_create_task(self.hass.services.async_call(
-                        "scene", "turn_on", {"entity_id": entity_id},
-                        blocking=False))
                     return
             return
