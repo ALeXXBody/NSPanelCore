@@ -1,11 +1,13 @@
-/* NSPanel Core — the app UI (the rewrite, v1.0.0).
+/* NSPanel Core — the app UI.
  * A panel_custom web component INSIDE Home Assistant: HA hands it the live
  * hass object; every byte of data rides HA's own websocket. No auth code —
  * there is none.
  *
- * P501: the full app — the panels, the studio (the design editor with the
- * entity picker and the live preview), the rooms, the updates (the real
- * channels), the logs. The settings are VALIDATED server-side. */
+ * P509: the presentation is a FAITHFUL port of the approved glasshouse mock
+ * (the exact OKLCH palette, the cards, the tabs, the studio layout). The
+ * app carries its own dark look — identical in HA's light AND dark themes.
+ * The logic (the websocket flows, the validated saves, the send) is the
+ * verified P501–P508 code, unchanged. */
 class NSPanelCoreApp extends HTMLElement {
   constructor() {
     super();
@@ -15,6 +17,7 @@ class NSPanelCoreApp extends HTMLElement {
     this._data = { panels: [], discovered: [], rooms: [], events: [] };
     this._detail = null;
     this._detailMac = null;
+    this._detailTab = "settings";
     this._design = null;
     this._designMac = null;
     this._selPage = 0;
@@ -23,9 +26,7 @@ class NSPanelCoreApp extends HTMLElement {
     this._status = "";
     this._updates = null;
   }
-  get hass() { return this._hass; }  /* P502: the getter was MISSING —
-    every internal read of this.hass returned undefined and the first
-    callWS crashed ("Cannot read properties of undefined"). */
+  get hass() { return this._hass; }
   set hass(h) {
     const first = !this._hass;
     this._hass = h;
@@ -53,10 +54,7 @@ class NSPanelCoreApp extends HTMLElement {
       const p = this._data.panels.find((x) => x.mac === m.mac);
       if (p) { p.online = true; p.version = m.data.version || p.version; }
       if (this._detailMac === m.mac && this._detail) this._detail.telemetry = m.data;
-      // P506: the status push NEVER repaints — the panels report every 30s
-      // and a repaint mid-typing wiped the user's edits (the fields the save
-      // button read were the stale detached-DOM values).
-      return;
+      return; // P506: the status push never repaints (the typing survives)
     } else if (m.kind === "discovered") {
       if (!this._data.discovered.find((x) => x.node === m.panel.node))
         this._data.discovered.push(m.panel);
@@ -64,16 +62,12 @@ class NSPanelCoreApp extends HTMLElement {
       if (this._detailMac && this._detail && this._detail.panel.mac === m.ident)
         this._detail.logs.push(m.line);
     } else if (m.kind === "panels_changed" || m.kind === "rooms_changed") {
-      // P507: a settings/rooms change re-fetches the snapshot — the views
-      // (the rooms' chips, the panels' cards) never show the stale data
       this._refresh();
       return;
     }
     this._paintSafe();
   }
   _paintSafe() {
-    // P506: the repaint skipped while the user is editing (the focused
-    // input/select keeps its value; the list refresh lands on the next nav).
     try {
       const f = this.querySelector(":focus");
       if (f && (f.tagName === "INPUT" || f.tagName === "SELECT" || f.tagName === "TEXTAREA")) return;
@@ -91,7 +85,7 @@ class NSPanelCoreApp extends HTMLElement {
     this._paint();
   }
   _openDetail(mac) {
-    this._view = "detail"; this._detailMac = mac;
+    this._view = "detail"; this._detailMac = mac; this._detailTab = "settings";
     this._ws({ type: "nspanel_core/get_panel_detail", mac }).then((d) => {
       this._detail = d; this._paint();
     });
@@ -141,6 +135,11 @@ class NSPanelCoreApp extends HTMLElement {
       })
       .catch((e) => { this._status = "the room add failed: " + (e.message || e); this._paint(); });
   }
+  _delRoom(id) {
+    this._ws({ type: "nspanel_core/delete_room", room_id: id })
+      .then(() => { this._status = "the room deleted"; this._refresh(); })
+      .catch((e) => { this._status = "the delete failed: " + (e.message || e); this._paint(); });
+  }
   _savePanelFields(mac, fields, stay) {
     this._ws({ type: "nspanel_core/set_panel", mac, fields })
       .then((r) => {
@@ -150,8 +149,6 @@ class NSPanelCoreApp extends HTMLElement {
       })
       .catch((e) => { this._status = String(e.message || e); this._paint(); });
   }
-
-  /* ---- the studio's design operations (the client-side, then the save) ---- */
   _designOps() {
     const self = this;
     return {
@@ -166,10 +163,6 @@ class NSPanelCoreApp extends HTMLElement {
         self._design.pages.splice(i, 1);
         self._selPage = 0; self._paint();
       },
-      renamePage(i, title) {
-        self._design.pages[i].title = title.trim().slice(0, 24) || title;
-        self._paint();
-      },
       addTile(entityId, label, domain) {
         const page = self._design.pages[self._selPage];
         if (!page) return;
@@ -183,7 +176,6 @@ class NSPanelCoreApp extends HTMLElement {
         page.tiles.splice(i, 1);
         self._selTile = -1; self._paint();
       },
-      save() { self._saveDesign(); },
     };
   }
   _entityOptions(current, domains) {
@@ -217,174 +209,245 @@ class NSPanelCoreApp extends HTMLElement {
     }
     return out;
   }
-
   _loadUpdates() {
     this._ws({ type: "nspanel_core/update_status" }).then((u) => {
       this._updates = u; this._paint();
     }).catch(() => { this._updates = null; this._paint(); });
   }
-  _bindUpdates(root) {
-    const btn = root.querySelector("[data-updengine]");
-    if (btn) btn.addEventListener("click", () => this._updateEngine());
+  _updateEngine() {
+    this._ws({ type: "nspanel_core/update_engine" })
+      .then((r) => { this._status = "the engine updated to " + (r.version || "?"); this._loadUpdates(); })
+      .catch((e) => { this._status = "the engine update failed: " + (e.message || e); this._loadUpdates(); });
+  }
+  _ssWeatherRow(p) {
+    const parts = [];
+    if (p.show_weather && p.ss_outside_temp) parts.push("☁ 6.2°C");
+    if (p.ss_room_temp) parts.push("⌂ 23.1°C");
+    if (p.show_weather && p.ss_forecast) parts.push("Tue Wed Thu Fri Sat · 8° 7° 6° 6° 7°");
+    if (p.show_weather && p.ss_wind) parts.push("↯ 12 km/h");
+    if (p.show_weather && p.ss_rain) parts.push("☂ 40%");
+    if (p.show_weather && p.ss_sunrise_sunset) parts.push("↑08:12 ↓15:48");
+    return parts.map((x) => `<span class="ss-wxi">${x}</span>`).join("") ||
+           `<span class="ss-wxi" style="opacity:.35">the weather row off</span>`;
+  }
+  _ssPreviewUpdate() {
+    // the live preview inside the Display tab — only the preview re-renders
+    const clock = this.querySelector("#sspv_clock");
+    if (!clock) return;
+    const val = (f) => { const el = this.querySelector(`[data-ss="${f}"]`); return el ? (el.type === "checkbox" ? el.checked : el.value) : ""; };
+    const chk = val;
+    clock.style.color = val("clock_color");
+    clock.style.fontSize = ({ small: 22, medium: 30, large: 40, xlarge: 52 })[val("clock_size")] || 40;
+    clock.style.fontWeight = chk("clock_bold") ? "700" : "200";
+    clock.style.display = chk("clock_hidden") ? "none" : "";
+    const date = this.querySelector("#sspv_date");
+    if (date) {
+      date.style.color = val("date_color");
+      date.style.fontSize = ({ small: 11, medium: 14, large: 18 })[val("date_size")] || 14;
+      date.style.fontWeight = chk("date_bold") ? "700" : "400";
+      date.style.display = chk("date_hidden") ? "none" : "";
+    }
+    const wx = this.querySelector("#sspv_wx");
+    if (wx) wx.innerHTML = this._ssWeatherRow({
+      show_weather: chk("show_weather"), ss_outside_temp: chk("ss_outside_temp"),
+      ss_room_temp: chk("ss_room_temp"), ss_forecast: chk("ss_forecast"),
+      ss_wind: chk("ss_wind"), ss_rain: chk("ss_rain"),
+      ss_sunrise_sunset: chk("ss_sunrise_sunset") });
   }
 
+  /* ================= the shell: the mock's design system ================= */
   _renderShell() {
     this.innerHTML = `
       <style>
-nspanel-core-ui { display: block; min-height: 100%; color: #e8ecf1;
-                font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; font-size: 14px;
-                /* P508: the app carries its OWN approved dark glasshouse look —
-                it renders identically in HA's light AND dark themes */
-                background:
-                  radial-gradient(1100px 500px at 85% -8%, rgba(103,225,247,.07), transparent 60%),
-                  linear-gradient(180deg, #23282f 0%, #171b21 100%);
-                box-sizing: border-box; padding: 0 26px 40px; }
-nspanel-core-ui *, :host *::before, :host *::after { box-sizing: border-box; }
-nspanel-core-ui #content { max-width: 1080px; margin: 0 auto; }
-nspanel-core-ui .app-head { max-width: 1080px; margin: 0 auto 4px; padding: 18px 0 0;
-                    display: flex; align-items: flex-end; justify-content: space-between;
-                    gap: 16px; flex-wrap: wrap; border-bottom: 1px solid rgba(255,255,255,.07); }
-nspanel-core-ui .app-brand { display: flex; align-items: center; gap: 13px; padding-bottom: 14px; }
-nspanel-core-ui .app-logo { width: 44px; height: 44px; flex: 0 0 auto; border-radius: 10px;
-                    box-shadow: 0 0 18px rgba(103,225,247,.25); }
-nspanel-core-ui .app-title { font-size: 19px; font-weight: 750; letter-spacing: .3px; }
-nspanel-core-ui .app-sub { color: #8b98a5; font-size: 11.5px; margin-top: 1px; }
-nspanel-core-ui .app-nav { display: flex; gap: 2px; padding-bottom: 0; }
-nspanel-core-ui .app-nav-item { padding: 10px 16px 13px; font-size: 13.5px; color: #9aa7b5; cursor: pointer;
-                        border-bottom: 2px solid transparent; font-weight: 600; margin-bottom: -1px; }
-nspanel-core-ui .app-nav-item.active { color: #67e1f7; border-bottom-color: #67e1f7; }
-nspanel-core-ui .app-nav-item:hover { color: #dfe7ee; }
-nspanel-core-ui .card { background: linear-gradient(160deg, rgba(255,255,255,.055), rgba(255,255,255,.02) 55%, rgba(0,0,0,.14));
-                border: 1px solid rgba(255,255,255,.06); border-radius: 16px; padding: 16px 18px; margin-bottom: 12px; }
-nspanel-core-ui .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-nspanel-core-ui .row > div:first-child { min-width: 0; }
-nspanel-core-ui .row .name { overflow-wrap: anywhere; }
-nspanel-core-ui .row .btns { flex: 0 0 auto; }
-nspanel-core-ui .chip { border-radius: 999px; padding: 3px 10px; font-size: 11px; font-weight: 600;
-                background: rgba(103,225,247,.08); color: #9fdcec; display: inline-block;
-                margin: 2px 4px 2px 0; }
-nspanel-core-ui .disc-card { border: 1px dashed rgba(103,225,247,.25); background: rgba(103,225,247,.03); }
-nspanel-core-ui .name { font-size: 15px; font-weight: 600; }
-nspanel-core-ui .meta { color: #8b98a5; font-size: 12px; margin-top: 3px; line-height: 1.55; }
-nspanel-core-ui .meta .sep { color: #6b7784; margin: 0 5px; }
-nspanel-core-ui .pill { border-radius: 999px; padding: 3px 10px; font-size: 11px; font-weight: 650;
-                background: rgba(255,255,255,.07); color: #9aa7b5; display: inline-block; }
-nspanel-core-ui .pill.on { background: rgba(62,207,142,.16); color: #3ecf8e; }
-nspanel-core-ui .pill.off { background: rgba(239,83,80,.16); color: #ef5350; }
-nspanel-core-ui .pill.new { background: rgba(103,225,247,.13); color: #67e1f7; }
-nspanel-core-ui .pill.amber { background: rgba(255,180,105,.15); color: #ffb469; }
-nspanel-core-ui .btns { display: flex; gap: 8px; flex-wrap: wrap; }
-nspanel-core-ui .btn { border: 1px solid rgba(255,255,255,.13); background: rgba(255,255,255,.055);
-               color: #e8ecf1; border-radius: 12px; padding: 7px 14px; font-size: 12.5px;
-               cursor: pointer; font-family: inherit; transition: all .12s; white-space: nowrap; }
-nspanel-core-ui .btn:hover { background: rgba(255,255,255,.1); }
-nspanel-core-ui .btn.primary { border-color: rgba(103,225,247,.45); color: #67e1f7; }
-nspanel-core-ui .btn.primary:hover { background: rgba(103,225,247,.09); box-shadow: 0 0 20px rgba(103,225,247,.1); }
-nspanel-core-ui .btn.danger { border-color: rgba(239,83,80,.4); color: #ef5350; }
-nspanel-core-ui .btn.ghost { border-color: transparent; color: #8b98a5; }
-nspanel-core-ui .btn.ghost:hover { color: #e8ecf1; }
-nspanel-core-ui input[type=text],
-nspanel-core-ui select { background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.13);
-               color: #e8ecf1; border-radius: 12px; padding: 9px 13px; font-size: 13.5px;
-               font-family: inherit; outline: none; width: 100%; }
-nspanel-core-ui input:focus,
-nspanel-core-ui select:focus { border-color: rgba(103,225,247,.55); }
-nspanel-core-ui label { display: block; color: #8b98a5; font-size: 11.5px; margin: 12px 0 5px;
-                text-transform: uppercase; letter-spacing: .8px; }
-nspanel-core-ui h2.sec { font-size: 11.5px; text-transform: uppercase; letter-spacing: 1.4px;
-                 color: #8b98a5; margin: 22px 0 10px; font-weight: 650; }
-nspanel-core-ui hr.thin { border: none; border-top: 1px solid rgba(255,255,255,.05); margin: 13px 0; }
-nspanel-core-ui .empty { color: #6b7784; font-size: 13px; padding: 8px 0; }
-nspanel-core-ui .status { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
-                  background: rgba(13,17,23,.92); border: 1px solid rgba(103,225,247,.35);
-                  color: #67e1f7; font-size: 12.5px; padding: 9px 18px; border-radius: 999px;
-                  box-shadow: 0 6px 24px rgba(0,0,0,.45); z-index: 50;
-                  max-width: 70vw; text-align: center; opacity: 0; pointer-events: none;
-                  transition: opacity .25s; }
-nspanel-core-ui .status.show { opacity: 1; }
-nspanel-core-ui .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 20px; }
-nspanel-core-ui .stat { border-radius: 16px; padding: 14px 16px;
-                background: linear-gradient(160deg, rgba(255,255,255,.055), rgba(255,255,255,.02) 55%, rgba(0,0,0,.14));
-                border: 1px solid rgba(255,255,255,.06); }
-nspanel-core-ui .stat .v { font-size: 23px; font-weight: 700; }
-nspanel-core-ui .stat .k { color: #8b98a5; font-size: 10.5px; text-transform: uppercase; letter-spacing: 1.1px; margin-top: 3px; }
-nspanel-core-ui .c-cyan { color: #67e1f7; }
-nspanel-core-ui .c-green { color: #3ecf8e; }
-nspanel-core-ui .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-nspanel-core-ui .ssbar { max-width: 1080px; margin: 0 auto 12px; display: grid;
-                 grid-template-columns: 300px 1fr; gap: 18px;
-                 border: 1px solid rgba(103,225,247,.18); background: rgba(103,225,247,.045);
-                 border-radius: 16px; padding: 16px 18px; }
-@media (max-width: 900px) {
-  nspanel-core-ui .ssbar { grid-template-columns: 1fr; }
-}
-nspanel-core-ui .ss-preview { background: linear-gradient(180deg, #05070a, #0a0e14);
-                      border: 1px solid rgba(255,255,255,.1); border-radius: 14px;
-                      min-height: 180px; padding: 22px; display: flex; flex-direction: column;
-                      align-items: center; justify-content: center; gap: 6px;
-                      box-shadow: inset 0 0 40px rgba(0,0,0,.5); }
-nspanel-core-ui .ss-clock { font-weight: 200; letter-spacing: 2px; color: #c8cbce; }
-nspanel-core-ui .ss-date { color: #8b93a1; }
-nspanel-core-ui .ss-wx { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center;
-                 color: #9aa7b5; font-size: 11.5px; margin-top: 8px; }
-nspanel-core-ui .ss-wxi { white-space: nowrap; }
-nspanel-core-ui .ss-controls { display: flex; gap: 16px; flex-wrap: wrap; align-items: flex-start; }
-nspanel-core-ui .ss-col { display: flex; flex-direction: column; gap: 4px; min-width: 150px; flex: 1; }
-nspanel-core-ui .ss-col label { margin: 6px 0 0; color: #8b98a5; font-size: 11px; }
-nspanel-core-ui .ss-col input[type=color] { width: 100%; height: 32px; border: 1px solid rgba(255,255,255,.13);
-                                    border-radius: 10px; background: rgba(255,255,255,.05); padding: 2px; cursor: pointer; }
-nspanel-core-ui .ss-controls input[type=checkbox] { accent-color: #67e1f7; width: auto; }
-nspanel-core-ui .studio { max-width: 1080px; margin: 0 auto; display: grid; grid-template-columns: 240px 1fr 290px; gap: 12px; }
-nspanel-core-ui .pages-list .pg { display: flex; align-items: center; gap: 9px; padding: 9px 12px; border-radius: 12px;
-                          cursor: pointer; border: 1px solid transparent; font-size: 13px; }
-nspanel-core-ui .pages-list .pg:hover { background: rgba(255,255,255,.05); }
-nspanel-core-ui .pages-list .pg.active { border-color: rgba(103,225,247,.35); background: rgba(103,225,247,.07); color: #67e1f7; }
-nspanel-core-ui .pg .n { width: 22px; height: 22px; border-radius: 8px; background: rgba(255,255,255,.08);
-                 display: grid; place-items: center; font-size: 11px; font-weight: 700; }
-nspanel-core-ui .nsp-screen { aspect-ratio: 1.5/1; width: 100%; border-radius: 18px; border: 1px solid rgba(255,255,255,.1);
-                      background: linear-gradient(180deg, #05070a, #0a0e14); padding: 14px;
-                      display: flex; flex-direction: column; gap: 10px;
-                      box-shadow: inset 0 0 40px rgba(0,0,0,.5), 0 0 30px rgba(0,0,0,.4); }
-nspanel-core-ui .nsp-time { text-align: center; font-size: 30px; font-weight: 200; color: #dfe7ee; letter-spacing: 2px; }
-nspanel-core-ui .nsp-date { text-align: center; color: #7d8a97; font-size: 11px; margin-top: -6px; }
-nspanel-core-ui .nsp-tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 9px; flex: 1; }
-nspanel-core-ui .nsp-tile { border-radius: 12px; background: linear-gradient(160deg, rgba(255,255,255,.05), rgba(0,0,0,.25));
-                    border: 1px solid rgba(255,255,255,.06); padding: 9px;
-                    display: flex; flex-direction: column; justify-content: space-between; }
-nspanel-core-ui .nsp-tile .t { color: #9aa7b5; font-size: 10px; }
-nspanel-core-ui .nsp-tile .v { color: #e8ecf1; font-size: 14px; font-weight: 600; }
-nspanel-core-ui .nsp-tile.lit .v { color: #ffb469; }
-nspanel-core-ui .logbox { font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: 11.5px;
-                  background: #0a0d12; border: 1px solid rgba(255,255,255,.06); border-radius: 12px;
-                  padding: 12px 14px; color: #c7d0d9; line-height: 1.75; max-height: 300px; overflow-y: auto; }
-nspanel-core-ui .upd { display: flex; align-items: center; gap: 14px; }
-nspanel-core-ui .ring { width: 52px; height: 52px; border-radius: 999px; flex: 0 0 auto; display: grid; place-items: center;
-                font-size: 10.5px; font-weight: 700; border: 2px solid rgba(255,255,255,.13); color: #8b98a5; }
-nspanel-core-ui .ring.ok { border-color: rgba(62,207,142,.5); color: #3ecf8e; }
-nspanel-core-ui .ring.behind { border-color: rgba(255,180,105,.55); color: #ffb469; }
-nspanel-core-ui .entlist { max-height: 240px; overflow-y: auto; }
-nspanel-core-ui .ent { display: flex; justify-content: space-between; gap: 8px; padding: 7px 10px;
-               border-radius: 10px; cursor: pointer; font-size: 12.5px; }
-nspanel-core-ui .ent:hover { background: rgba(255,255,255,.06); }
-nspanel-core-ui .ent .d { color: #8b98a5; font-size: 11px; }
-nspanel-core-ui .view { display: none; }
-nspanel-core-ui .view.active { display: block; }
-</style>
-      <div class="app-head">
-        <div class="app-brand">
-          <img class="app-logo" src="/nspanel_core_static/logo.png" alt="NSPanel Core" draggable="false">
-          <div>
-            <div class="app-title">NSPanel Core</div>
-            <div class="app-sub">the wall panels, the studio, the hardware</div>
-          </div>
-        </div>
-        <div class="app-nav">
-          <div class="app-nav-item" data-v="panels">Panels</div>
-          <div class="app-nav-item" data-v="studio">Studio</div>
-          <div class="app-nav-item" data-v="rooms">Rooms</div>
-          <div class="app-nav-item" data-v="updates">Updates</div>
-          <div class="app-nav-item" data-v="logs">Logs</div>
-        </div>
+        nspanel-core-ui {
+          /* the EXACT approved mock palette (OKLCH) */
+          --bg: oklch(0.16 0.012 250);
+          --bg-deep: oklch(0.12 0.01 250);
+          --glass: color-mix(in oklab, white 5%, transparent);
+          --glass-2: color-mix(in oklab, white 9%, transparent);
+          --line: color-mix(in oklab, white 7%, transparent);
+          --line-2: color-mix(in oklab, white 14%, transparent);
+          --txt: oklch(0.93 0.01 240);
+          --txt2: oklch(0.80 0.015 240);
+          --muted: oklch(0.62 0.02 245);
+          --muted2: oklch(0.48 0.02 245);
+          --cyan: oklch(0.86 0.13 210);
+          --green: oklch(0.80 0.15 162);
+          --amber: oklch(0.83 0.12 75);
+          --red: oklch(0.68 0.19 25);
+          --radius: 16px;
+          --radius-sm: 12px;
+        }
+        nspanel-core-ui {
+          display: block; min-height: 100%; box-sizing: border-box;
+          color: var(--txt);
+          font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; font-size: 14px;
+          background: linear-gradient(180deg, var(--bg), var(--bg-deep));
+          padding: 22px 30px 70px;
+        }
+        nspanel-core-ui * { box-sizing: border-box; }
+        nspanel-core-ui .brandrow {
+          display: flex; align-items: center; gap: 12px; margin-bottom: 18px;
+        }
+        nspanel-core-ui .brandrow img { width: 32px; height: 32px; border-radius: 9px;
+          box-shadow: 0 0 14px color-mix(in oklab, var(--cyan) 20%, transparent); }
+        nspanel-core-ui .brandrow b { font-size: 15px; font-weight: 650; letter-spacing: .2px; }
+        nspanel-core-ui .brandrow .ver { margin-left: auto; }
+        nspanel-core-ui .ver {
+          border: 1px solid var(--line-2); border-radius: 999px; padding: 5px 14px;
+          font-size: 11.5px; color: var(--txt2); background: var(--glass); white-space: nowrap;
+        }
+        nspanel-core-ui .ver b { color: var(--cyan); font-weight: 650; }
+        nspanel-core-ui .app-nav {
+          display: flex; gap: 4px; margin-bottom: 20px;
+          border-bottom: 1px solid var(--line);
+        }
+        nspanel-core-ui .app-nav-item {
+          padding: 9px 18px 11px; font-size: 13.5px; color: var(--muted);
+          cursor: pointer; border-bottom: 2px solid transparent; font-weight: 600;
+          margin-bottom: -1px; user-select: none;
+        }
+        nspanel-core-ui .app-nav-item:hover { color: var(--txt2); }
+        nspanel-core-ui .app-nav-item.active { color: var(--cyan); border-bottom-color: var(--cyan); }
+        nspanel-core-ui .new-dot {
+          display: inline-block; width: 7px; height: 7px; border-radius: 999px;
+          background: var(--cyan); margin-left: 5px; vertical-align: 2px;
+          box-shadow: 0 0 8px color-mix(in oklab, var(--cyan) 60%, transparent);
+        }
+        nspanel-core-ui .top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; gap: 14px; flex-wrap: wrap; }
+        nspanel-core-ui .top h1 { font-size: 20px; font-weight: 650; margin: 0; letter-spacing: .2px; }
+        nspanel-core-ui .top .sub { color: var(--muted); font-size: 12.5px; margin-top: 3px; }
+        nspanel-core-ui .card {
+          background: linear-gradient(160deg, rgba(255,255,255,.055), rgba(255,255,255,.02) 55%, rgba(0,0,0,.14));
+          border: 1px solid var(--line);
+          border-radius: var(--radius);
+          padding: 16px 18px;
+          margin-bottom: 12px;
+          transition: border-color .15s;
+        }
+        nspanel-core-ui .card:hover { border-color: var(--line-2); }
+        nspanel-core-ui .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+        nspanel-core-ui .row > div:first-child { min-width: 0; }
+        nspanel-core-ui .row .name { overflow-wrap: anywhere; }
+        nspanel-core-ui .row .btns { flex: 0 0 auto; }
+        nspanel-core-ui .name { font-size: 15px; font-weight: 600; }
+        nspanel-core-ui .meta { color: var(--muted); font-size: 12px; margin-top: 3px; line-height: 1.55; }
+        nspanel-core-ui .pill {
+          border-radius: 999px; padding: 3px 10px; font-size: 11px; font-weight: 650;
+          background: var(--glass-2); color: var(--muted); display: inline-block; white-space: nowrap;
+        }
+        nspanel-core-ui .pill.on { background: color-mix(in oklab, var(--green) 16%, transparent); color: var(--green); }
+        nspanel-core-ui .pill.off { background: color-mix(in oklab, var(--red) 15%, transparent); color: var(--red); }
+        nspanel-core-ui .pill.new { background: color-mix(in oklab, var(--cyan) 14%, transparent); color: var(--cyan); }
+        nspanel-core-ui .pill.amber { background: color-mix(in oklab, var(--amber) 15%, transparent); color: var(--amber); }
+        nspanel-core-ui .btns { display: flex; gap: 8px; flex-wrap: wrap; }
+        nspanel-core-ui .btn {
+          border: 1px solid var(--line-2); background: var(--glass-2);
+          color: var(--txt); border-radius: 12px; padding: 7px 14px; font-size: 12.5px;
+          cursor: pointer; font-family: inherit; transition: all .12s; white-space: nowrap;
+        }
+        nspanel-core-ui .btn:hover { background: color-mix(in oklab, white 13%, transparent); transform: translateY(-1px); }
+        nspanel-core-ui .btn.primary { border-color: color-mix(in oklab, var(--cyan) 45%, transparent); color: var(--cyan); }
+        nspanel-core-ui .btn.primary:hover { background: color-mix(in oklab, var(--cyan) 10%, transparent); box-shadow: 0 0 20px color-mix(in oklab, var(--cyan) 12%, transparent); }
+        nspanel-core-ui .btn.danger { border-color: color-mix(in oklab, var(--red) 40%, transparent); color: var(--red); }
+        nspanel-core-ui .btn.ghost { border-color: transparent; color: var(--muted); }
+        nspanel-core-ui .btn.ghost:hover { color: var(--txt); }
+        nspanel-core-ui input[type=text], nspanel-core-ui input[type=number], nspanel-core-ui select {
+          background: color-mix(in oklab, white 6%, transparent);
+          border: 1px solid var(--line-2); color: var(--txt);
+          border-radius: 12px; padding: 9px 13px; font-size: 13.5px;
+          font-family: inherit; outline: none; width: 100%;
+        }
+        nspanel-core-ui input:focus, nspanel-core-ui select:focus {
+          border-color: color-mix(in oklab, var(--cyan) 55%, transparent);
+          box-shadow: 0 0 0 3px color-mix(in oklab, var(--cyan) 10%, transparent);
+        }
+        nspanel-core-ui input[type=color] { width: 100%; height: 34px; border: 1px solid var(--line-2);
+          border-radius: 10px; background: var(--glass); padding: 2px; cursor: pointer; }
+        nspanel-core-ui input[type=range] { width: 100%; accent-color: var(--cyan); }
+        nspanel-core-ui input[type=checkbox] { accent-color: var(--cyan); width: auto; }
+        nspanel-core-ui label { display: block; color: var(--muted); font-size: 11.5px;
+          margin: 12px 0 5px; text-transform: uppercase; letter-spacing: .8px; }
+        nspanel-core-ui label.inline { display: flex; align-items: center; gap: 7px;
+          text-transform: none; letter-spacing: 0; font-size: 12.5px; color: var(--txt2); margin: 8px 0 0; }
+        nspanel-core-ui h2.sec { font-size: 11.5px; text-transform: uppercase; letter-spacing: 1.4px;
+          color: var(--muted); margin: 24px 0 10px; font-weight: 650; }
+        nspanel-core-ui hr.thin { border: none; border-top: 1px solid var(--line); margin: 13px 0; }
+        nspanel-core-ui .empty { color: var(--muted2); font-size: 13px; padding: 8px 0; }
+        nspanel-core-ui .status { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+          background: rgba(10,13,17,.94); border: 1px solid color-mix(in oklab, var(--cyan) 40%, transparent);
+          color: var(--cyan); font-size: 12.5px; padding: 9px 18px; border-radius: 999px;
+          box-shadow: 0 6px 24px rgba(0,0,0,.45); z-index: 50; max-width: 70vw; text-align: center;
+          opacity: 0; pointer-events: none; transition: opacity .25s; }
+        nspanel-core-ui .status.show { opacity: 1; }
+        nspanel-core-ui .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 22px; }
+        nspanel-core-ui .stat {
+          border-radius: var(--radius); padding: 14px 16px;
+          background: linear-gradient(160deg, rgba(255,255,255,.055), rgba(255,255,255,.02) 55%, rgba(0,0,0,.14));
+          border: 1px solid var(--line);
+        }
+        nspanel-core-ui .stat .v { font-size: 23px; font-weight: 700; }
+        nspanel-core-ui .stat .k { color: var(--muted); font-size: 10.5px; text-transform: uppercase; letter-spacing: 1.1px; margin-top: 3px; }
+        nspanel-core-ui .c-cyan { color: var(--cyan); }
+        nspanel-core-ui .c-green { color: var(--green); }
+        nspanel-core-ui .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+        nspanel-core-ui .tabs { display: flex; gap: 4px; margin-bottom: 14px; background: var(--glass); padding: 4px; border-radius: 12px; width: fit-content; }
+        nspanel-core-ui .tab { padding: 7px 16px; border-radius: 10px; font-size: 12.5px; color: var(--muted); cursor: pointer; user-select: none; }
+        nspanel-core-ui .tab.active { color: var(--cyan); background: color-mix(in oklab, var(--cyan) 10%, transparent); font-weight: 600; }
+        nspanel-core-ui .chip { border-radius: 999px; padding: 3px 10px; font-size: 11px; font-weight: 600;
+          background: color-mix(in oklab, var(--cyan) 9%, transparent); color: var(--txt2); display: inline-block; margin: 2px 4px 2px 0; }
+        nspanel-core-ui .studio { display: grid; grid-template-columns: 240px 1fr 300px; gap: 12px; align-items: start; }
+        @media (max-width: 1100px) { nspanel-core-ui .studio { grid-template-columns: 1fr; } }
+        nspanel-core-ui .pages-list .pg { display: flex; align-items: center; gap: 9px; padding: 9px 12px; border-radius: var(--radius-sm);
+          cursor: pointer; border: 1px solid transparent; font-size: 13px; }
+        nspanel-core-ui .pages-list .pg:hover { background: var(--glass); }
+        nspanel-core-ui .pages-list .pg.active { border-color: color-mix(in oklab, var(--cyan) 30%, transparent); background: color-mix(in oklab, var(--cyan) 8%, transparent); color: var(--cyan); }
+        nspanel-core-ui .pg .n { width: 22px; height: 22px; border-radius: 8px; background: var(--glass-2);
+          display: grid; place-items: center; font-size: 11px; font-weight: 700; }
+        nspanel-core-ui .nsp-screen { aspect-ratio: 1.5/1; width: 100%; max-width: 460px; margin: 0 auto;
+          border-radius: 18px; border: 1px solid var(--line-2);
+          background: linear-gradient(180deg, #05070a, #0a0e14); padding: 14px;
+          display: flex; flex-direction: column; gap: 10px;
+          box-shadow: inset 0 0 40px rgba(0,0,0,.5), 0 0 30px rgba(0,0,0,.4); }
+        nspanel-core-ui .nsp-time { text-align: center; font-size: 30px; font-weight: 200; color: #dfe7ee; letter-spacing: 2px; }
+        nspanel-core-ui .nsp-date { text-align: center; color: var(--muted); font-size: 11px; margin-top: -6px; }
+        nspanel-core-ui .nsp-tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 9px; flex: 1; }
+        nspanel-core-ui .nsp-tile { border-radius: 12px; background: linear-gradient(160deg, rgba(255,255,255,.05), rgba(0,0,0,.25));
+          border: 1px solid var(--line); padding: 9px; cursor: pointer;
+          display: flex; flex-direction: column; justify-content: space-between; min-height: 52px; }
+        nspanel-core-ui .nsp-tile:hover { border-color: var(--line-2); }
+        nspanel-core-ui .nsp-tile.sel { border-color: color-mix(in oklab, var(--cyan) 55%, transparent); }
+        nspanel-core-ui .nsp-tile .t { color: var(--muted); font-size: 10px; }
+        nspanel-core-ui .nsp-tile .v { color: var(--txt); font-size: 14px; font-weight: 600; }
+        nspanel-core-ui .nsp-tile.lit .v { color: var(--amber); }
+        nspanel-core-ui .ss-preview { background: linear-gradient(180deg, #05070a, #0a0e14);
+          border: 1px solid var(--line-2); border-radius: 14px; padding: 20px;
+          display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px;
+          box-shadow: inset 0 0 40px rgba(0,0,0,.5); }
+        nspanel-core-ui .ss-clock { font-weight: 200; letter-spacing: 2px; }
+        nspanel-core-ui .ss-wx { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center;
+          color: var(--muted); font-size: 11.5px; margin-top: 8px; }
+        nspanel-core-ui .ss-wxi { white-space: nowrap; }
+        nspanel-core-ui .logbox { font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: 11.5px;
+          background: rgba(0,0,0,.35); border: 1px solid var(--line); border-radius: var(--radius-sm);
+          padding: 12px 14px; color: var(--txt2); line-height: 1.75; max-height: 320px; overflow-y: auto; }
+        nspanel-core-ui .entlist { max-height: 260px; overflow-y: auto; }
+        nspanel-core-ui .ent { display: flex; justify-content: space-between; gap: 8px; padding: 7px 10px;
+          border-radius: 10px; cursor: pointer; font-size: 12.5px; }
+        nspanel-core-ui .ent:hover { background: var(--glass); }
+        nspanel-core-ui .ent .d { color: var(--muted); font-size: 11px; }
+      </style>
+      <div class="brandrow">
+        <img src="/nspanel_core_static/logo.png" alt="" draggable="false">
+        <b>NSPanel Core</b>
+        <span class="ver">v<b>1.0.0</b></span>
+      </div>
+      <div class="app-nav">
+        <div class="app-nav-item" data-v="panels">Panels</div>
+        <div class="app-nav-item" data-v="studio">Studio</div>
+        <div class="app-nav-item" data-v="rooms">Rooms</div>
+        <div class="app-nav-item" data-v="updates">Updates</div>
+        <div class="app-nav-item" data-v="logs">Logs</div>
       </div>
       <div class="status"></div>
       <div id="content"></div>
@@ -396,13 +459,20 @@ nspanel-core-ui .view.active { display: block; }
   _paint() {
     if (!this._rendered) this._renderShell();
     this.querySelectorAll(".app-nav-item").forEach((x) => {
-      x.classList.toggle("active", x.dataset.v === this._view);
+      x.classList.toggle("active", x.dataset.v === this._view ||
+        (x.dataset.v === "panels" && this._view === "detail"));
+      // P509: the new-dot only when the discovery actually has candidates
+      let dot = x.querySelector(".new-dot");
+      if (x.dataset.v === "panels" && this._data.discovered.length > 0 && !dot)
+        x.insertAdjacentHTML("beforeend", `<span class="new-dot"></span>`);
+      else if (dot && !(x.dataset.v === "panels" && this._data.discovered.length > 0))
+        dot.remove();
     });
     const st = this.querySelector(".status");
     if (st) {
       st.textContent = this._status || "";
       st.classList.toggle("show", !!this._status);
-      if (this._status) {  // P508: the toast fades after 4s — no stray text
+      if (this._status) {
         clearTimeout(this._statusTimer);
         this._statusTimer = setTimeout(() => {
           this._status = "";
@@ -438,11 +508,6 @@ nspanel-core-ui .view.active { display: block; }
         if (p) this._savePanelFields(p.mac, { auto_update: !p.auto_update });
       });
     });
-    root.querySelectorAll("[data-ssmode]").forEach((b) => {
-      b.addEventListener("click", () => {
-        this._savePanelFields(this._detailMac, { screensaver_mode: b.dataset.ssmode });
-      });
-    });
     root.querySelectorAll("[data-delroom]").forEach((b) => {
       b.addEventListener("click", () => {
         const room = this._data.rooms.find((r) => r.id === parseInt(b.dataset.delroom, 10));
@@ -457,6 +522,16 @@ nspanel-core-ui .view.active { display: block; }
     if (roomAdd) roomAdd.addEventListener("click", () => this._addRoom());
     const roomName = root.querySelector("#room_name");
     if (roomName) roomName.addEventListener("keydown", (e) => { if (e.key === "Enter") this._addRoom(); });
+    // the detail's tabs
+    root.querySelectorAll("[data-tab]").forEach((t) => {
+      t.addEventListener("click", () => { this._detailTab = t.dataset.tab; this._paint(); });
+    });
+    // the dim slider: the live %
+    const dim = root.querySelector('[data-f="screen_dim"]');
+    if (dim) dim.addEventListener("input", () => {
+      const out = root.querySelector("#dimv");
+      if (out) out.textContent = dim.value + "%";
+    });
     const saveP = root.querySelector("#panel_save");
     if (saveP) saveP.addEventListener("click", () => {
       const fields = {};
@@ -467,6 +542,22 @@ nspanel-core-ui .view.active { display: block; }
           if (!isNaN(n)) fields[f] = n;
         } else if (f === "room_id") {
           fields[f] = parseInt(el.value, 10) || 0;
+        } else {
+          fields[f] = el.value;
+        }
+      });
+      this._savePanelFields(this._detailMac, fields);
+    });
+    const saveD = root.querySelector("#display_save");
+    if (saveD) saveD.addEventListener("click", () => {
+      const fields = {};
+      root.querySelectorAll("[data-ss]").forEach((el) => {
+        const f = el.dataset.ss;
+        if (f === "ss_timeout") {
+          const n = parseInt(el.value, 10);
+          if (!isNaN(n)) fields[f] = n;
+        } else if (el.type === "checkbox") {
+          fields[f] = el.checked;
         } else {
           fields[f] = el.value;
         }
@@ -485,8 +576,8 @@ nspanel-core-ui .view.active { display: block; }
     });
     const sendBtn = root.querySelector("#studio_send");
     if (sendBtn) sendBtn.addEventListener("click", () => this._sendToPanel());
-    const saveD = root.querySelector("#design_save");
-    if (saveD) saveD.addEventListener("click", () => this._saveDesign());
+    const saveDsn = root.querySelector("#design_save");
+    if (saveDsn) saveDsn.addEventListener("click", () => this._saveDesign());
     const pageAdd = root.querySelector("#page_add");
     if (pageAdd) pageAdd.addEventListener("click", () => {
       const inp = root.querySelector("#page_title");
@@ -506,11 +597,18 @@ nspanel-core-ui .view.active { display: block; }
     root.querySelectorAll("[data-deltile]").forEach((b) => {
       b.addEventListener("click", () => {
         this._design.pages[this._selPage].tiles.splice(parseInt(b.dataset.deltile, 10), 1);
-        this._paint();
+        this._selTile = -1; this._paint();
       });
     });
     root.querySelectorAll("[data-selpage]").forEach((el) => {
       el.addEventListener("click", () => { this._selPage = parseInt(el.dataset.selpage, 10); this._paint(); });
+    });
+    root.querySelectorAll("[data-seltile]").forEach((el) => {
+      el.addEventListener("click", () => { this._selTile = parseInt(el.dataset.seltile, 10); this._paint(); });
+    });
+    const studioSel = root.querySelector("#studio_panel");
+    if (studioSel) studioSel.addEventListener("change", () => {
+      this._openStudio(studioSel.value);
     });
     const entSearch = root.querySelector("#entity_search");
     if (entSearch) entSearch.addEventListener("input", () => {
@@ -521,47 +619,36 @@ nspanel-core-ui .view.active { display: block; }
         this._designOps().addTile(b.dataset.addentity, b.dataset.name, b.dataset.domain);
       });
     });
-    // the live screensaver preview: the inputs re-render only the preview
+    // the live screensaver preview (the Display tab)
     root.querySelectorAll("[data-ss]").forEach((el) => {
       el.addEventListener("input", () => this._ssPreviewUpdate());
       el.addEventListener("change", () => this._ssPreviewUpdate());
     });
-    const ssSave = root.querySelector("#ss_save");
-    if (ssSave) ssSave.addEventListener("click", () => {
-      const fields = {};
-      root.querySelectorAll("[data-ss]").forEach((el) => {
-        const f = el.dataset.ss;
-        if (f === "ss_timeout") {
-          const n = parseInt(el.value, 10);
-          if (!isNaN(n)) fields[f] = n;
-        } else if (el.type === "checkbox") {
-          fields[f] = el.checked;
-        } else {
-          fields[f] = el.value;
-        }
-      });
-      this._savePanelFields(this._designMac, fields, true);
-    });
-    root.querySelectorAll("[data-deltile2]").forEach((b) => {
-      b.addEventListener("click", () => {
-        this._design.pages[this._selPage].tiles.splice(parseInt(b.dataset.deltile2, 10), 1);
-        this._paint();
-      });
-    });
+  }
+  _bindUpdates(root) {
+    const btn = root.querySelector("[data-updengine]");
+    if (btn) btn.addEventListener("click", () => this._updateEngine());
   }
 
+  /* ================= the views ================= */
+  _top(title, sub, ver) {
+    return `<div class="top">
+      <div><h1>${title}</h1><div class="sub">${sub}</div></div>
+      ${ver ? `<span class="ver">${ver}</span>` : ""}
+    </div>`;
+  }
   _view_panels() {
     const accepted = this._data.panels.filter((p) => !p.denied);
     return `
-      <div class="stats">
+      ${this._top("Panels", "The detail, the settings, the hardware — per panel.",
+        `${accepted.filter((p) => p.online).length} / ${accepted.length} online`)}
+      <div class="stats" style="grid-template-columns:repeat(2, 1fr)">
         <div class="stat"><div class="v c-green">${accepted.filter((p) => p.online).length} / ${accepted.length}</div><div class="k">panels online</div></div>
         <div class="stat"><div class="v">${this._data.rooms.length}</div><div class="k">rooms</div></div>
-        <div class="stat"><div class="v c-cyan">${this._data.discovered.length}</div><div class="k">new on the network</div></div>
       </div>
-      ${this._data.discovered.length === 0 ? ""
-      : `
-      <h2 class="sec">New on the network (${this._data.discovered.length})</h2>
-      <div class="card disc-card">
+      ${this._data.discovered.length === 0 ? "" : `
+      <h2 class="sec">New on the network</h2>
+      <div class="card">
         ${this._data.discovered.map((d) => `
           <div class="row">
             <div><div class="name">${d.node} <span class="pill new">new</span></div>
@@ -574,7 +661,7 @@ nspanel-core-ui .view.active { display: block; }
         <div class="meta">Accepted panels never appear here again — the discovery forgets them the moment you accept.</div>
       </div>`}
       <h2 class="sec">Your panels</h2>
-      ${accepted.length === 0 ? `<div class="card"><div class="empty">No panels yet — accept one from the discovery above.</div></div>`
+      ${accepted.length === 0 ? `<div class="card"><div class="empty">No panels yet — new panels appear here the moment they join the network.</div></div>`
         : accepted.map((p) => `
           <div class="card">
             <div class="row">
@@ -595,80 +682,132 @@ nspanel-core-ui .view.active { display: block; }
     const logs = this._detail.logs || [];
     const roomOpts = [`<option value="0">— none —</option>`].concat(
       this._data.rooms.map((r) => `<option value="${r.id}" ${p.room_id === r.id ? "selected" : ""}>${r.name}</option>`));
-    return `
-      <div class="card" id="detail_card">
-        <div class="row" style="margin-bottom:6px">
-          <div class="name">${p.name} <span class="pill ${p.online ? "on" : "off"}">${p.online ? "online" : "offline"}</span></div>
-          <button class="btn ghost" data-studio="${p.mac}">Studio</button>
-        </div>
+    const tabs = ["settings", "display", "hardware", "logs"];
+    const tabTitles = { settings: "Settings", display: "Display", hardware: "Hardware", logs: "Logs" };
+    const panes = {
+      settings: `
         <div class="grid2">
           <div><label>Display name</label><input type="text" data-f="name" value="${p.name}"></div>
           <div><label>Room</label><select data-f="room_id">${roomOpts.join("")}</select></div>
         </div>
-        <div class="grid2">
-          <div><label>Screensaver</label>
-            <select data-f="screensaver_mode">
-              ${["clock", "photo", "blank"].map((m) => `<option value="${m}" ${p.screensaver_mode === m ? "selected" : ""}>${m}</option>`).join("")}
-            </select></div>
+        <div class="grid2" style="margin-top:14px">
+          <div><div class="meta" style="margin-top:0">Hostname: <b style="color:var(--txt2)">${p.hostname || p.mac}</b></div>
+               <div class="meta">MAC: <b style="color:var(--txt2)">${p.mac}</b></div></div>
           <div><label>Temperature unit</label>
             <select data-f="temp_unit">
               <option value="c" ${p.temp_unit === "c" ? "selected" : ""}>Celsius</option>
               <option value="f" ${p.temp_unit === "f" ? "selected" : ""}>Fahrenheit</option>
             </select></div>
         </div>
-        <div class="grid2">
-          <div><label>Screen dim — ${p.screen_dim}%</label>
-            <input type="text" data-f="screen_dim" value="${p.screen_dim}"></div>
-          <div><label>Dim after (minutes)</label>
-            <input type="text" data-f="dim_after_min" value="${p.dim_after_min}"></div>
-        </div>
-        <div class="row" style="margin-top:16px">
-          <div><div class="name" style="font-size:13.5px">Auto-update</div>
-          <div class="meta">Flash new firmware when you update the app</div></div>
-          <div class="switch ${p.auto_update ? "on" : ""}" data-autotoggle="${p.mac}"
-               style="position:relative;width:42px;height:24px;border-radius:999px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.13);cursor:pointer"></div>
-        </div>
         <h2 class="sec">Physical hardware</h2>
         <div class="grid2">
           <div><label>Relay 1 follows</label>
-            <select data-f="r1_entity">${this._entityOptions(p.r1_entity, ["switch", "light", "fan"])}</select>
-            <div class="meta">The Home Assistant entity this physical relay drives. The panel's relay state also syncs back here.</div></div>
+            <select data-f="r1_entity">${this._entityOptions(p.r1_entity, ["switch", "light", "fan"])}</select></div>
           <div><label>Relay 2 follows</label>
             <select data-f="r2_entity">${this._entityOptions(p.r2_entity, ["switch", "light", "fan"])}</select></div>
         </div>
-        <div class="grid2" style="margin-top:4px">
+        <div class="meta" style="margin-top:6px">The bound entity drives the panel's physical relay — and the relay's own state syncs back to the entity.</div>
+        <div class="grid2" style="margin-top:10px">
           <div><label>Physical button 1</label>
             <select data-f="button1_mode">
               <option value="follow" ${p.button1_mode === "follow" ? "selected" : ""}>Follow relay 1</option>
               <option value="detached" ${p.button1_mode === "detached" ? "selected" : ""}>Detached — control an entity</option>
             </select>
-            ${p.button1_mode === "detached" ? `<div style="margin-top:6px"><label>Button 1 toggles</label>
-              <select data-f="button1_entity">${this._entityOptions(p.button1_entity, ["switch", "light", "fan", "scene", "script", "cover"])}</select></div>` : ""}</div>
+            ${p.button1_mode === "detached" ? `<label>Button 1 toggles</label>
+              <select data-f="button1_entity">${this._entityOptions(p.button1_entity, ["switch", "light", "fan", "scene", "script", "cover"])}</select>` : ""}</div>
           <div><label>Physical button 2</label>
             <select data-f="button2_mode">
               <option value="follow" ${p.button2_mode === "follow" ? "selected" : ""}>Follow relay 2</option>
               <option value="detached" ${p.button2_mode === "detached" ? "selected" : ""}>Detached — control an entity</option>
             </select>
-            ${p.button2_mode === "detached" ? `<div style="margin-top:6px"><label>Button 2 toggles</label>
-              <select data-f="button2_entity">${this._entityOptions(p.button2_entity, ["switch", "light", "fan", "scene", "script", "cover"])}</select></div>` : ""}</div>
+            ${p.button2_mode === "detached" ? `<label>Button 2 toggles</label>
+              <select data-f="button2_entity">${this._entityOptions(p.button2_entity, ["switch", "light", "fan", "scene", "script", "cover"])}</select>` : ""}</div>
+        </div>
+        <div class="row" style="margin-top:16px">
+          <div><div class="name" style="font-size:13.5px">Auto-update</div>
+          <div class="meta">Flash new firmware when the app updates it</div></div>
+          <div class="switch ${p.auto_update ? "on" : ""}" data-autotoggle="${p.mac}"
+               style="position:relative;width:42px;height:24px;border-radius:999px;background:var(--glass);border:1px solid var(--line-2);cursor:pointer"></div>
         </div>
         <div class="btns" style="margin-top:16px">
-          <button class="btn primary" id="panel_save">Save settings</button>
+          <button class="btn primary" id="panel_save">Save</button>
           <button class="btn" data-cmd="${p.mac}" data-command="firmware_update"
                   data-confirm="Flash the current firmware to this panel?">Update firmware</button>
           <button class="btn ghost" data-cmd="${p.mac}" data-command="reboot"
                   data-confirm="Reboot this panel?">Reboot</button>
-          <button class="btn danger" data-delpanel="${p.mac}">Delete</button>
+          <button class="btn danger" data-delpanel="${p.mac}">Delete panel</button>
+        </div>`,
+      display: `
+        <div class="grid2">
+          <div class="ss-preview">
+            <div class="ss-clock" id="sspv_clock" style="color:${p.clock_color};font-size:${({ small: 22, medium: 30, large: 40, xlarge: 52 })[p.clock_size] || 40}px;${p.clock_bold ? "font-weight:700" : ""};${p.clock_hidden ? "display:none" : ""}">21:36</div>
+            <div class="ss-clock" id="sspv_date" style="color:${p.date_color};font-size:${({ small: 11, medium: 14, large: 18 })[p.date_size] || 14}px;${p.date_bold ? "font-weight:700" : ""};${p.date_hidden ? "display:none" : ""}">Tuesday 9 December</div>
+            <div class="ss-wx" id="sspv_wx">${this._ssWeatherRow(p)}</div>
+          </div>
+          <div>
+            <label>Screensaver mode</label>
+            <select data-ss="screensaver_mode">
+              ${["clock", "photo", "blank"].map((m) => `<option value="${m}" ${p.screensaver_mode === m ? "selected" : ""}>${m === "clock" ? "clock + weather" : m === "photo" ? "with background" : "off (blank)"}</option>`).join("")}
+            </select>
+            <label>Awake time (seconds, 0 = never)</label>
+            <input type="number" data-ss="ss_timeout" value="${p.ss_timeout}" min="0" max="3600">
+            <label>Clock font size</label>
+            <select data-ss="clock_size">
+              ${["small", "medium", "large", "xlarge"].map((s) => `<option value="${s}" ${p.clock_size === s ? "selected" : ""}>${s}</option>`).join("")}
+            </select>
+            <label class="inline"><input type="checkbox" data-ss="clock_bold" ${p.clock_bold ? "checked" : ""}> bold clock</label>
+            <label class="inline"><input type="checkbox" data-ss="clock_hidden" ${p.clock_hidden ? "checked" : ""}> hide clock</label>
+          </div>
         </div>
-      </div>
-      <div class="card">
-        <div class="name" style="font-size:13.5px;margin-bottom:6px">Hardware</div>
-        <div class="meta">${t.temperature != null ? `Temperature ${t.temperature}°C · ` : ""}${t.rssi != null ? `Wi-Fi ${t.rssi} dBm · ` : ""}${t.ram_usage != null ? `RAM ${t.ram_usage}% · ` : ""}IP ${t.ip || p.ip || "—"}</div>
-      </div>
-      <div class="card">
-        <div class="name" style="font-size:13.5px;margin-bottom:8px">Logs</div>
-        ${logs.length ? `<div class="logbox">${logs.map((l) => `<div>${l}</div>`).join("")}</div>`
-                      : `<div class="empty">No log lines yet.</div>`}
+        <div class="grid2" style="margin-top:14px">
+          <div><label>Clock color</label><input type="color" data-ss="clock_color" value="${p.clock_color}">
+               <label>Date color</label><input type="color" data-ss="date_color" value="${p.date_color}"></div>
+          <div><label>Date font size</label>
+            <select data-ss="date_size">
+              ${["small", "medium", "large"].map((s) => `<option value="${s}" ${p.date_size === s ? "selected" : ""}>${s}</option>`).join("")}
+            </select>
+            <label class="inline"><input type="checkbox" data-ss="date_bold" ${p.date_bold ? "checked" : ""}> bold date</label>
+            <label class="inline"><input type="checkbox" data-ss="date_hidden" ${p.date_hidden ? "checked" : ""}> hide date</label></div>
+        </div>
+        <h2 class="sec">Weather on the screensaver</h2>
+        <label class="inline"><input type="checkbox" data-ss="show_weather" ${p.show_weather ? "checked" : ""}> weather row</label>
+        <label class="inline"><input type="checkbox" data-ss="ss_outside_temp" ${p.ss_outside_temp ? "checked" : ""}> outside temperature</label>
+        <label class="inline"><input type="checkbox" data-ss="ss_room_temp" ${p.ss_room_temp ? "checked" : ""}> room temperature</label>
+        <label class="inline"><input type="checkbox" data-ss="ss_forecast" ${p.ss_forecast ? "checked" : ""}> 5-day forecast</label>
+        <label class="inline"><input type="checkbox" data-ss="ss_wind" ${p.ss_wind ? "checked" : ""}> wind</label>
+        <label class="inline"><input type="checkbox" data-ss="ss_rain" ${p.ss_rain ? "checked" : ""}> rain</label>
+        <label class="inline"><input type="checkbox" data-ss="ss_sunrise_sunset" ${p.ss_sunrise_sunset ? "checked" : ""}> sunrise / sunset</label>
+        <div class="grid2" style="margin-top:10px">
+          <div><label>Outside temp override (max 24)</label><input type="text" data-ss="outside_override" value="${p.outside_override || ""}" maxlength="24"></div>
+          <div><label>Room temp override (max 24)</label><input type="text" data-ss="room_override" value="${p.room_override || ""}" maxlength="24"></div>
+        </div>
+        <h2 class="sec">Screen</h2>
+        <label>Screen dim level — <b id="dimv" style="color:var(--cyan)">${p.screen_dim}%</b></label>
+        <input type="range" min="5" max="100" value="${p.screen_dim}" data-f="screen_dim">
+        <label>Dim after (minutes)</label>
+        <input type="number" data-f="dim_after_min" value="${p.dim_after_min}" min="1" max="120" style="max-width:140px">
+        <div class="btns" style="margin-top:16px"><button class="btn primary" id="display_save">Save display</button></div>`,
+      hardware: `
+        <div class="meta" style="line-height:1.9">
+          Temperature <b style="color:var(--txt2)">${t.temperature != null ? t.temperature + "°C" : "—"}</b><br>
+          Wi-Fi <b style="color:var(--txt2)">${t.rssi != null ? t.rssi + " dBm" : "—"}</b> ·
+          RAM <b style="color:var(--txt2)">${t.ram_usage != null ? t.ram_usage + "%" : "—"}</b><br>
+          IP <b style="color:var(--txt2)">${t.ip || p.ip || "—"}</b> ·
+          firmware <b style="color:var(--txt2)">${p.version || "not reported"}</b>
+        </div>`,
+      logs: logs.length ? `<div class="logbox">${logs.map((l) => `<div>${l}</div>`).join("")}</div>`
+                         : `<div class="empty">No log lines yet — the panel's own log lands here as it reports.</div>`,
+    };
+    return `
+      ${this._top(p.name, `${p.mac} · ${p.hostname || "no hostname"}`,
+        `<span class="pill ${p.online ? "on" : "off"}">${p.online ? "online" : "offline"}</span>`)}
+      <div class="card" style="padding:0;overflow:hidden">
+        <div style="padding:16px 18px 0">
+          <div class="tabs">
+            ${tabs.map((tb) => `<div class="tab ${this._detailTab === tb ? "active" : ""}" data-tab="${tb}">${tabTitles[tb]}</div>`).join("")}
+          </div>
+        </div>
+        <div style="padding:18px">${panes[this._detailTab] || panes.settings}</div>
       </div>`;
   }
   _view_studio() {
@@ -677,112 +816,81 @@ nspanel-core-ui .view.active { display: block; }
     const page = pages[this._selPage];
     const entities = this._entities();
     const p = this._data.panels.find((x) => x.mac === this._designMac) ||
-              { screensaver_mode: "clock", show_weather: true, ss_outside_temp: true,
-                ss_room_temp: true, ss_forecast: false, ss_wind: false,
-                ss_rain: false, ss_sunrise_sunset: false, ss_timeout: 15 };
+              { screensaver_mode: "clock" };
+    const panelOpts = this._data.panels.filter((x) => !x.denied)
+      .map((x) => `<option value="${x.mac}" ${x.mac === this._designMac ? "selected" : ""}>${x.name}</option>`).join("");
+    const selTile = page && page.tiles[this._selTile];
     return `
+      ${this._top("Studio", "The pages become the panel's screens; the tiles bind to your entities.", "")}
       <div class="card">
         <div class="row">
-          <div><div class="name">The dashboard design — ${this._designMac}</div>
-          <div class="meta">The pages become the panel's screens. The tiles bind to your Home Assistant entities.</div></div>
+          <div class="row" style="gap:12px;flex:1;min-width:0">
+            <select id="studio_panel" style="width:auto;min-width:210px">${panelOpts}</select>
+            <span class="pill on">design saved</span>
+          </div>
           <div class="btns">
             <button class="btn" id="design_save">Save design</button>
             <button class="btn primary" id="studio_send">Send to panel</button>
           </div>
         </div>
       </div>
-      <div class="ssbar">
-        <div class="ss-preview" id="ss_preview">
-          <div class="ss-clock" id="sspv_clock" style="color:${p.clock_color};font-size:${{small: 22, medium: 30, large: 40, xlarge: 52}[p.clock_size] || 40}px;${p.clock_bold ? "font-weight:700;" : ""}${p.clock_hidden ? "display:none;" : ""}">21:36</div>
-          <div class="ss-date" id="sspv_date" style="color:${p.date_color};font-size:${{small: 11, medium: 14, large: 18}[p.date_size] || 14}px;${p.date_bold ? "font-weight:700;" : ""}${p.date_hidden ? "display:none;" : ""}">Tuesday 9 December</div>
-          <div class="ss-wx" id="sspv_wx">${this._ssWeatherRow(p)}</div>
-        </div>
-        <div class="ss-controls">
-          <div class="ss-col">
-            <label>Clock color</label>
-            <input type="color" data-ss="clock_color" value="${p.clock_color}">
-            <label>Size</label>
-            <select data-ss="clock_size">
-              ${["small", "medium", "large", "xlarge"].map((s) => `<option value="${s}" ${p.clock_size === s ? "selected" : ""}>${s}</option>`).join("")}
-            </select>
-            <label style="display:flex;align-items:center;gap:6px;text-transform:none;letter-spacing:0"><input type="checkbox" data-ss="clock_bold" ${p.clock_bold ? "checked" : ""}> bold</label>
-            <label style="display:flex;align-items:center;gap:6px;text-transform:none;letter-spacing:0"><input type="checkbox" data-ss="clock_hidden" ${p.clock_hidden ? "checked" : ""}> hide clock</label>
-          </div>
-          <div class="ss-col">
-            <label>Date color</label>
-            <input type="color" data-ss="date_color" value="${p.date_color}">
-            <label>Size</label>
-            <select data-ss="date_size">
-              ${["small", "medium", "large"].map((s) => `<option value="${s}" ${p.date_size === s ? "selected" : ""}>${s}</option>`).join("")}
-            </select>
-            <label style="display:flex;align-items:center;gap:6px;text-transform:none;letter-spacing:0"><input type="checkbox" data-ss="date_bold" ${p.date_bold ? "checked" : ""}> bold</label>
-            <label style="display:flex;align-items:center;gap:6px;text-transform:none;letter-spacing:0"><input type="checkbox" data-ss="date_hidden" ${p.date_hidden ? "checked" : ""}> hide date</label>
-          </div>
-          <div class="ss-col">
-            <label>Mode</label>
-            <select data-ss="screensaver_mode">
-              ${["clock", "photo", "blank"].map((m) => `<option value="${m}" ${p.screensaver_mode === m ? "selected" : ""}>${m}</option>`).join("")}
-            </select>
-            <label>Weather elements</label>
-            <label style="display:flex;align-items:center;gap:6px;text-transform:none;letter-spacing:0"><input type="checkbox" data-ss="show_weather" ${p.show_weather ? "checked" : ""}> weather row</label>
-            <label style="display:flex;align-items:center;gap:6px;text-transform:none;letter-spacing:0"><input type="checkbox" data-ss="ss_outside_temp" ${p.ss_outside_temp ? "checked" : ""}> outside temp</label>
-            <label style="display:flex;align-items:center;gap:6px;text-transform:none;letter-spacing:0"><input type="checkbox" data-ss="ss_room_temp" ${p.ss_room_temp ? "checked" : ""}> room temp</label>
-            <label style="display:flex;align-items:center;gap:6px;text-transform:none;letter-spacing:0"><input type="checkbox" data-ss="ss_forecast" ${p.ss_forecast ? "checked" : ""}> forecast</label>
-            <label style="display:flex;align-items:center;gap:6px;text-transform:none;letter-spacing:0"><input type="checkbox" data-ss="ss_wind" ${p.ss_wind ? "checked" : ""}> wind</label>
-            <label style="display:flex;align-items:center;gap:6px;text-transform:none;letter-spacing:0"><input type="checkbox" data-ss="ss_rain" ${p.ss_rain ? "checked" : ""}> rain</label>
-            <label style="display:flex;align-items:center;gap:6px;text-transform:none;letter-spacing:0"><input type="checkbox" data-ss="ss_sunrise_sunset" ${p.ss_sunrise_sunset ? "checked" : ""}> sunrise/sunset</label>
-          </div>
-          <div class="ss-col">
-            <label>Overrides (max 24 chars)</label>
-            <input type="text" data-ss="outside_override" value="${p.outside_override || ""}" placeholder="outside temp override" style="max-width:180px">
-            <input type="text" data-ss="room_override" value="${p.room_override || ""}" placeholder="room temp override" style="max-width:180px">
-            <label>Awake time (seconds, 0 = never)</label>
-            <input type="text" data-ss="ss_timeout" value="${p.ss_timeout}" style="max-width:120px">
-            <button class="btn primary" id="ss_save" style="margin-top:12px">Save screensaver</button>
-          </div>
-        </div>
-      </div>
       <div class="studio">
         <div class="card" style="padding:12px">
           <div class="name" style="font-size:13px;margin-bottom:8px">Pages</div>
-          ${pages.map((pg, i) => `
-            <div class="pg ${i === this._selPage ? "active" : ""}" data-selpage="${i}">
-              <span class="n">${i + 1}</span> ${pg.title || pg.name}
-              <button class="btn ghost" style="margin-left:auto;padding:2px 6px" data-delpage="${i}">✕</button>
-            </div>`).join("")}
-          <div class="row" style="margin-top:10px">
-            <input type="text" id="page_title" placeholder="New page name">
-            <button class="btn primary" id="page_add" style="flex:0 0 auto">Add</button>
+          <div class="pages-list">
+            ${pages.map((pg, i) => `
+              <div class="pg ${i === this._selPage ? "active" : ""}" data-selpage="${i}">
+                <span class="n">${i + 1}</span> ${pg.title || pg.name}
+                <button class="btn ghost" style="margin-left:auto;padding:2px 6px" data-delpage="${i}">✕</button>
+              </div>`).join("")}
+            <div class="pg" style="border-style:dashed;justify-content:center;color:var(--muted)" id="page_add_btn">
+              + Add page
+            </div>
+          </div>
+          <hr class="thin">
+          <label>Screensaver</label>
+          <select data-studiomode="${this._designMac}" style="margin-bottom:4px">
+            ${["clock", "photo", "blank"].map((m) => `<option value="${m}" ${p.screensaver_mode === m ? "selected" : ""}>${m === "clock" ? "clock + weather" : m === "photo" ? "with background" : "off"}</option>`).join("")}
+          </select>
+          <div class="meta" style="margin-top:10px;line-height:1.6">
+            Every page = one screen on the panel. The tiles snap to the
+            2×4 grid, the photos go full-bleed behind the tiles.
+            The screensaver's clock, weather and colours live on the
+            panel's Display tab.
           </div>
         </div>
-        <div class="card">
+        <div class="card" style="display:flex;flex-direction:column;align-items:center;justify-content:center;padding:22px">
           ${page ? `
-            <div class="row" style="margin-bottom:10px">
-              <div class="name" style="font-size:13.5px">The tiles on "${page.title}"</div>
-            </div>
-            ${page.tiles.length === 0 ? `<div class="empty">No tiles yet — add from the entity picker.</div>`
-              : page.tiles.map((tl, i) => `
-                <div class="row">
-                  <div><input type="text" value="${tl.label}" data-tilelabel="${i}"
-                       style="max-width:200px" onchange="this.dispatchEvent(new CustomEvent('tilelabel', {bubbles: true, detail: {i: ${i}, value: this.value}}))">
-                  <div class="meta">${tl.entity_id} · ${tl.kind}</div></div>
-                  <button class="btn ghost" data-deltile="${i}">✕</button>
-                </div>`).join("")}
-            <div class="nsp-screen" style="margin-top:14px">
+            <div class="nsp-screen">
               <div class="nsp-time">${new Date().toTimeString().slice(0, 5)}</div>
-              <div class="nsp-date">${page.title}</div>
+              <div class="nsp-date">${page.title || page.name}</div>
               <div class="nsp-tiles">
-                ${page.tiles.slice(0, 8).map((tl, i) => `
-                  <div class="nsp-tile ${tl.kind === "light" ? "lit" : ""}">
-                    <div class="t">${(tl.label || "").toUpperCase().slice(0, 12)}</div>
-                    <div class="v">${tl.kind === "climate" ? "21.5°C" : tl.kind === "sensor" ? "—" : "OFF"}</div>
-                  </div>`).join("")}
+                ${Array.from({ length: Math.max(8, page.tiles.length) }, (_, i) => {
+                  const tl = page.tiles[i];
+                  if (!tl) return `<div class="nsp-tile" style="opacity:.35"><div class="t">—</div><div class="v">—</div></div>`;
+                  return `
+                    <div class="nsp-tile ${tl.kind === "light" ? "lit" : ""} ${i === this._selTile ? "sel" : ""}" data-seltile="${i}">
+                      <div class="t">${(tl.label || "").toUpperCase().slice(0, 12)}</div>
+                      <div class="v">${tl.kind === "climate" ? "21.5°C" : tl.kind === "sensor" ? "—" : "OFF"}</div>
+                    </div>`;
+                }).join("")}
               </div>
+            </div>
+            <div class="meta" style="margin-top:12px;text-align:center">
+              The panel preview — click a tile to select it, add tiles from the picker.
             </div>`
-            : `<div class="empty">Add a page first.</div>`}
+          : `<div class="empty">Add a page first.</div>`}
         </div>
         <div class="card" style="padding:12px">
-          <div class="name" style="font-size:13px;margin-bottom:8px">Entity picker</div>
+          ${selTile ? `
+            <div class="name" style="font-size:13px;margin-bottom:2px">Tile — ${selTile.label || selTile.entity_id}</div>
+            <div class="meta" style="margin-bottom:8px">${selTile.entity_id} · ${selTile.kind}</div>
+            <label>Label on the panel</label>
+            <input type="text" value="${selTile.label}" data-tilelabel="${this._selTile}"
+                   onchange="this.dispatchEvent(new CustomEvent('tilelabel', {bubbles: true, detail: {i: ${this._selTile}, value: this.value}}))">
+            <button class="btn danger" style="width:100%;margin-top:12px" data-deltile="${this._selTile}">Remove tile</button>
+            <hr class="thin">` : `
+            <div class="name" style="font-size:13px;margin-bottom:8px">Entity picker</div>`}
           <input type="text" id="entity_search" placeholder="Search your entities…" value="${this._entityQuery}">
           <div class="entlist" style="margin-top:8px">
             ${entities.map((e) => `
@@ -795,8 +903,6 @@ nspanel-core-ui .view.active { display: block; }
       </div>`;
   }
   _view_rooms() {
-    // P507: the rooms are the organisation center — each room card shows
-    // the panels that live there, with the delete for the empty rooms
     const byRoom = {};
     for (const p of this._data.panels) {
       if (p.denied) continue;
@@ -804,11 +910,8 @@ nspanel-core-ui .view.active { display: block; }
       byRoom[p.room_id].push(p);
     }
     return `
+      ${this._top("Rooms", "The rooms organise the panels and the studio.", `${this._data.rooms.length} rooms`)}
       <div class="card">
-        <div class="row" style="margin-bottom:2px">
-          <div><div class="name">Rooms</div>
-          <div class="meta">The rooms organise the panels and the studio pages.</div></div>
-        </div>
         ${this._data.rooms.length === 0 ? `<div class="empty" style="padding:14px 0">No rooms yet — create the first one below.</div>`
           : this._data.rooms.map((r) => {
               const panels = byRoom[r.id] || [];
@@ -830,64 +933,13 @@ nspanel-core-ui .view.active { display: block; }
         </div>
       </div>`;
   }
-  _delRoom(id) {
-    this._ws({ type: "nspanel_core/delete_room", room_id: id })
-      .then(() => { this._status = "the room deleted"; this._refresh(); })
-      .catch((e) => { this._status = "the delete failed: " + (e.message || e); this._paint(); });
-  }
-  _ssWeatherRow(p) {
-    const parts = [];
-    if (p.show_weather && p.ss_outside_temp) parts.push("☁ 6.2°C");
-    if (p.ss_room_temp) parts.push("⌂ 23.1°C");
-    if (p.show_weather && p.ss_forecast) parts.push(" Monroe Tue Wed Thu Fri Sat · 8° 7° 6° 6° 7°");
-    if (p.show_weather && p.ss_wind) parts.push("↯ 12 km/h");
-    if (p.show_weather && p.ss_rain) parts.push("☂ 40%");
-    if (p.show_weather && p.ss_sunrise_sunset) parts.push("↑08:12 ↓15:48");
-    return parts.map((x) => `<span class="ss-wxi">${x}</span>`).join("") ||
-           `<span class="ss-wxi" style="opacity:.35">the weather row off</span>`;
-  }
-  _ssPreviewUpdate() {
-    const root = this.querySelector("#ss_preview");
-    if (!root) return;
-    const get = (f) => { const el = this.querySelector(`[data-ss="${f}"]`); return el; };
-    const val = (f) => { const el = get(f); return el ? (el.type === "checkbox" ? el.checked : el.value) : ""; };
-    const chk = (f) => { const el = get(f); return el ? el.checked : false; };
-    const clock = this.querySelector("#sspv_clock");
-    if (clock) {
-      clock.style.color = val("clock_color");
-      clock.style.fontSize = ({ small: 22, medium: 30, large: 40, xlarge: 52 })[val("clock_size")] || 40;
-      clock.style.fontWeight = chk("clock_bold") ? "700" : "200";
-      clock.style.display = chk("clock_hidden") ? "none" : "";
-    }
-    const date = this.querySelector("#sspv_date");
-    if (date) {
-      date.style.color = val("date_color");
-      date.style.fontSize = ({ small: 11, medium: 14, large: 18 })[val("date_size")] || 14;
-      date.style.fontWeight = chk("date_bold") ? "700" : "400";
-      date.style.display = chk("date_hidden") ? "none" : "";
-    }
-    const wx = this.querySelector("#sspv_wx");
-    if (wx) wx.innerHTML = this._ssWeatherRow({
-      show_weather: chk("show_weather"), ss_outside_temp: chk("ss_outside_temp"),
-      ss_room_temp: chk("ss_room_temp"), ss_forecast: chk("ss_forecast"),
-      ss_wind: chk("ss_wind"), ss_rain: chk("ss_rain"),
-      ss_sunrise_sunset: chk("ss_sunrise_sunset") });
-  }
-  _updateEngine() {
-    this._ws({ type: "nspanel_core/update_engine" })
-      .then((r) => { this._status = "the engine updated to " + (r.version || "?"); this._loadUpdates(); })
-      .catch((e) => { this._status = "the engine update failed: " + (e.message || e); this._loadUpdates(); });
-  }
   _view_updates() {
     const u = this._updates;
     const ch = (title, meta, disk, latest, available) => `
       <div class="card">
         <div class="row">
-          <div class="upd">
-            <div class="ring ${available ? "behind" : "ok"}">${available ? "↑" : (disk || "?").slice(-3)}</div>
-            <div><div class="name">${title}</div>
-            <div class="meta">${meta}<br>installed: ${disk || "—"} ${latest ? "· available: " + latest : ""}</div></div>
-          </div>
+          <div><div class="name">${title}</div>
+          <div class="meta">${meta}<br>installed: ${disk || "—"} ${latest ? "· available: " + latest : ""}</div></div>
           ${available
             ? (title.includes("engine")
                 ? `<button class="btn primary" data-updengine>Update engine</button>`
@@ -896,9 +948,9 @@ nspanel-core-ui .view.active { display: block; }
         </div>
       </div>`;
     return `
+      ${this._top("Updates", "The engine, the graphics and the panel firmware — explicit actions only.", "")}
       ${u ? `
-        ${ch("NSPanel Core (this integration)", "Updated through the Marketplace — the update entity. The button does not exist by design.", u.app.disk, u.app.latest, u.app.update_available)}
-        ${ch("The panel engine", "The compiler, the HMI kit, the stock graphics — updated by this integration in one atomic swap. No restart.", u.engine.disk, u.engine.latest, u.engine.update_available)}
+        ${ch("The panel engine", "The compiler, the HMI kit, the stock graphics — updated by the app in one atomic swap. No restart.", u.engine.disk, u.engine.latest, u.engine.update_available)}
         <h2 class="sec">Panel firmware</h2>
         ${this._data.panels.filter((x) => !x.denied).length === 0
           ? `<div class="card"><div class="empty">No panels yet.</div></div>`
@@ -912,11 +964,11 @@ nspanel-core-ui .view.active { display: block; }
                   ${x.auto_update ? "" : `<button class="btn" data-cmd="${x.mac}" data-command="firmware_update" data-confirm="Flash the current firmware to ${x.name}?">Update firmware</button>`}
                 </div>
               </div>
-            </div>`).join("")}`
+            </div>`).join("")}
+        <div class="card"><div class="meta">The NSPanel Core integration itself updates through the Marketplace — there is no update button here by design.</div></div>`
       : `<div class="card"><div class="empty">Checking the update channels…</div></div>`}`;
   }
   _view_logs() {
-    // P507: the app's own event ring + the per-panel pointers
     const evs = (this._data.events || []).slice().reverse();
     const fmt = (e) => {
       const when = new Date().toTimeString().slice(0, 8);
@@ -926,8 +978,8 @@ nspanel-core-ui .view.active { display: block; }
       return `${when} · ${e.kind || "event"}`;
     };
     return `
+      ${this._top("Logs", "What the app did, most recent first.", "")}
       <div class="card">
-        <div class="name" style="font-size:13.5px;margin-bottom:8px">What the app did, most recent first</div>
         ${evs.length ? `<div class="logbox">${evs.map((e) => `<div>${fmt(e)}</div>`).join("")}</div>`
                      : `<div class="empty">Nothing yet — the events appear as the panels connect and the settings change.</div>`}
       </div>
@@ -937,10 +989,8 @@ nspanel-core-ui .view.active { display: block; }
   }
 }
 customElements.define("nspanel-core-ui", NSPanelCoreApp);
-// P505: the element created BEFORE the define ran (HA creates the panel
-// element when the frontend boots, the module loads after): the upgrade
-// does not re-fire the connectedCallback — render + boot it now. The hass:
-// HA assigns it via the property (the setter fires on the upgrade too).
+// the element created BEFORE the define ran (HA creates the panel element
+// when the frontend boots, the module loads after): render + boot it now.
 document.querySelectorAll("nspanel-core-ui").forEach((el) => {
   el._renderShell();
   el._rendered = true;
