@@ -42,11 +42,29 @@ def _fw_path(model: str, filename: str) -> str | None:
 
 
 def _tft_path(region: str) -> str | None:
+    """P504 audit B4: the engine lives OUTSIDE the component (N5) — at
+    <config>/nspanel_core_engine/tft. The old path pointed inside the
+    component (404s forever). The component fallback = the dev repos."""
     if region not in ("eu", "us"):
         return None
-    path = os.path.join(_component_dir(), "engine", "tft",
-                        "gui.tft" if region == "eu" else "gui_us.tft")
-    return path if os.path.isfile(path) else None
+    filename = "gui.tft" if region == "eu" else "gui_us.tft"
+    candidates = []
+    try:
+        hass = None
+        # the runtime engine dir: <config>/nspanel_core_engine
+        import homeassistant.core as _ha
+        # resolved by the caller's hass-less path: use the config dir via
+        # the cockpit's known location — the engine dir lives next to the
+        # HA config. The component dir: <config>/custom_components/nspanel_core
+        cfg = os.path.dirname(os.path.dirname(_component_dir()))
+        candidates.append(os.path.join(cfg, "nspanel_core_engine", "tft", filename))
+    except Exception:  # noqa: BLE001
+        pass
+    candidates.append(os.path.join(_component_dir(), "engine", "tft", filename))
+    for path in candidates:
+        if os.path.isfile(path):
+            return path
+    return None
 
 
 def _special_path() -> str | None:

@@ -174,6 +174,10 @@ class NSPanelCoreApp extends HTMLElement {
       this._updates = u; this._paint();
     }).catch(() => { this._updates = null; this._paint(); });
   }
+  _bindUpdates(root) {
+    const btn = root.querySelector("[data-updengine]");
+    if (btn) btn.addEventListener("click", () => this._updateEngine());
+  }
 
   _renderShell() {
     this.innerHTML = `
@@ -332,6 +336,16 @@ class NSPanelCoreApp extends HTMLElement {
       const unit = root.querySelector('[data-f="temp_unit"]');
       if (unit) fields.temp_unit = unit.value;
       this._savePanelFields(this._detailMac, fields);
+    });
+    this._bindUpdates(root);
+    root.querySelectorAll("[data-tilelabel]").forEach((inp) => {
+      inp.addEventListener("tilelabel", (e) => {
+        const page = this._design.pages[this._selPage];
+        if (page && page.tiles[e.detail.i] !== undefined) {
+          page.tiles[e.detail.i].label = String(e.detail.value).slice(0, 24);
+          this._saveDesign();
+        }
+      });
     });
     const saveD = root.querySelector("#design_save");
     if (saveD) saveD.addEventListener("click", () => this._saveDesign());
@@ -509,7 +523,8 @@ class NSPanelCoreApp extends HTMLElement {
             ${page.tiles.length === 0 ? `<div class="empty">No tiles yet — add from the entity picker.</div>`
               : page.tiles.map((tl, i) => `
                 <div class="row">
-                  <div><div class="name" style="font-size:13px">${tl.label}</div>
+                  <div><input type="text" value="${tl.label}" data-tilelabel="${i}"
+                       style="max-width:200px" onchange="this.dispatchEvent(new CustomEvent('tilelabel', {bubbles: true, detail: {i: ${i}, value: this.value}}))">
                   <div class="meta">${tl.entity_id} · ${tl.kind}</div></div>
                   <button class="btn ghost" data-deltile="${i}">✕</button>
                 </div>`).join("")}
@@ -550,6 +565,11 @@ class NSPanelCoreApp extends HTMLElement {
         </div>
       </div>`;
   }
+  _updateEngine() {
+    this._ws({ type: "nspanel_core/update_engine" })
+      .then((r) => { this._status = "the engine updated to " + (r.version || "?"); this._loadUpdates(); })
+      .catch((e) => { this._status = "the engine update failed: " + (e.message || e); this._loadUpdates(); });
+  }
   _view_updates() {
     const u = this._updates;
     const ch = (title, meta, disk, latest, available) => `
@@ -560,7 +580,11 @@ class NSPanelCoreApp extends HTMLElement {
             <div><div class="name">${title}</div>
             <div class="meta">${meta}<br>installed: ${disk || "—"} ${latest ? "· available: " + latest : ""}</div></div>
           </div>
-          ${available ? `<button class="btn primary">${title.includes("engine") ? "Update engine" : "Update via the Marketplace"}</button>` : `<span class="pill on">current</span>`}
+          ${available
+            ? (title.includes("engine")
+                ? `<button class="btn primary" data-updengine>Update engine</button>`
+                : `<span class="pill amber">update via the Marketplace</span>`)
+            : `<span class="pill on">current</span>`}
         </div>
       </div>`;
     return `

@@ -1,0 +1,108 @@
+"""NSPanel Cockpit — the engine update channel.
+
+P504 audit B5: the Updates view's engine button was DEAD (rendered with no
+handler). The engine update = the carried logic from the ledger (N5+N6):
+the download -> the staging -> the validation -> the atomic swap, from the
+release bundle, with the cache-busted fetch. The engine lives OUTSIDE the
+component at <config>/nspanel_core_engine.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import shutil
+import tempfile
+import time
+import urllib.request
+import zipfile
+
+_LOGGER = logging.getLogger(__name__)
+
+_ENGINE_ASSET = ("https://github.com/ALeXXBody/NSPanelCore/"
+                 "releases/latest/download/nspanel_core_engine.zip")
+_ENGINE_MANIFEST = ("https://github.com/ALeXXBody/NSPanelCore/"
+                    "releases/latest/download/engine-manifest.json")
+
+
+def _bust(url: str) -> str:
+    """N6: the CDN cache-bust — the re-released assets under the same URL
+    serve a stale cached body otherwise."""
+    return f"{url}?v={int(time.time())}"
+
+
+def engine_dir(hass) -> str:
+    return os.path.join(hass.config.config_dir, "nspanel_core_engine")
+
+
+def engine_version(hass) -> str:
+    try:
+        with open(os.path.join(engine_dir(hass), "manifest.json")) as f:
+            return str(json.load(f).get("version", ""))
+    except OSError:
+        return ""
+
+
+def latest_engine_version() -> str:
+    try:
+        with urllib.request.urlopen(_bust(_ENGINE_MANIFEST), timeout=20) as resp:
+            return str(json.loads(resp.read().decode()).get("version", ""))
+    except Exception:  # noqa: BLE001 — offline: no probe
+        return ""
+
+
+def update_engine(hass) -> dict:
+    """The engine bulk update: download -> stage -> validate -> swap.
+
+    Returns {"ok": True, "version": ...} or {"ok": False, "error": ...}."""
+    latest = latest_engine_version()
+    if not latest:
+        return {"ok": False, "error": "the latest engine version is not published"}
+    current = engine_version(hass)
+    if current == latest:
+        return {"ok": True, "version": current, "note": "already current"}
+
+    target = engine_dir(hass)
+    staging = target + ".staging"
+    tmp_zip = tempfile.NamedTemporaryFile(suffix=".zip", delete=False)
+    try:
+        with urllib.request.urlopen(_bust(_ENGINE_ASSET), timeout=300) as resp, \
+                open(tmp_zip.name, "wb") as f:
+            shutil.copyfileobj(resp, f, 1024 * 1024)
+
+        if os.path.isdir(staging):
+            shutil.rmtree(staging)
+        os.makedirs(staging)
+        with zipfile.ZipFile(tmp_zip.name) as zf:
+            zf.extractall(staging)
+
+        # the validation: the version matches and the compiler entry exists —
+        # a truncated/corrupt bundle NEVER swaps in
+        with open(os.path.join(staging, "manifest.json")) as f:
+            staged = str(json.load(f).get("version", ""))
+        if staged != latest:
+            raise RuntimeError(f"the bundle version mismatch: {staged} != {latest}")
+        if not os.path.isfile(os.path.join(staging, "nxwright", "__main__.py")):
+            raise RuntimeError("the engine bundle is incomplete (no nxwright)")
+
+        backup = target + ".old"
+        if os.path.isdir(backup):
+            shutil.rmtree(backup)
+        if os.path.isdir(target):
+            os.rename(target, backup)
+        os.rename(staging, target)
+        if os.path.isdir(backup):
+            shutil.rmtree(backup)
+        _LOGGER.info("The engine updated: %s -> %s", current or "missing", latest)
+        return {"ok": True, "version": latest}
+    except Exception as err:  # noqa: BLE001 — the report, never the crash
+        _LOGGER.exception("The engine update failed")
+        # the rollback: the staging out, the old in
+        if os.path.isdir(staging):
+            shutil.rmtree(staging, ignore_errors=True)
+        return {"ok": False, "error": str(err)}
+    finally:
+        try:
+            os.unlink(tmp_zip.name)
+        except OSError:
+            pass

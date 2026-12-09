@@ -5,6 +5,7 @@ manager/internals — only this snapshot/subscription surface.
 """
 from __future__ import annotations
 
+import json
 import logging
 import os
 
@@ -125,6 +126,24 @@ class Cockpit:
         mac = str(design.get("mac", ""))
         if not mac:
             raise ValueError("the design has no mac")
+        pages = design.get("pages")
+        if not isinstance(pages, list):
+            raise ValueError("the design has no pages list")
+        if len(pages) > 6:
+            raise ValueError("max 6 dashboard pages (the panel's menu is 3x2)")
+        names = set()
+        for pg in pages:
+            if not isinstance(pg, dict) or not isinstance(pg.get("name"), str) or not pg["name"]:
+                raise ValueError("a page is missing its name")
+            if pg["name"] in names:
+                raise ValueError(f"the duplicate page name {pg['name']}")
+            names.add(pg["name"])
+            tiles = pg.get("tiles")
+            if tiles is not None and not isinstance(tiles, list):
+                raise ValueError(f"the page {pg['name']}: the tiles are not a list")
+            for tl in (tiles or []):
+                if not isinstance(tl, dict) or not tl.get("entity_id"):
+                    raise ValueError(f"the page {pg['name']}: a tile without an entity")
         self.designs[mac] = design
 
         # P501: the lazy init — the async_start crash no longer orphans the
@@ -159,6 +178,8 @@ class Cockpit:
             "app": {"disk": self.hass.data.get(f"{DOMAIN}_version", "")},
             "engine": {"disk": engine_disk},
         }
+        # (the 'latest' probes: the ws update_status fetches them with the
+        # cache-bust — offline => the empty latest, the buttons hidden)
 
     # -- the actions -------------------------------------------------------
 

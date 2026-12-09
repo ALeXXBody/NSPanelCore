@@ -47,8 +47,23 @@ async def async_subscribe_panels(hass, cockpit) -> None:
             _LOGGER.info("Cockpit: the register_request from %s — not an "
                          "accepted panel, ignoring", ident)
             return
-        address = "core"
-        port = 8000
+        # P504 audit B3: the address the panel re-points to MUST be the HA
+        # instance's URL — the old "core:8000" placeholder pointed the
+        # panels at a dead address (they could never fetch the config or
+        # the firmware).
+        address = ""
+        try:
+            address = cockpit.hass.config.internal_url or \
+                      cockpit.hass.config.external_url or ""
+        except Exception:  # noqa: BLE001
+            pass
+        if address:
+            from urllib.parse import urlparse
+            parsed = urlparse(address)
+            address = parsed.hostname or ""
+            port = parsed.port or (443 if parsed.scheme == "https" else 80)
+        else:
+            address, port = "", 0
         reply = json.dumps({"command": "register_accept",
                             "address": address, "port": port})
         await mqtt.async_publish(hass, msg.topic, reply, 0, False)
@@ -68,10 +83,17 @@ async def async_subscribe_panels(hass, cockpit) -> None:
             data = json.loads(msg.payload)
         except (ValueError, TypeError):
             return
-        panel.online = True
+        # P504 audit B1/B2: the OFFLINE state (the LWT/status offline must
+        # flip the panel off — the panels never went offline in the first
+        # audit) and the IP store (the OTA identification needs it — the
+        # missing ip served the WRONG binary to the Core panels).
+        state = str(data.get("state", ""))
+        panel.online = state != "offline"
         panel.version = str(data.get("version", panel.version))
         if data.get("md5_firmware"):
             panel.fw_md5 = str(data["md5_firmware"])
+        if data.get("ip"):
+            panel.ip = str(data["ip"])
         cockpit.push_status(panel, data)
 
     async def _on_log(msg):

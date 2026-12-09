@@ -126,7 +126,8 @@ async def ws_set_panel(hass, connection, msg):
     if panel is None:
         connection.send_error(msg["id"], "unknown", "no such panel")
         return
-    connection.send_result(msg["id"], {"ok": True, "panel": panel.to_dict()})
+    connection.send_result(msg["id"], {"ok": True, "panel": panel.to_dict(),
+                                       "applied": msg["fields"]})
 
 
 @websocket_api.websocket_command({
@@ -256,6 +257,22 @@ def ws_update_status(hass, connection, msg):
             channels[name]["latest"] = ""
             channels[name]["update_available"] = False
     connection.send_result(msg["id"], channels)
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/update_engine",
+})
+@websocket_api.async_response
+async def ws_update_engine(hass, connection, msg):
+    """P504 audit B5: the engine update — the REAL handler (the button was
+    dead). The download/validate/swap runs in the executor."""
+    from .updates import update_engine
+    result = await hass.async_add_executor_job(update_engine, hass)
+    if result.get("ok"):
+        connection.send_result(msg["id"], result)
+    else:
+        connection.send_error(msg["id"], "engine_update_failed",
+                              result.get("error", "unknown"))
 
 
 HANDLERS = (ws_get_state, ws_subscribe, ws_send_command, ws_accept_panel,
