@@ -462,6 +462,7 @@ class NSPanelCoreApp extends HTMLElement {
                   data-confirm="Push the graphics (TFT) to this panel?">Update graphics</button>
           <button class="btn ghost" data-cmd="${p.mac}" data-command="reboot"
                   data-confirm="Reboot this panel?">Reboot</button>
+          <button class="btn danger" data-delpanel="${p.mac}">Delete</button>
         </div>
       </div>
       <div class="card">

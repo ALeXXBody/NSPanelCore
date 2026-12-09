@@ -206,6 +206,32 @@ class Cockpit:
         self.hass.async_create_task(self.config_store.async_save())
         self.emit({"kind": "panels_changed"})
 
+    def delete_room(self, room_id: int) -> bool:
+        """P502: the room delete — the panels unbind (the room_id -> 0),
+        the config persists. The real removal, not a hide."""
+        before = len(self.config.rooms)
+        self.config.rooms = [r for r in self.config.rooms if r.id != room_id]
+        if len(self.config.rooms) == before:
+            return False
+        for panel in self.config.panels:
+            if panel.room_id == room_id:
+                panel.room_id = 0
+        self.hass.async_create_task(self.config_store.async_save())
+        self.emit({"kind": "rooms_changed"})
+        return True
+
+    def delete_panel(self, mac: str) -> bool:
+        """P502: the panel delete — the record is REMOVED (the deny only
+        hid it; the user asked for the real control)."""
+        mac = (mac or "").lower()
+        before = len(self.config.panels)
+        self.config.panels = [p for p in self.config.panels if p.mac != mac]
+        if len(self.config.panels) == before:
+            return False
+        self.hass.async_create_task(self.config_store.async_save())
+        self.emit({"kind": "panels_changed"})
+        return True
+
     def apply_panel_fields(self, mac: str, fields: dict) -> dict | None:
         """P501: the validated settings application (the explicit action)."""
         panel = self.config.panel_by_mac(mac)

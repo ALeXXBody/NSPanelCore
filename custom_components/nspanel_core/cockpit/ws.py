@@ -197,6 +197,42 @@ async def ws_save_design(hass, connection, msg):
 
 
 @websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/delete_room",
+    vol.Required("room_id"): int,
+})
+@websocket_api.async_response
+async def ws_delete_room(hass, connection, msg):
+    """P502: the room delete — the panels unbind."""
+    cockpit = _cockpit(hass)
+    if cockpit is None:
+        connection.send_error(msg["id"], "not_loaded", "Cockpit not started")
+        return
+    ok = cockpit.delete_room(int(msg["room_id"]))
+    if not ok:
+        connection.send_error(msg["id"], "unknown", "no such room")
+        return
+    connection.send_result(msg["id"], {"ok": True})
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/delete_panel",
+    vol.Required("mac"): str,
+})
+@websocket_api.async_response
+async def ws_delete_panel(hass, connection, msg):
+    """P502: the panel delete — the record is removed."""
+    cockpit = _cockpit(hass)
+    if cockpit is None:
+        connection.send_error(msg["id"], "not_loaded", "Cockpit not started")
+        return
+    ok = cockpit.delete_panel(msg["mac"])
+    if not ok:
+        connection.send_error(msg["id"], "unknown", "no such panel")
+        return
+    connection.send_result(msg["id"], {"ok": True})
+
+
+@websocket_api.websocket_command({
     vol.Required("type"): f"{DOMAIN}/update_status",
 })
 @callback
@@ -224,7 +260,8 @@ def ws_update_status(hass, connection, msg):
 
 HANDLERS = (ws_get_state, ws_subscribe, ws_send_command, ws_accept_panel,
             ws_deny_panel, ws_set_panel, ws_add_room, ws_get_panel_detail,
-            ws_get_design, ws_save_design, ws_update_status)
+            ws_get_design, ws_save_design, ws_update_status,
+            ws_delete_room, ws_delete_panel)
 
 
 async def async_setup_ws(hass: HomeAssistant) -> None:
