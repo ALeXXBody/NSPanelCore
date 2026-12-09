@@ -536,11 +536,25 @@ class NSPanelCoreApp extends HTMLElement {
         nspanel-core-ui .mode-opt { padding: 7px 18px; border-radius: 10px; font-size: 12.5px; color: var(--muted); cursor: pointer; user-select: none; }
         nspanel-core-ui .mode-opt.active { color: var(--cyan); background: color-mix(in oklab, var(--cyan) 10%, transparent); font-weight: 600; }
         nspanel-core-ui .stage-wrap { max-width: 560px; margin: 0 auto 12px; }
-        nspanel-core-ui .stage-device { position: relative; }
-        nspanel-core-ui .stage-photo { width: 100%; display: block; user-select: none; -webkit-user-drag: none; }
-        /* P515: the screen rect measured on the real product photo (the EU) */
-        nspanel-core-ui .stage-screen { position: absolute; left: 3.8%; top: 3.6%; width: 90.9%; height: 63.0%;
-          overflow: hidden; background: #0f1921; }
+        /* P516: the REPLICATED device — the vector render built for the app:
+           the exact geometry under the app's control, crisp at any size,
+           the correct proportions per the model (the EU 86-type ~0.97,
+           the US 120-type 1.5) */
+        nspanel-core-ui .stage-device { position: relative; aspect-ratio: 0.97;
+          border-radius: 3.2% / 3.1%;
+          background: linear-gradient(155deg, #26292f 0%, #16181c 42%, #0e1013 100%);
+          box-shadow: 0 14px 44px rgba(0,0,0,.55),
+                      inset 0 0 0 1px rgba(255,255,255,.09),
+                      inset 0 2px 8px rgba(255,255,255,.05); }
+        nspanel-core-ui .stage-device.stage-device--us { aspect-ratio: 1.5; }
+        nspanel-core-ui .stage-face { position: absolute; inset: 0; border-radius: inherit;
+          background: radial-gradient(120% 90% at 30% 0%, rgba(255,255,255,.05), transparent 60%); }
+        nspanel-core-ui .stage-glare { position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+          background: linear-gradient(115deg, rgba(255,255,255,.09) 0%, rgba(255,255,255,.025) 30%, transparent 48%); }
+        nspanel-core-ui .stage-screen { position: absolute; left: 4%; top: 3.5%; width: 92%; height: 59.5%;
+          overflow: hidden; background: #0f1921; border-radius: 6px;
+          box-shadow: inset 0 0 0 1px rgba(0,0,0,.65), inset 0 0 34px rgba(0,0,0,.45); }
+        nspanel-core-ui .stage-device--us .stage-screen { left: 3%; top: 4%; width: 94%; height: 79.5%; }
         nspanel-core-ui .stage-pagebg { position: absolute; inset: 0; }
         nspanel-core-ui .stage-tiles { position: absolute; inset: 0; }
         nspanel-core-ui .stage-tiles .nsp-tile { position: absolute; border-radius: 6px; padding: 2% 2.5%;
@@ -549,13 +563,16 @@ class NSPanelCoreApp extends HTMLElement {
         nspanel-core-ui .stage-tiles .nsp-tile:hover { filter: brightness(1.3); }
         nspanel-core-ui .stage-tiles .nsp-tile.sel { outline: 1px solid color-mix(in oklab, var(--cyan) 65%, transparent); }
         nspanel-core-ui .stage-editoverlay { position: absolute; inset: 0; pointer-events: none; }
-        /* the physical buttons: the hotspots over the photo's two buttons */
-        nspanel-core-ui .stage-btn { position: absolute; top: 73.0%; height: 15.9%; border-radius: 6px;
+        /* the physical buttons: the on-face touch areas */
+        nspanel-core-ui .stage-btn { position: absolute; top: 66%; height: 29.5%;
+          background: linear-gradient(180deg, rgba(255,255,255,.045), rgba(255,255,255,.012));
           cursor: pointer; transition: background .12s, box-shadow .12s; }
-        nspanel-core-ui .stage-btn1 { left: 4.3%; width: 43.8%; }
-        nspanel-core-ui .stage-btn2 { left: 49.6%; width: 44.2%; }
-        nspanel-core-ui .stage-btn:hover { background: color-mix(in oklab, var(--cyan) 12%, transparent);
-          box-shadow: 0 0 16px color-mix(in oklab, var(--cyan) 25%, transparent); }
+        nspanel-core-ui .stage-btn1 { left: 4%; width: 45.75%; border-radius: 6px 0 0 8px; }
+        nspanel-core-ui .stage-btn2 { left: 50.25%; width: 45.75%; border-radius: 0 6px 8px 0;
+          border-left: 1px solid rgba(255,255,255,.07); }
+        nspanel-core-ui .stage-btn:hover { background: color-mix(in oklab, var(--cyan) 10%, transparent);
+          box-shadow: inset 0 0 24px color-mix(in oklab, var(--cyan) 14%, transparent); }
+        nspanel-core-ui .stage-device--us .stage-btn { top: 85.5%; height: 11%; }
         nspanel-core-ui .studio { display: grid; grid-template-columns: 240px 1fr 300px; gap: 12px; align-items: start; }
         @media (max-width: 1100px) { nspanel-core-ui .studio { grid-template-columns: 1fr; } }
         nspanel-core-ui .pages-list .pg { display: flex; align-items: center; gap: 9px; padding: 9px 12px; border-radius: var(--radius-sm);
@@ -1117,8 +1134,9 @@ class NSPanelCoreApp extends HTMLElement {
         </div>
       </div>
       <div class="stage-wrap">
-        <div class="stage-device">
-          <img class="stage-photo" src="/nspanel_core_static/panel_eu.png" alt="NSPanel" draggable="false">
+        <div class="stage-device ${p.model === "us" ? "stage-device--us" : ""}">
+          <div class="stage-face"></div>
+          <div class="stage-glare"></div>
           ${page ? `
           <div class="stage-screen" id="stage_screen">
             <div class="stage-pagebg" style="background:${pageBg}"></div>
