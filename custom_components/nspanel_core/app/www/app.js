@@ -279,7 +279,11 @@ class NSPanelCoreApp extends HTMLElement {
           --radius-sm: 12px;
         }
         nspanel-core-ui {
-          display: block; min-height: 100%; box-sizing: border-box;
+          display: block; box-sizing: border-box;
+          /* P510: fill the ENTIRE panel area — the app's background ends
+             where the content ends otherwise, and HA's theme background
+             shows below it (the two-tone "background for a background") */
+          min-height: 100vh;
           color: var(--txt);
           font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; font-size: 14px;
           background: linear-gradient(180deg, var(--bg), var(--bg-deep));
