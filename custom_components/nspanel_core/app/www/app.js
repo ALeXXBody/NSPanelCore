@@ -29,7 +29,7 @@ class NSPanelCoreApp extends HTMLElement {
   set hass(h) {
     const first = !this._hass;
     this._hass = h;
-    if (first && this.isConnected) this._boot();
+    if (first && !this._unsub) this._boot();
   }
   connectedCallback() {
     if (!this._rendered) { this._renderShell(); this._rendered = true; }
@@ -53,6 +53,10 @@ class NSPanelCoreApp extends HTMLElement {
       const p = this._data.panels.find((x) => x.mac === m.mac);
       if (p) { p.online = true; p.version = m.data.version || p.version; }
       if (this._detailMac === m.mac && this._detail) this._detail.telemetry = m.data;
+      // P506: the status push NEVER repaints — the panels report every 30s
+      // and a repaint mid-typing wiped the user's edits (the fields the save
+      // button read were the stale detached-DOM values).
+      return;
     } else if (m.kind === "discovered") {
       if (!this._data.discovered.find((x) => x.node === m.panel.node))
         this._data.discovered.push(m.panel);
@@ -60,6 +64,15 @@ class NSPanelCoreApp extends HTMLElement {
       if (this._detailMac && this._detail && this._detail.panel.mac === m.ident)
         this._detail.logs.push(m.line);
     }
+    this._paintSafe();
+  }
+  _paintSafe() {
+    // P506: the repaint skipped while the user is editing (the focused
+    // input/select keeps its value; the list refresh lands on the next nav).
+    try {
+      const f = this.querySelector(":focus");
+      if (f && (f.tagName === "INPUT" || f.tagName === "SELECT" || f.tagName === "TEXTAREA")) return;
+    } catch (e) {}
     this._paint();
   }
   _ws(msg) { return this.hass.callWS(msg); }
@@ -608,4 +621,14 @@ class NSPanelCoreApp extends HTMLElement {
     return `<div class="card"><div class="empty">The per-panel logs live on each panel's page (Panels → Open → Logs).</div></div>`;
   }
 }
-customElements.define("nspanel-core-app", NSPanelCoreApp);
+customElements.define("nspanel-core-ui", NSPanelCoreApp);
+// P505: the element created BEFORE the define ran (HA creates the panel
+// element when the frontend boots, the module loads after): the upgrade
+// does not re-fire the connectedCallback — render + boot it now. The hass:
+// HA assigns it via the property (the setter fires on the upgrade too).
+document.querySelectorAll("nspanel-core-ui").forEach((el) => {
+  el._renderShell();
+  el._rendered = true;
+  if (el._hass && !el._unsub) el._boot();
+  el._paint();
+});

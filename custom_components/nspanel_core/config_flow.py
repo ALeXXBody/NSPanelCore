@@ -1,6 +1,6 @@
 """NSPanel Cockpit — the minimal config flow.
 
-The cockpit needs no configuration data (the broker comes from HA's MQTT
+The app needs no configuration data (the broker comes from HA's MQTT
 integration) — the flow exists so the integration can be added from the
 UI at all. One step, nothing to fill in.
 """
@@ -14,7 +14,7 @@ from .const import DOMAIN
 
 
 class NSPanelCoreConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
-    """The minimal flow: add the cockpit, nothing to configure."""
+    """The minimal flow: add the app, nothing to configure."""
 
     VERSION = 1
 

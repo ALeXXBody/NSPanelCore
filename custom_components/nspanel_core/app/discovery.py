@@ -16,7 +16,7 @@ _LOGGER = logging.getLogger(__name__)
 
 
 class Discovery:
-    """The unprovisioned/foreign panels the cockpit can accept."""
+    """The unprovisioned/foreign panels the app can accept."""
 
     def __init__(self, app) -> None:
         self.app = app
@@ -53,12 +53,12 @@ class Discovery:
         _LOGGER.info("NSPanel Core discovery running on %s", MDNS_ESPHOME)
 
     @staticmethod
-    def _on_mdns(cockpit, name: str, info) -> None:
+    def _on_mdns(app_obj, name: str, info) -> None:
         node = (name or "").split(".")[0]
         if not node:
             return
         # N1: an accepted panel NEVER re-appears
-        if app.config.is_accepted_identity(node):
+        if app_obj.config.is_accepted_identity(node):
             return
         # the device's OWN declared project (the mDNS TXT record)
         props = getattr(info, "properties", None) or {}
@@ -75,9 +75,9 @@ class Discovery:
             "version": version,
             "family": "esphome",
         }
-        if self_entry := app.discovery.found.get(key):
+        if self_entry := app_obj.discovery.found.get(key):
             self_entry.update(entry)
         else:
-            app.discovery.found[key] = entry
-            app.emit({"kind": "discovered", "panel": entry})
+            app_obj.discovery.found[key] = entry
+            app_obj.emit({"kind": "discovered", "panel": entry})
             _LOGGER.info("NSPanel Core: NSPanel discovered (%s, %s)", node, project)

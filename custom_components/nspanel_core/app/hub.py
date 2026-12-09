@@ -1,4 +1,4 @@
-"""NSPanel Core — the cockpit hub: the state, the events, the actions.
+"""NSPanel Core — the app hub: the state, the events, the actions.
 
 One object the websocket layer talks to. The UI never touches the
 manager/internals — only this snapshot/subscription surface.
@@ -205,6 +205,8 @@ class NSPanelCoreApp:
             entry = self.discovery.found.get(f"esphome:{mac}") or next(
                 (e for e in self.discovery.found.values()
                  if e["node"].lower() == mac), None)
+            used = [r.id for r in self.config.rooms]
+            self.config.next_id = max(used + [self.config.next_id]) + 1
             panel = Panel(
                 mac=mac,
                 name=name or (entry["node"] if entry else mac),
@@ -280,8 +282,12 @@ class NSPanelCoreApp:
 
     def add_room(self, name: str) -> dict:
         from .store import Room
+        # P506: the id recomputed — the persisted next_id reset across the
+        # boots created the DUPLICATE ids (the two rooms with the id 10:
+        # the delete removed both / neither, unpredictably)
+        used = [r.id for r in self.config.rooms]
+        self.config.next_id = max(used + [self.config.next_id]) + 1
         room = Room(id=self.config.next_id, name=name)
-        self.config.next_id += 1
         self.config.rooms.append(room)
         self.hass.async_create_task(self.config_store.async_save())
         self.emit({"kind": "rooms_changed"})

@@ -1,6 +1,6 @@
 """NSPanel Cockpit — the rewrite from zero (P500).
 
-THE WHOLE INTEGRATION IS THIS FILE + the cockpit/ package:
+THE WHOLE INTEGRATION IS THIS FILE + the app/ package:
 
 - the UI = a panel_custom web component INSIDE Home Assistant (HA hands it
   the live hass object — zero auth, zero tokens, zero own servers);
@@ -57,7 +57,7 @@ async def async_unload_entry(hass: HomeAssistant, entry) -> bool:
         app.stop()
     hass.data.pop(DOMAIN, None)
     try:
-        await hass.async_remove_frontend_panel("nspanel-cockpit")
+        await hass.async_remove_frontend_panel("nspanel-core")
     except Exception:  # noqa: BLE001 — already gone
         pass
     return True

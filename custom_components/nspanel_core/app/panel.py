@@ -1,4 +1,4 @@
-"""NSPanel Core — the cockpit panel registration.
+"""NSPanel Core — the app panel registration.
 
 THE EXACT Home Climate pattern (the proven registration on the user's HA):
 the static path, the no-store JS route (the cache-poisoning guard), the
@@ -37,7 +37,7 @@ async def async_register_panel(hass: HomeAssistant) -> None:
         return
 
     if not WWW_DIR.is_dir():
-        _LOGGER.error("The cockpit www directory is missing")
+        _LOGGER.error("The app www directory is missing")
         return
 
     if not hass.data.get(_STATIC_REGISTERED):

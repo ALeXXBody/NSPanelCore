@@ -27,11 +27,11 @@ def _app(hass: HomeAssistant):
 @callback
 def ws_get_state(hass, connection, msg):
     """One call, one snapshot: the panels, the rooms, the version."""
-    cockpit = _app(hass)
-    if cockpit is None:
+    app_obj = _app(hass)
+    if app_obj is None:
         connection.send_error(msg["id"], "not_loaded", "NSPanel Core not started")
         return
-    connection.send_result(msg["id"], cockpit.snapshot())
+    connection.send_result(msg["id"], app_obj.snapshot())
 
 
 @websocket_api.websocket_command({
@@ -41,8 +41,8 @@ def ws_get_state(hass, connection, msg):
 def ws_subscribe(hass, connection, msg):
     """The live pushes: the panel status changes + the discovery events.
     HA owns the connection; the unsub is registered on the connection."""
-    cockpit = _app(hass)
-    if cockpit is None:
+    app_obj = _app(hass)
+    if app_obj is None:
         connection.send_error(msg["id"], "not_loaded", "NSPanel Core not started")
         return
 
@@ -50,7 +50,7 @@ def ws_subscribe(hass, connection, msg):
         connection.send_message(websocket_api.event_message(
             msg["id"], event_data))
 
-    connection.subscriptions[msg["id"]] = cockpit.subscribe_events(_forward)
+    connection.subscriptions[msg["id"]] = app_obj.subscribe_events(_forward)
     connection.send_result(msg["id"])
 
 
@@ -63,11 +63,11 @@ def ws_subscribe(hass, connection, msg):
 async def ws_send_command(hass, connection, msg):
     """An EXPLICIT user action (N2: nothing auto-triggers this path)."""
     from .mqtt import async_send_command
-    cockpit = _app(hass)
-    if cockpit is None:
+    app_obj = _app(hass)
+    if app_obj is None:
         connection.send_error(msg["id"], "not_loaded", "NSPanel Core not started")
         return
-    panel = app.config.panel_by_mac(msg["mac"])
+    panel = app_obj.config.panel_by_mac(msg["mac"])
     if panel is None or not panel.accepted:
         connection.send_error(msg["id"], "unknown_panel", "panel not accepted")
         return
@@ -83,11 +83,11 @@ async def ws_send_command(hass, connection, msg):
 @websocket_api.async_response
 async def ws_accept_panel(hass, connection, msg):
     """Accept a discovered panel (N1: the discovery then drops it)."""
-    cockpit = _app(hass)
-    if cockpit is None:
+    app_obj = _app(hass)
+    if app_obj is None:
         connection.send_error(msg["id"], "not_loaded", "NSPanel Core not started")
         return
-    panel = cockpit.accept_panel(msg["mac"], str(msg.get("name", "")).strip())
+    panel = app_obj.accept_panel(msg["mac"], str(msg.get("name", "")).strip())
     if panel is None:
         connection.send_error(msg["id"], "unknown", "no such discovered panel")
         return
@@ -100,11 +100,11 @@ async def ws_accept_panel(hass, connection, msg):
 })
 @websocket_api.async_response
 async def ws_deny_panel(hass, connection, msg):
-    cockpit = _app(hass)
-    if cockpit is None:
+    app_obj = _app(hass)
+    if app_obj is None:
         connection.send_error(msg["id"], "not_loaded", "NSPanel Core not started")
         return
-    cockpit.deny_panel(msg["mac"])
+    app_obj.deny_panel(msg["mac"])
     connection.send_result(msg["id"], {"ok": True})
 
 
@@ -118,11 +118,11 @@ async def ws_set_panel(hass, connection, msg):
     """P501: the per-panel settings — VALIDATED (the enums, the bounds).
     The unknown/invalid fields are silently skipped; the response lists
     what was applied."""
-    cockpit = _app(hass)
-    if cockpit is None:
+    app_obj = _app(hass)
+    if app_obj is None:
         connection.send_error(msg["id"], "not_loaded", "NSPanel Core not started")
         return
-    panel = app.apply_panel_fields(msg["mac"], msg["fields"])
+    panel = app_obj.apply_panel_fields(msg["mac"], msg["fields"])
     if panel is None:
         connection.send_error(msg["id"], "unknown", "no such panel")
         return
@@ -137,15 +137,15 @@ async def ws_set_panel(hass, connection, msg):
 @websocket_api.async_response
 async def ws_add_room(hass, connection, msg):
     """The room add — a REAL websocket command (the old app 405'd it)."""
-    cockpit = _app(hass)
-    if cockpit is None:
+    app_obj = _app(hass)
+    if app_obj is None:
         connection.send_error(msg["id"], "not_loaded", "NSPanel Core not started")
         return
     name = str(msg["name"]).strip()
     if not name or len(name) > 64:
         connection.send_error(msg["id"], "bad_name", "the room name is empty or too long")
         return
-    room = cockpit.add_room(name)  # P501: already a dict (the hub returns to_dict)
+    room = app_obj.add_room(name)  # P501: already a dict (the hub returns to_dict)
     connection.send_result(msg["id"], {"ok": True, "room": room})
 
 
@@ -155,11 +155,11 @@ async def ws_add_room(hass, connection, msg):
 })
 @callback
 def ws_get_panel_detail(hass, connection, msg):
-    cockpit = _app(hass)
-    if cockpit is None:
+    app_obj = _app(hass)
+    if app_obj is None:
         connection.send_error(msg["id"], "not_loaded", "NSPanel Core not started")
         return
-    detail = cockpit.panel_detail(msg["mac"])
+    detail = app_obj.panel_detail(msg["mac"])
     if not detail:
         connection.send_error(msg["id"], "unknown", "no such panel")
         return
@@ -172,11 +172,11 @@ def ws_get_panel_detail(hass, connection, msg):
 })
 @callback
 def ws_get_design(hass, connection, msg):
-    cockpit = _app(hass)
-    if cockpit is None:
+    app_obj = _app(hass)
+    if app_obj is None:
         connection.send_error(msg["id"], "not_loaded", "NSPanel Core not started")
         return
-    connection.send_result(msg["id"], {"design": cockpit.get_design(msg["mac"])})
+    connection.send_result(msg["id"], {"design": app_obj.get_design(msg["mac"])})
 
 
 @websocket_api.websocket_command({
@@ -185,12 +185,12 @@ def ws_get_design(hass, connection, msg):
 })
 @websocket_api.async_response
 async def ws_save_design(hass, connection, msg):
-    cockpit = _app(hass)
-    if cockpit is None:
+    app_obj = _app(hass)
+    if app_obj is None:
         connection.send_error(msg["id"], "not_loaded", "NSPanel Core not started")
         return
     try:
-        cockpit.save_design(msg["design"])
+        app_obj.save_design(msg["design"])
     except ValueError as err:
         connection.send_error(msg["id"], "bad_design", str(err))
         return
@@ -204,11 +204,11 @@ async def ws_save_design(hass, connection, msg):
 @websocket_api.async_response
 async def ws_delete_room(hass, connection, msg):
     """P502: the room delete — the panels unbind."""
-    cockpit = _app(hass)
-    if cockpit is None:
+    app_obj = _app(hass)
+    if app_obj is None:
         connection.send_error(msg["id"], "not_loaded", "NSPanel Core not started")
         return
-    ok = cockpit.delete_room(int(msg["room_id"]))
+    ok = app_obj.delete_room(int(msg["room_id"]))
     if not ok:
         connection.send_error(msg["id"], "unknown", "no such room")
         return
@@ -222,11 +222,11 @@ async def ws_delete_room(hass, connection, msg):
 @websocket_api.async_response
 async def ws_delete_panel(hass, connection, msg):
     """P502: the panel delete — the record is removed."""
-    cockpit = _app(hass)
-    if cockpit is None:
+    app_obj = _app(hass)
+    if app_obj is None:
         connection.send_error(msg["id"], "not_loaded", "NSPanel Core not started")
         return
-    ok = cockpit.delete_panel(msg["mac"])
+    ok = app_obj.delete_panel(msg["mac"])
     if not ok:
         connection.send_error(msg["id"], "unknown", "no such panel")
         return
@@ -239,13 +239,13 @@ async def ws_delete_panel(hass, connection, msg):
 @callback
 def ws_update_status(hass, connection, msg):
     """The update channels: the on-disk versions + the published probes."""
-    cockpit = _app(hass)
-    if cockpit is None:
+    app_obj = _app(hass)
+    if app_obj is None:
         connection.send_error(msg["id"], "not_loaded", "NSPanel Core not started")
         return
     import time as _t
     import urllib.request
-    channels = cockpit.update_channels()
+    channels = app_obj.update_channels()
     base = "https://github.com/ALeXXBody/NSPanelCore/releases/latest/download/"
     for name, asset in (("app", "app-manifest.json"), ("engine", "engine-manifest.json")):
         try:
@@ -266,11 +266,11 @@ def ws_update_status(hass, connection, msg):
 @websocket_api.async_response
 async def ws_studio_send(hass, connection, msg):
     """P505: the Studio's Send — the compile + the push (the explicit action)."""
-    cockpit = _app(hass)
-    if cockpit is None:
+    app_obj = _app(hass)
+    if app_obj is None:
         connection.send_error(msg["id"], "not_loaded", "NSPanel Core not started")
         return
-    result = await cockpit.send_to_panel(msg["mac"])
+    result = await app_obj.send_to_panel(msg["mac"])
     if result.get("ok"):
         connection.send_result(msg["id"], result)
     else:

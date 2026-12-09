@@ -164,13 +164,13 @@ class DownloadDataFileView(_PanelView):
 def _identified_panel(request, hass, kwargs=None):
     """P505: the panel identification — the explicit panel param first,
     then the requester's IP, then the hostname."""
-    cockpit_app = request.app["hass"].data["nspanel_core"]["app"]
+    app_from_hass = request.app["hass"].data["nspanel_core"]["app"]
     if kwargs and kwargs.get("panel"):
-        panel = cockpit_app.config.panel_by_mac(kwargs["panel"])
+        panel = app_from_hass.config.panel_by_mac(kwargs["panel"])
         if panel:
             return panel
     remote = request.remote
-    for q in cockpit_app.config.panels:
+    for q in app_from_hass.config.panels:
         if q.accepted and q.ip and q.ip == remote:
             return q
     return None
@@ -233,7 +233,7 @@ class ProvisionView(_PanelView):
                      "wipe the panel's settings",
                 status=409)
         # the panel stores its own config (its firmware handles it); the
-        # cockpit only validates and acknowledges
+        # the app only validates and acknowledges
         _LOGGER.info("Provision accepted for %s (the broker %s)",
                      request.remote, mqtt_server)
         return web.Response(text="Provisioned — the panel is rebooting "

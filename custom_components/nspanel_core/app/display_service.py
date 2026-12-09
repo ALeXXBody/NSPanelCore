@@ -41,9 +41,9 @@ def _cmd_topic(panel) -> str:
 class DisplayService:
     """The compile-and-send, the mirroring, the touch routing."""
 
-    def __init__(self, hass, cockpit) -> None:
+    def __init__(self, hass, app_obj) -> None:
         self.hass = hass
-        self.app = cockpit
+        self.app = app_obj
         self.maps: dict[str, dict] = {}
         self.page_ids: dict[str, list[int]] = {}
         self.delivered: dict[str, dict] = {}
@@ -68,7 +68,7 @@ class DisplayService:
 
         # the photos: the design pages' photo names -> the uploaded files
         photos_dir = os.path.join(self.hass.config.path(""),
-                                  "nspanel_cockpit_photos")
+                                  "nspanel_core_photos")
         photos = {}
         for page in design.get("pages", []):
             photo = str(page.get("photo", "") or "")
