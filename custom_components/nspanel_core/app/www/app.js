@@ -559,22 +559,19 @@ class NSPanelCoreApp extends HTMLElement {
             rgba(255,255,255,.015) 30%, transparent 44%,
             transparent 82%, rgba(255,255,255,.045) 100%); }
         /* the black glass surround (the measured: 93.8% x 57% at 3.5%/8.3%) */
-        nspanel-core-ui .stage-screen { position: absolute; left: 3.5%; top: 8.3%; width: 93.8%; height: 57%;
-          overflow: hidden; background: #07090c; border-radius: 2px;
-          box-shadow: inset 0 0 0 1px rgba(0,0,0,.85), inset 0 0 26px rgba(0,0,0,.5); }
+        /* the display: the dark window inset in the gray glass — the
+           measured active rect 77.6% x 53.3% at 11.1%/11.5% of the face */
+        nspanel-core-ui .stage-screen { position: absolute; left: 11.1%; top: 11.5%; width: 77.6%; height: 53.3%;
+          overflow: hidden; background: #0a1118; border-radius: 2px;
+          box-shadow: 0 0 0 1px rgba(0,0,0,.55), inset 0 0 18px rgba(0,0,0,.5); }
         nspanel-core-ui .stage-screen::after { content: ""; position: absolute; inset: 0; pointer-events: none;
-          background: linear-gradient(118deg, rgba(255,255,255,.10) 0%, rgba(255,255,255,.03) 24%, transparent 42%);
+          background: linear-gradient(118deg, rgba(255,255,255,.09) 0%, rgba(255,255,255,.025) 24%, transparent 42%);
           border-radius: inherit; }
-        /* the ACTIVE display area inside the glass — the measured 480x320
-           region: 83.7% x 91.6% of the glass at 6.9%/3.3% */
-        nspanel-core-ui .stage-active { position: absolute; left: 6.9%; top: 3.3%; width: 83.7%; height: 91.6%;
-          overflow: hidden; }
-        /* the 120-type: the portrait face (~0.5), the portrait screen
-           (the active 272x480), the buttons band at the bottom */
-        nspanel-core-ui .stage-device--us .stage-screen { left: 6%; top: 3.5%; width: 88%; height: 76%; }
-        nspanel-core-ui .stage-device--us .stage-active { left: 4%; top: 3%; width: 92%; height: 94%; }
+        nspanel-core-ui .stage-active { position: absolute; inset: 0; overflow: hidden; }
+        /* the 120-type: the portrait face, the portrait display window */
+        nspanel-core-ui .stage-device--us .stage-screen { left: 8%; top: 7%; width: 84%; height: 71%; }
         nspanel-core-ui .stage-usnote { position: absolute; inset: 0; display: grid; place-items: center;
-          color: var(--muted); font-size: 11px; text-align: center; padding: 0 10%; }
+          color: #9aa7b5; font-size: 11px; text-align: center; padding: 0 10%; }
         nspanel-core-ui .stage-pagebg { position: absolute; inset: 0; }
         nspanel-core-ui .stage-tiles { position: absolute; inset: 0; }
         nspanel-core-ui .stage-tiles .nsp-tile { position: absolute; border-radius: 6px; padding: 2% 2.5%;
