@@ -540,8 +540,8 @@ class NSPanelCoreApp extends HTMLElement {
            one continuous glass face (the screen AND the buttons sit under
            it), the lighter matte button band with the seams, the rim
            light on the edges, the reflection sweep across everything */
-        nspanel-core-ui .stage-device { position: relative; aspect-ratio: 0.97;
-          border-radius: 10px;
+        nspanel-core-ui .stage-device { position: relative; aspect-ratio: 1/1;
+          border-radius: 3.5% / 3.3%;
           background:
             linear-gradient(180deg, #212429 0%, #17191d 34%, #101216 78%, #0d0f12 100%);
           box-shadow:
@@ -550,7 +550,7 @@ class NSPanelCoreApp extends HTMLElement {
             inset 0 0 0 1px rgba(255,255,255,.09),
             inset 0 1px 0 rgba(255,255,255,.16),
             inset 0 -1px 0 rgba(0,0,0,.55); }
-        nspanel-core-ui .stage-device.stage-device--us { aspect-ratio: 1.5; border-radius: 8px; }
+        nspanel-core-ui .stage-device.stage-device--us { aspect-ratio: 0.5; border-radius: 12px; }
         nspanel-core-ui .stage-face { position: absolute; inset: 0; border-radius: inherit;
           background: radial-gradient(140% 100% at 28% -4%, rgba(255,255,255,.07), transparent 55%); }
         nspanel-core-ui .stage-glare { position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
@@ -558,13 +558,23 @@ class NSPanelCoreApp extends HTMLElement {
             rgba(255,255,255,.13) 0%, rgba(255,255,255,.06) 16%,
             rgba(255,255,255,.015) 30%, transparent 44%,
             transparent 82%, rgba(255,255,255,.045) 100%); }
-        nspanel-core-ui .stage-screen { position: absolute; left: 4%; top: 3.5%; width: 92%; height: 59.5%;
-          overflow: hidden; background: #0a0e13; border-radius: 3px;
-          box-shadow: 0 0 0 1px rgba(0,0,0,.85), inset 0 0 26px rgba(0,0,0,.55); }
+        /* the black glass surround (the measured: 93.8% x 57% at 3.5%/8.3%) */
+        nspanel-core-ui .stage-screen { position: absolute; left: 3.5%; top: 8.3%; width: 93.8%; height: 57%;
+          overflow: hidden; background: #07090c; border-radius: 2px;
+          box-shadow: inset 0 0 0 1px rgba(0,0,0,.85), inset 0 0 26px rgba(0,0,0,.5); }
         nspanel-core-ui .stage-screen::after { content: ""; position: absolute; inset: 0; pointer-events: none;
           background: linear-gradient(118deg, rgba(255,255,255,.10) 0%, rgba(255,255,255,.03) 24%, transparent 42%);
           border-radius: inherit; }
-        nspanel-core-ui .stage-device--us .stage-screen { left: 3%; top: 4%; width: 94%; height: 79.5%; }
+        /* the ACTIVE display area inside the glass — the measured 480x320
+           region: 83.7% x 91.6% of the glass at 6.9%/3.3% */
+        nspanel-core-ui .stage-active { position: absolute; left: 6.9%; top: 3.3%; width: 83.7%; height: 91.6%;
+          overflow: hidden; }
+        /* the 120-type: the portrait face (~0.5), the portrait screen
+           (the active 272x480), the buttons band at the bottom */
+        nspanel-core-ui .stage-device--us .stage-screen { left: 6%; top: 3.5%; width: 88%; height: 76%; }
+        nspanel-core-ui .stage-device--us .stage-active { left: 4%; top: 3%; width: 92%; height: 94%; }
+        nspanel-core-ui .stage-usnote { position: absolute; inset: 0; display: grid; place-items: center;
+          color: var(--muted); font-size: 11px; text-align: center; padding: 0 10%; }
         nspanel-core-ui .stage-pagebg { position: absolute; inset: 0; }
         nspanel-core-ui .stage-tiles { position: absolute; inset: 0; }
         nspanel-core-ui .stage-tiles .nsp-tile { position: absolute; border-radius: 6px; padding: 2% 2.5%;
@@ -575,16 +585,18 @@ class NSPanelCoreApp extends HTMLElement {
         nspanel-core-ui .stage-editoverlay { position: absolute; inset: 0; pointer-events: none; }
         /* the physical buttons: the lighter matte band, the seams, the
            rounded inner corners — like the real device */
-        nspanel-core-ui .stage-btn { position: absolute; top: 66.5%; height: 28%;
+        /* the buttons: the measured band 73.4%..94%, the halves with the
+           divider at 50.1% */
+        nspanel-core-ui .stage-btn { position: absolute; top: 73.4%; height: 20.6%;
           background: linear-gradient(180deg, #34383e 0%, #2b2e33 60%, #23262a 100%);
           cursor: pointer; transition: filter .12s, box-shadow .12s;
           box-shadow: inset 0 0 0 1px rgba(0,0,0,.4), inset 0 1px 0 rgba(255,255,255,.10); }
-        nspanel-core-ui .stage-btn1 { left: 3.4%; width: 46.1%; border-radius: 5px 0 0 7px; }
-        nspanel-core-ui .stage-btn2 { left: 50.5%; width: 46.1%; border-radius: 0 5px 7px 0;
+        nspanel-core-ui .stage-btn1 { left: 3.6%; width: 45.1%; border-radius: 4px 0 0 4px; }
+        nspanel-core-ui .stage-btn2 { left: 50.2%; width: 46.4%; border-radius: 0 4px 4px 0;
           border-left: 1px solid rgba(0,0,0,.55); }
         nspanel-core-ui .stage-btn:hover { filter: brightness(1.18);
           box-shadow: inset 0 0 0 1px rgba(0,0,0,.4), inset 0 0 22px color-mix(in oklab, var(--cyan) 12%, transparent); }
-        nspanel-core-ui .stage-device--us .stage-btn { top: 85.8%; height: 10.5%; }
+        nspanel-core-ui .stage-device--us .stage-btn { top: 81.5%; height: 12.5%; }
         nspanel-core-ui .studio { display: grid; grid-template-columns: 240px 1fr 300px; gap: 12px; align-items: start; }
         @media (max-width: 1100px) { nspanel-core-ui .studio { grid-template-columns: 1fr; } }
         nspanel-core-ui .pages-list .pg { display: flex; align-items: center; gap: 9px; padding: 9px 12px; border-radius: var(--radius-sm);
@@ -1151,10 +1163,13 @@ class NSPanelCoreApp extends HTMLElement {
           <div class="stage-glare"></div>
           ${page ? `
           <div class="stage-screen" id="stage_screen">
-            <div class="stage-pagebg" style="background:${pageBg}"></div>
-            <div class="stage-tiles">${tileHtml(mode === "preview")}</div>
-            ${mode === "customise" ? `<div class="stage-editoverlay"></div>` : ""}
-          </div>` : ""}
+            <div class="stage-active" id="stage_active">
+              <div class="stage-pagebg" style="background:${pageBg}"></div>
+              <div class="stage-tiles">${tileHtml(mode === "preview")}</div>
+              ${mode === "customise" ? `<div class="stage-editoverlay"></div>` : ""}
+            </div>
+          </div>
+          ${p.model === "us" ? `<div class="stage-usnote">The US pages are portrait (272×480) — the portrait kit is the next step; the EU design is shown here until then.</div>` : ""}` : ""}
           <div class="stage-btn stage-btn1" data-stagebtn="1" title="The physical button 1: ${p.button1_mode === "detached" ? ("detached → " + (p.button1_entity || "no entity")) : "follow relay 1"}"></div>
           <div class="stage-btn stage-btn2" data-stagebtn="2" title="The physical button 2: ${p.button2_mode === "detached" ? ("detached → " + (p.button2_entity || "no entity")) : "follow relay 2"}"></div>
         </div>
