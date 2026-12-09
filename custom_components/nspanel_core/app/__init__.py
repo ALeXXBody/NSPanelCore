@@ -1,4 +1,4 @@
-"""NSPanel Cockpit — the rewrite (P500).
+"""NSPanel Core — the rewrite (P500).
 
 The whole app, from zero, on the Home Climate architecture:
 

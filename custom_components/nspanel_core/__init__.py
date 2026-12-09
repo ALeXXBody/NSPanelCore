@@ -29,20 +29,20 @@ async def async_setup(hass: HomeAssistant, config) -> bool:
 async def async_setup_entry(hass: HomeAssistant, entry) -> bool:
     hass.data.setdefault(DOMAIN, {})
 
-    from .cockpit.hub import Cockpit
-    from .cockpit.panel import async_register_panel
-    from .cockpit.panel_protocol import async_register_protocol
-    from .cockpit.ws import async_setup_ws
+    from .app.hub import NSPanelCoreApp
+    from .app.panel import async_register_panel
+    from .app.panel_protocol import async_register_protocol
+    from .app.ws import async_setup_ws
 
-    cockpit = Cockpit(hass)
-    hass.data[DOMAIN]["cockpit"] = cockpit
+    app = NSPanelCoreApp(hass)
+    hass.data[DOMAIN]["app"] = app
     hass.data[f"{DOMAIN}_version"] = "1.0.0"
 
     await async_setup_ws(hass)
     await async_register_panel(hass)
     await async_register_protocol(hass)
     entry.async_on_unload(entry.add_update_listener(_reload))
-    hass.async_create_task(cockpit.async_start())
+    hass.async_create_task(app.async_start())
     _LOGGER.info("NSPanel Cockpit started (the rewrite, v%s)", "1.0.0")
     return True
 
@@ -52,9 +52,9 @@ async def _reload(hass: HomeAssistant, entry) -> None:
 
 
 async def async_unload_entry(hass: HomeAssistant, entry) -> bool:
-    cockpit = hass.data.get(DOMAIN, {}).get("cockpit")
-    if cockpit:
-        cockpit.stop()
+    app = hass.data.get(DOMAIN, {}).get("app")
+    if app:
+        app.stop()
     hass.data.pop(DOMAIN, None)
     try:
         await hass.async_remove_frontend_panel("nspanel-cockpit")

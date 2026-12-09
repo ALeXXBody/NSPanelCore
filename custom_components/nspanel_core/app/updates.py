@@ -1,4 +1,4 @@
-"""NSPanel Cockpit — the engine update channel.
+"""NSPanel Core — the engine update channel.
 
 P504 audit B5: the Updates view's engine button was DEAD (rendered with no
 handler). The engine update = the carried logic from the ledger (N5+N6):

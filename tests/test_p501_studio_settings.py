@@ -8,7 +8,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "custom_components"))
 
-from nspanel_core.cockpit.store import Panel  # noqa: E402
+from nspanel_core.app.store import Panel  # noqa: E402
 
 
 def test_the_settings_apply_with_validation():
@@ -52,8 +52,8 @@ def test_the_design_model_round_trips():
 
 
 def test_the_studio_view_has_the_entity_picker_and_the_preview():
-    js = (REPO / "custom_components" / "nspanel_core" / "cockpit" /
-          "www/cockpit.js").read_text()
+    js = (REPO / "custom_components" / "nspanel_core" / "app" /
+          "www/app.js").read_text()
     assert "entity_search" in js      # the picker
     assert "hass.states" in js        # the entities from HA directly
     assert "nsp-screen" in js         # the panel preview

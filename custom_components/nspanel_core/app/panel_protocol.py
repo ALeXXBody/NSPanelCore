@@ -1,4 +1,4 @@
-"""NSPanel Cockpit — the panel wire protocol (the HTTP the hardware speaks).
+"""NSPanel Core — the panel wire protocol (the HTTP the hardware speaks).
 
 THE CONTRACT WITH THE HARDWARE — carried from the ledger, with every past
 mistake fixed in place:
@@ -25,6 +25,8 @@ import pathlib
 from homeassistant.components.http import HomeAssistantView
 from homeassistant.core import HomeAssistant
 
+from . import display as display_mod
+
 _LOGGER = logging.getLogger(__name__)
 
 
@@ -41,7 +43,7 @@ def _fw_path(model: str, filename: str) -> str | None:
     return path if os.path.isfile(path) else None
 
 
-def _tft_path(region: str) -> str | None:
+def _tft_path(region: str, hass=None) -> str | None:
     """P504 audit B4: the engine lives OUTSIDE the component (N5) — at
     <config>/nspanel_core_engine/tft. The old path pointed inside the
     component (404s forever). The component fallback = the dev repos."""
@@ -49,17 +51,9 @@ def _tft_path(region: str) -> str | None:
         return None
     filename = "gui.tft" if region == "eu" else "gui_us.tft"
     candidates = []
-    try:
-        hass = None
-        # the runtime engine dir: <config>/nspanel_core_engine
-        import homeassistant.core as _ha
-        # resolved by the caller's hass-less path: use the config dir via
-        # the cockpit's known location — the engine dir lives next to the
-        # HA config. The component dir: <config>/custom_components/nspanel_core
-        cfg = os.path.dirname(os.path.dirname(_component_dir()))
-        candidates.append(os.path.join(cfg, "nspanel_core_engine", "tft", filename))
-    except Exception:  # noqa: BLE001
-        pass
+    if hass is not None:
+        candidates.append(os.path.join(hass.config.config_dir,
+                                       "nspanel_core_engine", "tft", filename))
     candidates.append(os.path.join(_component_dir(), "engine", "tft", filename))
     for path in candidates:
         if os.path.isfile(path):
@@ -92,14 +86,14 @@ class ChecksumFirmwareView(_PanelView):
     own build's md5."""
 
     url = "/checksum_firmware"
-    name = "nspanel_cockpit:ota:checksum_firmware"
+    name = "nspanel_core:ota:checksum_firmware"
 
     async def get(self, request, **kwargs):
         hass: HomeAssistant = request.app["hass"]
-        cockpit = hass.data["nspanel_cockpit"]["cockpit"]
+        app = hass.data["nspanel_core"]["app"]
         remote = request.remote
         identified = next(
-            (p for p in cockpit.config.panels
+            (p for p in app.config.panels
              if p.ip and p.ip == remote and p.family in ("nspanel_core", "special")
              and p.accepted),
             None)
@@ -124,14 +118,14 @@ class DownloadFirmwareView(_PanelView):
     """N3: the SAME rule as the checksum — the Special by default."""
 
     url = "/download_firmware"
-    name = "nspanel_cockpit:ota:download_firmware"
+    name = "nspanel_core:ota:download_firmware"
 
     async def get(self, request, **kwargs):
         hass: HomeAssistant = request.app["hass"]
-        cockpit = hass.data["nspanel_cockpit"]["cockpit"]
+        app = hass.data["nspanel_core"]["app"]
         remote = request.remote
         identified = next(
-            (p for p in cockpit.config.panels
+            (p for p in app.config.panels
              if p.ip and p.ip == remote and p.family in ("nspanel_core", "special")
              and p.accepted),
             None)
@@ -149,7 +143,7 @@ class DownloadFirmwareView(_PanelView):
 
 class ChecksumDataFileView(_PanelView):
     url = "/checksum_data_file"
-    name = "nspanel_cockpit:ota:checksum_data_file"
+    name = "nspanel_core:ota:checksum_data_file"
 
     async def get(self, request, **kwargs):
         path = _fw_path("sonoff", "data_file.bin")
@@ -159,7 +153,7 @@ class ChecksumDataFileView(_PanelView):
 
 class DownloadDataFileView(_PanelView):
     url = "/download_data_file"
-    name = "nspanel_cockpit:ota:download_data_file"
+    name = "nspanel_core:ota:download_data_file"
 
     async def get(self, request, **kwargs):
         path = _fw_path("sonoff", "data_file.bin")
@@ -167,23 +161,56 @@ class DownloadDataFileView(_PanelView):
         return web.FileResponse(path) if path else web.Response(status=404)
 
 
+def _identified_panel(request, hass, kwargs=None):
+    """P505: the panel identification — the explicit panel param first,
+    then the requester's IP, then the hostname."""
+    cockpit_app = request.app["hass"].data["nspanel_core"]["app"]
+    if kwargs and kwargs.get("panel"):
+        panel = cockpit_app.config.panel_by_mac(kwargs["panel"])
+        if panel:
+            return panel
+    remote = request.remote
+    for q in cockpit_app.config.panels:
+        if q.accepted and q.ip and q.ip == remote:
+            return q
+    return None
+
+
 class ChecksumTftView(_PanelView):
+    """P505: the per-panel TFT — the identified panel with a compiled
+    design gets ITS dashboard TFT; the others get the stock kit's."""
     url = "/checksum_tft_file_{region}"
-    name = "nspanel_cockpit:ota:checksum_tft"
+    name = "nspanel_core:ota:checksum_tft"
 
     async def get(self, request, **kwargs):
-        path = _tft_path(kwargs.get("region", "eu"))
         from aiohttp import web
+        app = request.app["hass"].data["nspanel_core"]["app"]
+        panel = _identified_panel(request, request.app["hass"], kwargs)
+        if panel:
+            own = os.path.join(display_mod.dashboards_dir(
+                request.app["hass"]), f"{panel.mac}.tft")
+            if os.path.isfile(own):
+                return web.Response(text=_md5_file(own))
+        path = _tft_path(kwargs.get("region", "eu"),
+                         request.app["hass"])
         return web.Response(text=_md5_file(path) if path else "")
 
 
 class DownloadTftView(_PanelView):
     url = "/download_tft_{region}"
-    name = "nspanel_cockpit:ota:download_tft"
+    name = "nspanel_core:ota:download_tft"
 
     async def get(self, request, **kwargs):
-        path = _tft_path(kwargs.get("region", "eu"))
         from aiohttp import web
+        app = request.app["hass"].data["nspanel_core"]["app"]
+        panel = _identified_panel(request, request.app["hass"], kwargs)
+        if panel:
+            own = os.path.join(display_mod.dashboards_dir(
+                request.app["hass"]), f"{panel.mac}.tft")
+            if os.path.isfile(own):
+                return web.FileResponse(own)
+        path = _tft_path(kwargs.get("region", "eu"),
+                         request.app["hass"])
         return web.FileResponse(path) if path else web.Response(status=404)
 
 
@@ -194,7 +221,7 @@ class ProvisionView(_PanelView):
     never happen again."""
 
     url = "/provision"
-    name = "nspanel_cockpit:ota:provision"
+    name = "nspanel_core:ota:provision"
 
     async def post(self, request, **kwargs):
         from aiohttp import web

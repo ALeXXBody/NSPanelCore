@@ -1,4 +1,4 @@
-"""NSPanel Cockpit — the store: the panels, the rooms, the settings.
+"""NSPanel Core — the store: the panels, the rooms, the settings.
 
 Migrated once from the old app's store (.storage/nspanel_core_config).
 """
@@ -17,6 +17,7 @@ _LOGGER = logging.getLogger(__name__)
 
 STORAGE_VERSION = 1
 OLD_STORAGE_KEY = "nspanel_core_config"
+STORAGE_KEY = "nspanel_core_app_config"
 
 
 @dataclass
@@ -97,7 +98,7 @@ class Room:
 
 
 @dataclass
-class CockpitConfig:
+class AppConfig:
     panels: list[Panel] = field(default_factory=list)
     rooms: list[Room] = field(default_factory=list)
     next_id: int = 1
@@ -130,13 +131,13 @@ class CockpitConfig:
         return False
 
 
-class CockpitStore:
+class AppStore:
     """The config store + the one-time migration from the old app."""
 
     def __init__(self, hass, config) -> None:
         self.hass = hass
         self.config = config
-        self._store = Store(hass, STORAGE_VERSION, f"{DOMAIN}_config")
+        self._store = Store(hass, STORAGE_VERSION, STORAGE_KEY)
 
     async def async_load(self) -> None:
         raw = await self._store.async_load()

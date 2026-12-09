@@ -1,4 +1,4 @@
-"""NSPanel Cockpit — the cockpit hub: the state, the events, the actions.
+"""NSPanel Core — the cockpit hub: the state, the events, the actions.
 
 One object the websocket layer talks to. The UI never touches the
 manager/internals — only this snapshot/subscription surface.
@@ -13,16 +13,16 @@ from homeassistant.core import callback
 
 from ..const import DOMAIN
 from .discovery import Discovery
-from .store import CockpitConfig, CockpitStore
+from .store import AppConfig, AppStore, STORAGE_KEY
 
 _LOGGER = logging.getLogger(__name__)
 
 
-class Cockpit:
+class NSPanelCoreApp:
     def __init__(self, hass) -> None:
         self.hass = hass
-        self.config = CockpitConfig()
-        self.config_store = CockpitStore(hass, self.config)
+        self.config = AppConfig()
+        self.config_store = AppStore(hass, self.config)
         self.discovery = Discovery(self)
         self.unsubs: list = []
         self._subscribers: dict[int, callable] = {}
@@ -30,6 +30,10 @@ class Cockpit:
         # P501: the per-panel live state (the hardware telemetry) + the logs
         self.status_data: dict[str, dict] = {}
         self.logs: dict[str, list] = {}
+        # P505: the display service (the compile/send/mirror/touch) — the
+        # designs loaded FIRST, then the service (the delivered map)
+        from .display_service import DisplayService
+        self.display_service = DisplayService(hass, self)
         # P501: the dashboard designs (the studio) — the store file
         self.designs: dict[str, dict] = {}
         self._design_store = None
@@ -39,14 +43,14 @@ class Cockpit:
     async def async_start(self) -> None:
         await self.config_store.async_load()
         from homeassistant.helpers.storage import Store
-        self._design_store = Store(self.hass, 1, f"{DOMAIN}_designs")
+        self._design_store = Store(self.hass, 1, STORAGE_KEY + "_designs")
         raw = await self._design_store.async_load()
         if raw:
             self.designs = raw.get("designs", {})
         from .mqtt import async_subscribe_panels
         await async_subscribe_panels(self.hass, self)
         await self.discovery.start()
-        _LOGGER.info("Cockpit started: %s panels, %s rooms",
+        _LOGGER.info("NSPanel Core started: %s panels, %s rooms",
                      len(self.config.panels), len(self.config.rooms))
 
     def stop(self) -> None:
@@ -78,7 +82,7 @@ class Cockpit:
             try:
                 fwd(data)
             except Exception:  # noqa: BLE001
-                _LOGGER.exception("the cockpit push failed")
+                _LOGGER.exception("the app push failed")
 
     # -- the identity + the status ---------------------------------------
 
@@ -120,7 +124,7 @@ class Cockpit:
     # -- the designs (the studio) ----------------------------------------
 
     def get_design(self, mac: str) -> dict:
-        return self.designs.get(mac, {"mac": mac, "pages": [], "items": []})
+        return self.designs.get(mac, {"mac": mac, "pages": [], "tiles_note": "the tiles live in the pages"})
 
     def save_design(self, design: dict) -> None:
         mac = str(design.get("mac", ""))
@@ -133,8 +137,15 @@ class Cockpit:
             raise ValueError("max 6 dashboard pages (the panel's menu is 3x2)")
         names = set()
         for pg in pages:
-            if not isinstance(pg, dict) or not isinstance(pg.get("name"), str) or not pg["name"]:
-                raise ValueError("a page is missing its name")
+            if not isinstance(pg, dict):
+                raise ValueError("a page is not an object")
+            # P505: the name auto-generated from the title when absent —
+            # the UI designs carry the titles (the user's words), the
+            # internal name derives from them.
+            if not isinstance(pg.get("name"), str) or not pg["name"]:
+                title = str(pg.get("title", "")).strip().lower()
+                slug = "".join(c if c.isalnum() or c == "_" else "_" for c in title)[:14]
+                pg["name"] = slug or f"page_{len(names) + 1}"
             if pg["name"] in names:
                 raise ValueError(f"the duplicate page name {pg['name']}")
             names.add(pg["name"])
@@ -150,7 +161,7 @@ class Cockpit:
         # design store (the saves must always work)
         from homeassistant.helpers.storage import Store
         if self._design_store is None:
-            self._design_store = Store(self.hass, 1, f"{DOMAIN}_designs")
+            self._design_store = Store(self.hass, 1, STORAGE_KEY + "_designs")
 
         async def _persist():
             await self._design_store.async_save({"designs": self.designs})
@@ -187,20 +198,19 @@ class Cockpit:
         mac = (mac or "").lower().strip()
         panel = self.config.panel_by_mac(mac)
         if panel is None:
-            # the discovered entry: adopt it
+            # P505: the accept CREATES the panel record — the discovered
+            # entry when one exists, otherwise from the user's input
+            # directly (the explicit action: the user typed the name).
+            from .store import Panel
             entry = self.discovery.found.get(f"esphome:{mac}") or next(
                 (e for e in self.discovery.found.values()
                  if e["node"].lower() == mac), None)
-            if entry is None:
-                return None
-            panel = self.config_store.config.__class__ and None
-            from .store import Panel
             panel = Panel(
-                mac=mac or entry["node"].lower(),
-                name=name or entry["node"],
-                hostname=entry["node"],
-                family=entry.get("family", "esphome"),
-                version=entry.get("version", ""),
+                mac=mac,
+                name=name or (entry["node"] if entry else mac),
+                hostname=entry["node"] if entry else mac,
+                family=entry.get("family", "nspanel_core") if entry else "nspanel_core",
+                version=entry.get("version", "") if entry else "",
                 accepted=True,
             )
             self.config.panels.append(panel)
@@ -263,6 +273,10 @@ class Cockpit:
             self.hass.async_create_task(self.config_store.async_save())
             self.emit({"kind": "panels_changed"})
         return panel
+
+    async def send_to_panel(self, mac: str) -> dict:
+        """P505: the Studio's Send — the explicit action."""
+        return await self.display_service.async_send_to_panel(mac)
 
     def add_room(self, name: str) -> dict:
         from .store import Room

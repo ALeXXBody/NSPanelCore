@@ -19,16 +19,16 @@ from homeassistant.core import HomeAssistant
 
 _LOGGER = logging.getLogger(__name__)
 
-_PANEL_REGISTERED = "nspanel_cockpit_panel_registered"
-_STATIC_REGISTERED = "nspanel_cockpit_static_registered"
+_PANEL_REGISTERED = "nspanel_core_panel_registered"
+_STATIC_REGISTERED = "nspanel_core_static_registered"
 
 WWW_DIR = pathlib.Path(__file__).parent / "www"
-PANEL_JS = "cockpit.js"
-PANEL_STATIC_URL = "/nspanel_cockpit_static"
+PANEL_JS = "app.js"
+PANEL_STATIC_URL = "/nspanel_core_static"
 PANEL_URL_PATH = "nspanel-core"
 PANEL_TITLE = "NSPanel Core"
 PANEL_ICON = "mdi:monitor-dashboard"
-PANEL_WEBCOMPONENT = "nspanel-core-app"
+PANEL_WEBCOMPONENT = "nspanel-core-ui"
 
 
 async def async_register_panel(hass: HomeAssistant) -> None:
@@ -82,7 +82,7 @@ async def async_register_panel(hass: HomeAssistant) -> None:
         module_url=module_url,
         embed_iframe=False,
         require_admin=False,
-        config={"domain": "nspanel_cockpit"},
+        config={"domain": "nspanel_core"},
     )
     hass.data[_PANEL_REGISTERED] = True
     _LOGGER.info("Registered the sidebar panel at /%s", PANEL_URL_PATH)

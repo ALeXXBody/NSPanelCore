@@ -1,4 +1,4 @@
-"""NSPanel Cockpit — the discovery: the mDNS + the MQTT presence.
+"""NSPanel Core — the discovery: the mDNS + the MQTT presence.
 
 N1 (P412): an accepted panel NEVER re-appears in the discovery, and the
 accept removes the entry. The filter is the device's OWN declared
@@ -18,8 +18,8 @@ _LOGGER = logging.getLogger(__name__)
 class Discovery:
     """The unprovisioned/foreign panels the cockpit can accept."""
 
-    def __init__(self, cockpit) -> None:
-        self.cockpit = cockpit
+    def __init__(self, app) -> None:
+        self.app = app
         self.found: dict[str, dict] = {}
 
     async def start(self) -> None:
@@ -27,14 +27,14 @@ class Discovery:
         async_get_instance + the sync ServiceBrowser in the executor."""
         try:
             from homeassistant.components.zeroconf import async_get_instance
-            zc = await async_get_instance(self.cockpit.hass)
+            zc = await async_get_instance(self.app.hass)
         except Exception:  # noqa: BLE001 — zeroconf not available: no discovery
-            _LOGGER.warning("Cockpit: zeroconf unavailable — the discovery "
+            _LOGGER.warning("NSPanel Core: zeroconf unavailable — the discovery "
                             "is off")
             return
         from zeroconf import ServiceBrowser
 
-        cockpit = self.cockpit
+        app = self.app
 
         class _L:
             def add_service(self, zc_, type_, name):
@@ -42,15 +42,15 @@ class Discovery:
                     info = zc_.get_service_info(type_, name, timeout=2000)
                 except Exception:  # noqa: BLE001
                     info = None
-                Discovery._on_mdns(cockpit, name, info)
+                Discovery._on_mdns(app, name, info)
 
             def update_service(self, zc_, type_, name):
                 self.add_service(zc_, type_, name)
 
-        browser = await self.cockpit.hass.async_add_executor_job(
+        browser = await self.app.hass.async_add_executor_job(
             ServiceBrowser, zc, MDNS_ESPHOME, _L())
-        self.cockpit.unsubs.append(browser)
-        _LOGGER.info("Cockpit discovery running on %s", MDNS_ESPHOME)
+        self.app.unsubs.append(browser)
+        _LOGGER.info("NSPanel Core discovery running on %s", MDNS_ESPHOME)
 
     @staticmethod
     def _on_mdns(cockpit, name: str, info) -> None:
@@ -58,7 +58,7 @@ class Discovery:
         if not node:
             return
         # N1: an accepted panel NEVER re-appears
-        if cockpit.config.is_accepted_identity(node):
+        if app.config.is_accepted_identity(node):
             return
         # the device's OWN declared project (the mDNS TXT record)
         props = getattr(info, "properties", None) or {}
@@ -75,9 +75,9 @@ class Discovery:
             "version": version,
             "family": "esphome",
         }
-        if self_entry := cockpit.discovery.found.get(key):
+        if self_entry := app.discovery.found.get(key):
             self_entry.update(entry)
         else:
-            cockpit.discovery.found[key] = entry
-            cockpit.emit({"kind": "discovered", "panel": entry})
-            _LOGGER.info("Cockpit: NSPanel discovered (%s, %s)", node, project)
+            app.discovery.found[key] = entry
+            app.emit({"kind": "discovered", "panel": entry})
+            _LOGGER.info("NSPanel Core: NSPanel discovered (%s, %s)", node, project)

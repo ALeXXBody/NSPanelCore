@@ -88,6 +88,11 @@ class NSPanelCoreApp extends HTMLElement {
     });
     this._paint();
   }
+  _sendToPanel() {
+    this._ws({ type: "nspanel_core/studio_send", mac: this._designMac })
+      .then((r) => { this._status = "sent — " + (r.pages || "?") + " pages, the panel is updating"; this._paint(); })
+      .catch((e) => { this._status = "the send failed: " + (e.message || e); this._paint(); });
+  }
   _saveDesign() {
     this._ws({ type: "nspanel_core/save_design", design: this._design })
       .then(() => { this._status = "the design saved"; this._paint(); })
@@ -347,6 +352,8 @@ class NSPanelCoreApp extends HTMLElement {
         }
       });
     });
+    const sendBtn = root.querySelector("#studio_send");
+    if (sendBtn) sendBtn.addEventListener("click", () => this._sendToPanel());
     const saveD = root.querySelector("#design_save");
     if (saveD) saveD.addEventListener("click", () => this._saveDesign());
     const pageAdd = root.querySelector("#page_add");
@@ -499,7 +506,10 @@ class NSPanelCoreApp extends HTMLElement {
         <div class="row">
           <div><div class="name">The dashboard design — ${this._designMac}</div>
           <div class="meta">The pages become the panel's screens. The tiles bind to your Home Assistant entities.</div></div>
-          <button class="btn primary" id="design_save">Save design</button>
+          <div class="btns">
+            <button class="btn" id="design_save">Save design</button>
+            <button class="btn primary" id="studio_send">Send to panel</button>
+          </div>
         </div>
       </div>
       <div class="studio">

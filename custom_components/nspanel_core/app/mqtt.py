@@ -1,4 +1,4 @@
-"""NSPanel Cockpit — the MQTT layer: HA's mqtt integration only.
+"""NSPanel Core — the MQTT layer: HA's mqtt integration only.
 
 The app never holds broker credentials: the connection comes from HA's
 own mqtt config. Subscriptions: the panels' status/log + the discovery
@@ -20,7 +20,7 @@ async def async_subscribe_panels(hass, cockpit) -> None:
     """The degraded-safe: without a configured broker the cockpit still runs
     (the panels' flows wait for the broker — the P393 lesson carried)."""
     if not await mqtt.async_wait_for_mqtt_client(hass):
-        _LOGGER.warning("Cockpit: no MQTT broker — the panels' flows wait "
+        _LOGGER.warning("NSPanel Core: no MQTT broker — the panels' flows wait "
                         "until one is configured")
         return
     """The status/log subscriptions for every accepted panel mac + the
@@ -42,9 +42,9 @@ async def async_subscribe_panels(hass, cockpit) -> None:
         if not isinstance(data, dict) or data.get("command") != "register_request":
             return
         ident = parts[1]
-        panel = cockpit.resolve_identity(ident)
+        panel = app.resolve_identity(ident)
         if panel is None or not panel.accepted:
-            _LOGGER.info("Cockpit: the register_request from %s — not an "
+            _LOGGER.info("NSPanel Core: the register_request from %s — not an "
                          "accepted panel, ignoring", ident)
             return
         # P504 audit B3: the address the panel re-points to MUST be the HA
@@ -53,8 +53,8 @@ async def async_subscribe_panels(hass, cockpit) -> None:
         # the firmware).
         address = ""
         try:
-            address = cockpit.hass.config.internal_url or \
-                      cockpit.hass.config.external_url or ""
+            address = app.hass.config.internal_url or \
+                      app.hass.config.external_url or ""
         except Exception:  # noqa: BLE001
             pass
         if address:
@@ -67,7 +67,7 @@ async def async_subscribe_panels(hass, cockpit) -> None:
         reply = json.dumps({"command": "register_accept",
                             "address": address, "port": port})
         await mqtt.async_publish(hass, msg.topic, reply, 0, False)
-        _LOGGER.info("Cockpit: the register_accept sent to %s", ident)
+        _LOGGER.info("NSPanel Core: the register_accept sent to %s", ident)
 
     async def _on_status(msg):
         # nspanel/<mac or hostname>/status — find the panel, update the
@@ -76,7 +76,7 @@ async def async_subscribe_panels(hass, cockpit) -> None:
         if len(parts) < 3:
             return
         ident = parts[1]
-        panel = cockpit.resolve_identity(ident)
+        panel = app.resolve_identity(ident)
         if panel is None:
             return
         try:
@@ -94,13 +94,13 @@ async def async_subscribe_panels(hass, cockpit) -> None:
             panel.fw_md5 = str(data["md5_firmware"])
         if data.get("ip"):
             panel.ip = str(data["ip"])
-        cockpit.push_status(panel, data)
+        app.push_status(panel, data)
 
     async def _on_log(msg):
         parts = msg.topic.split("/")
         if len(parts) < 3:
             return
-        cockpit.push_log(parts[1], str(msg.payload))
+        app.push_log(parts[1], str(msg.payload))
 
     unsub_status = await mqtt.async_subscribe(
         hass, "nspanel/+/status", _on_status, 0)
@@ -108,7 +108,33 @@ async def async_subscribe_panels(hass, cockpit) -> None:
         hass, "nspanel/+/log", _on_log, 0)
     unsub_cmd = await mqtt.async_subscribe(
         hass, "nspanel/+/command", _on_command, 0)
-    cockpit.unsubs.extend([unsub_status, unsub_log, unsub_cmd])
+
+    async def _on_touch(msg):
+        """The panel's touch: {"page":N,"component":N,"event":N} ->
+        the display service's routing."""
+        parts = msg.topic.split("/")
+        if len(parts) < 3:
+            return
+        panel = app.resolve_identity(parts[1])
+        if panel is None:
+            return
+        try:
+            data = json.loads(msg.payload)
+        except (ValueError, TypeError):
+            return
+        display_service = app.display_service
+        if display_service:
+            display_service.on_touch(panel.mac, data.get("page", -1),
+                                     data.get("component", -1),
+                                     data.get("event", -1))
+
+    unsub_touch = await mqtt.async_subscribe(
+        hass, "nspanel/+/touch", _on_touch, 0)
+    cockpit.unsubs.extend([unsub_status, unsub_log, unsub_cmd, unsub_touch])
+
+
+async def async_send_raw(hass, topic: str, payload: str) -> None:
+    await mqtt.async_publish(hass, topic, payload, 0, False)
 
 
 async def async_send_command(hass, mac: str, command: str) -> None:
