@@ -309,9 +309,14 @@ class NSPanelCoreApp extends HTMLElement {
     }).catch(() => { this._updates = null; this._paint(); });
   }
   _updateEngine() {
+    this._status = "updating the engine…"; this._paint();
     this._ws({ type: "nspanel_core/update_engine" })
-      .then((r) => { this._status = "the engine updated to " + (r.version || "?"); this._loadUpdates(); })
-      .catch((e) => { this._status = "the engine update failed: " + (e.message || e); this._loadUpdates(); });
+      .then((r) => {
+        this._status = r.ok ? "the engine updated to " + (r.version || "?")
+          : "the engine update failed: " + (r.error || "unknown");
+        this._loadUpdates(); this._paint();
+      })
+      .catch((e) => { this._status = "the engine update failed: " + (e.message || e); this._loadUpdates(); this._paint(); });
   }
   _packTiles(tiles) {
     // P549: the CARRY-AWARE windowing — the exact mirror of display.py's

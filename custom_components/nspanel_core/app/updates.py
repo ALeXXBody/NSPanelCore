@@ -75,9 +75,11 @@ def update_engine(hass) -> dict:
         os.makedirs(staging)
         with zipfile.ZipFile(tmp_zip.name) as zf:
             # P555: the zip-slip — no member escapes the staging dir
+            import pathlib as _p
+            _staging = _p.Path(staging)
             for member in zf.namelist():
-                dest = (staging / member).resolve()
-                if not str(dest).startswith(str(staging.resolve())):
+                dest = (_staging / member).resolve()
+                if not str(dest).startswith(str(_staging.resolve())):
                     raise ValueError(f"the zip member escapes: {member}")
             zf.extractall(staging)
 

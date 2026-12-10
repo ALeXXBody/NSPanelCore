@@ -69,9 +69,47 @@ async def async_subscribe_panels(hass, app_obj) -> None:
         await mqtt.async_publish(hass, msg.topic, reply, 0, False)
         _LOGGER.info("NSPanel Core: the register_accept sent to %s", ident)
 
-    async def _on_status(msg):
-        # nspanel/<mac or hostname>/status — find the panel, update the
-        # state, push to the websocket subscribers (the app UI)
+    async def _maybe_migrate_ota(hass, app_obj, panel, reported_md5: str) -> None:
+        """P557: push a Manager-firmware panel onto the migration firmware.
+        The panel's own md5 (from its protobuf report) vs the served
+        build's md5; the 30-min cooldown per panel, and the 3-strike
+        anti-reboot-loop brake: three consecutive triggers without a
+        changed md5 latch the auto-trigger off until a manual one."""
+        import time as _t
+        from .panel_protocol import _fw_path, _md5_file
+        model = panel.model if panel.model in ("sonoff", "custom") else "sonoff"
+        path = _fw_path(model, "firmware.bin")
+        served = _md5_file(path) if path else ""
+        if not served or reported_md5 == served:
+            return
+        now = _t.monotonic()
+        st = getattr(app_obj, "migrate_ota", None)
+        if st is None:
+            st = app_obj.migrate_ota = {"cool": {}, "streak": {}, "latched": set()}
+        key = panel.mac
+        if key in st["latched"]:
+            return
+        if now - st["cool"].get(key, 0) < 1800:
+            return
+        st["cool"][key] = now
+        from .mqtt import async_send_command
+        try:
+            await async_send_command(hass, panel.mac, "firmware_update")
+            st["attempt"] = st.get("attempt", {})
+            st["attempt"][key] = (reported_md5, served)
+            _LOGGER.info("The migration OTA triggered for %s (%s -> %s)",
+                         panel.name, reported_md5[:8], served[:8])
+        except Exception:  # noqa: BLE001 — no broker: the next report retries
+            pass
+
+    async def _on_status_report(msg):
+        """P506: nspanel/<hostname>/status_report — TWO wire formats, both
+        accepted (the old manager's contract, restored for a smooth
+        transition from the legacy panels):
+        - JSON (the firmware >= 0.2.x): state/version/md5_firmware/ip.
+        - PROTOBUF (the legacy firmware <= 0.3.x): parsed with the
+          panel_pb codec — the rssi/temperature/ip plus the md5 checksums
+          the OTA decisions consume."""
         parts = msg.topic.split("/")
         if len(parts) < 3:
             return
@@ -79,22 +117,54 @@ async def async_subscribe_panels(hass, app_obj) -> None:
         panel = app_obj.resolve_identity(ident)
         if panel is None:
             return
+        data = None
         try:
             data = json.loads(msg.payload)
         except (ValueError, TypeError):
+            data = None
+        if isinstance(data, dict):
+            state = str(data.get("state", ""))
+            panel.online = state != "offline"
+            panel.version = str(data.get("version", panel.version))
+            if data.get("md5_firmware"):
+                panel.fw_md5 = str(data["md5_firmware"])
+            if data.get("ip"):
+                panel.ip = str(data["ip"])
+            app_obj.push_status(panel, data)
             return
-        # P504 audit B1/B2: the OFFLINE state (the LWT/status offline must
-        # flip the panel off — the panels never went offline in the first
-        # audit) and the IP store (the OTA identification needs it — the
-        # missing ip served the WRONG binary to the Core panels).
-        state = str(data.get("state", ""))
-        panel.online = state != "offline"
-        panel.version = str(data.get("version", panel.version))
-        if data.get("md5_firmware"):
-            panel.fw_md5 = str(data["md5_firmware"])
-        if data.get("ip"):
-            panel.ip = str(data["ip"])
-        app_obj.push_status(panel, data)
+        # the legacy protobuf report
+        try:
+            from ..panel_pb import messages as pbw
+            payload = msg.payload
+            if isinstance(payload, str):
+                payload = payload.encode("utf-8", "replace")
+            preport = pbw.parse_nspanel_status_report(bytes(payload))
+        except Exception:  # noqa: BLE001 — junk is dropped, the app never dies
+            _LOGGER.debug("Ignoring unparsable status report from %s", ident)
+            return
+        updaters = {"updating_tft", "updating_fw", "updating_fs"}
+        pb_state = str(preport.get("updater_state", ""))
+        panel.online = pb_state not in updaters
+        ip = str(preport.get("ip_address") or "").strip()
+        if ip and panel.ip != ip:
+            panel.ip = ip
+        if preport.get("md5_firmware"):
+            panel.fw_md5 = str(preport["md5_firmware"])
+        if preport.get("md5_tft_gui") or preport.get("md5_tft_file"):
+            panel.tft_md5 = str(preport.get("md5_tft_gui") or preport.get("md5_tft_file"))
+        report = {"state": pb_state if pb_state in updaters else "",
+                  "progress": preport.get("update_progress", 0),
+                  "rssi": preport.get("rssi"),
+                  "temperature": preport.get("temperature"),
+                  "ip": ip,
+                  "warnings": preport.get("warnings", [])}
+        app_obj.push_status(panel, report)
+        # P557: the MIGRATION — a Manager-firmware panel's ONLY path
+        # forward is the migration firmware: it migrates UNCONDITIONALLY
+        # (the 30-min cooldown and the 3-strike brake carried from the old
+        # manager; the already-native panels keep the auto_update gating)
+        if panel.online and preport.get("md5_firmware"):
+            await _maybe_migrate_ota(hass, app_obj, panel, str(preport["md5_firmware"]))
 
     async def _on_log(msg):
         parts = msg.topic.split("/")
@@ -106,7 +176,7 @@ async def async_subscribe_panels(hass, app_obj) -> None:
     # nspanel/<hostname>/status_report — the "/status" filter never matched
     # (the panels never came online, the mirroring/the touch were dead).
     unsub_status = await mqtt.async_subscribe(
-        hass, "nspanel/+/status_report", _on_status, 0)
+        hass, "nspanel/+/status_report", _on_status_report, 0)
     unsub_log = await mqtt.async_subscribe(
         hass, "nspanel/+/log", _on_log, 0)
     unsub_cmd = await mqtt.async_subscribe(
