@@ -12,6 +12,7 @@ The wire contract (the panels' own protocol, unchanged):
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
@@ -41,6 +42,10 @@ def _cmd_topic(panel) -> str:
 class DisplayService:
     """The compile-and-send, the mirroring, the touch routing."""
 
+    # P555: one compile at a time — concurrent Sends spawn parallel
+    # nxwright subprocesses (a memory-pressure DoS from the ws)
+    _COMPILE_SEM = asyncio.Semaphore(1)
+
     def __init__(self, hass, app_obj) -> None:
         self.hass = hass
         self.app = app_obj
@@ -48,6 +53,7 @@ class DisplayService:
         self.page_ids: dict[str, list[int]] = {}
         self.delivered: dict[str, dict] = {}
         self.capabilities: dict[str, dict] = {}  # P550: mac -> {global tile idx: cap}
+        self.panel_page: dict[str, int] = {}  # P555: mac -> the last touch's page id
         self._unsub_state = None
 
     # -- P550: the entity capabilities ------------------------------------
@@ -126,6 +132,36 @@ class DisplayService:
             if os.path.isfile(src):
                 photos[ss_photo] = src
 
+        async with self._COMPILE_SEM:
+            page_names = await self._generate_and_compile(design, photos, kit, panel, mac)
+
+        # the map: the delivered design + the component addressing
+        self.maps[mac] = display.build_component_map(
+            os.path.join(tempfile.gettempdir(), "nspgen"),
+            page_names) if False else self._build_map_from_design(
+                design, page_names, capabilities=self.capabilities.get(mac))
+        # the swipe walk = the dash WINDOWS only (the control pages are
+        # reached by the press, not the swipe)
+        self.page_ids[mac] = [m["page_id"] for m in self.maps[mac].values()
+                              if "controls" not in m]
+        self.delivered[mac] = design
+
+        # the touch routing against the DELIVERED design
+        self._start_state_listener()
+
+        # the dash page map + the tft_update: the panel pulls ITS tft
+        import json as _json
+        await self._publish_cmd(
+            panel, _json.dumps({"command": "dash_map",
+                                "pages": self.page_ids[mac]}))
+        await self._publish_cmd(panel, _json.dumps({"command": "tft_update"}))
+        _LOGGER.info("The dashboard sent to %s: %s pages, the tft_update "
+                     "published", panel.name, len(page_names))
+        return {"ok": True, "pages": len(page_names)}
+
+
+    async def _generate_and_compile(self, design, photos, kit, panel, mac) -> list[str]:
+        """P555: the generate + the compile under the semaphore."""
         with tempfile.TemporaryDirectory(prefix="nspgen") as tmp:
             project = os.path.join(tmp, "project")
             # P522b: the compiled screensaver page carries the SAME clock/
@@ -156,30 +192,8 @@ class DisplayService:
                                    f"{mac}.tft")
             await self.hass.async_add_executor_job(
                 display.compile_project, self.hass, project, out_tft)
+            return page_names
 
-        # the map: the delivered design + the component addressing
-        self.maps[mac] = display.build_component_map(
-            os.path.join(tempfile.gettempdir(), "nspgen"),
-            page_names) if False else self._build_map_from_design(
-                design, page_names, capabilities=self.capabilities.get(mac))
-        # the swipe walk = the dash WINDOWS only (the control pages are
-        # reached by the press, not the swipe)
-        self.page_ids[mac] = [m["page_id"] for m in self.maps[mac].values()
-                              if "controls" not in m]
-        self.delivered[mac] = design
-
-        # the touch routing against the DELIVERED design
-        self._start_state_listener()
-
-        # the dash page map + the tft_update: the panel pulls ITS tft
-        import json as _json
-        await self._publish_cmd(
-            panel, _json.dumps({"command": "dash_map",
-                                "pages": self.page_ids[mac]}))
-        await self._publish_cmd(panel, _json.dumps({"command": "tft_update"}))
-        _LOGGER.info("The dashboard sent to %s: %s pages, the tft_update "
-                     "published", panel.name, len(page_names))
-        return {"ok": True, "pages": len(page_names)}
 
     def _build_map_from_design(self, design: dict, page_names: list[str],
                                capabilities: dict | None = None) -> dict:
@@ -263,45 +277,61 @@ class DisplayService:
                 panel = self.app.config.panel_by_mac(mac)
                 if panel is None or not panel.online:
                     continue
-                for page in design.get("pages", []):
-                    for ti, tile in enumerate(page.get("tiles", [])):
+                # P555: the statements address the CURRENT page's objects —
+                # b1/t2 mean the tile on a dash window and the POWER/state
+                # on a control page. Gate everything on the page the panel
+                # last touched, or the writes corrupt whichever page is up.
+                cur_page = self.panel_page.get(mac)
+                page_ids = {m.get("page_id"): n for n, m in
+                            (self.maps.get(mac) or {}).items()}
+                cur_name = page_ids.get(cur_page)
+                for pg in design.get("pages", []):
+                    for ti, tile in enumerate(pg.get("tiles", [])):
                         if tile.get("entity_id") != entity_id:
+                            continue
+                        if cur_name is None or not cur_name.startswith("dash_"):
                             continue
                         stmt = self._item_statement(tile, new_state)
                         if stmt:
                             self.hass.async_create_task(
                                 self._publish_cmd(panel, json.dumps(
                                     {"command": "dash", "payload": stmt})))
-                # P550: the CONTROL page values — live while the panel is on
-                # the page (the writes address the current page; harmless
-                # elsewhere)
-                cap = self.capabilities.get(mac, {}).get(
-                    next((gi for gi, t in enumerate(page.get("tiles", []))
-                          if t.get("entity_id") == entity_id), None))
-                if cap:
-                    for stmt in display.ctl_value_statements(cap, new_state):
-                        self.hass.async_create_task(
-                            self._publish_cmd(panel, json.dumps(
-                                {"command": "dash", "payload": stmt})))
+                # the CONTROL page values — only while the panel sits on
+                # THAT control page (the values refresh at the open too)
+                if cur_name and cur_name.startswith("ctl_"):
+                    gi = next((g for g, t in enumerate(
+                        design.get("pages", [{}])[0].get("tiles", []))
+                        if t.get("entity_id") == entity_id), None)
+                    cap = self.capabilities.get(mac, {}).get(gi)
+                    ctl_of_cap = f"ctl_{gi + 1}" if gi is not None else None
+                    if cap and ctl_of_cap == cur_name:
+                        for stmt in display.ctl_value_statements(cap, new_state):
+                            self.hass.async_create_task(
+                                self._publish_cmd(panel, json.dumps(
+                                    {"command": "dash", "payload": stmt})))
 
         from homeassistant.helpers.event import async_track_state_change_event
         self._unsub_state = async_track_state_change_event(
             self.hass, list(entities), _on_state)
 
     def _item_statement(self, tile: dict, state) -> str | None:
-        """The HA state -> the dash statement for the tile (the same wire
-        format the old app's mirroring used: the b{i}.val / the t{i}.txt)."""
+        """The HA state -> the dash statement for the tile. P555: the
+        object is the tile's WINDOW-LOCAL b{n} — the dash windows carry
+        b1..b4 each (the components are numbered per window), so the
+        global tile index wrote objects that do not exist on the panel
+        (the cards 5+ never mirrored)."""
         i = None
-        page = None
-        for pg in self.delivered.get(self._mirror_mac(), {}).get("pages", []):
-            pass
-        # the tile index: find the page containing the tile
-        for mac, design in self.delivered.items():
+        for design in self.delivered.values():
             for pg in design.get("pages", []):
-                for ti, tl in enumerate(pg.get("tiles", [])):
-                    if tl is tile:
-                        i = ti + 1
-                        break
+                for chunk in display.window_chunks(pg.get("tiles", []) or []):
+                    for li, (gi, tl) in enumerate(chunk):
+                        if tl is tile:
+                            i = li + 1
+                            break
+                if i is not None:
+                    break
+            if i is not None:
+                break
         if i is None:
             return None
         obj = f"b{i}"
@@ -311,21 +341,24 @@ class DisplayService:
             if st in ("on", "off"):
                 return f"{obj}.val={1 if st == 'on' else 0}"
             return None
+        # P555: the VALUE text lives in t{i} (the generator's non-toggle
+        # tile = the hotspot b{i} for the touch + the text t{i} for the
+        # display) — b{i}.txt wrote to the invisible hotspot and the
+        # sensor/climate values never showed
+        obj = f"t{i}"
         if kind == "climate":
             temp = state.attributes.get("current_temperature")
             if temp is not None:
-                return f'{obj}.txt="{float(temp):.1f}"'
+                return f'{obj}.txt="{display._dash_text(f"{float(temp):.1f}")}"'
             return None
         if kind == "sensor":
             value = str(state.state)
             if value in ("unknown", "unavailable", "none"):
                 return None
             unit = state.attributes.get("unit_of_measurement") or ""
-            return f'{obj}.txt="{(value + unit)[:32]}"'
+            text = display._dash_text((value + unit))[:32]
+            return f'{obj}.txt="{text}"'
         return None
-
-    def _mirror_mac(self) -> str:
-        return ""
 
     async def refresh_listeners(self) -> None:
         """P507: re-registered after the relay/button bindings change."""
@@ -333,12 +366,35 @@ class DisplayService:
 
     # -- the touch routing: the panel presses -> the entity services ------
 
+    def stop(self) -> None:
+        """P555: the reload-safe unsubscribe (the leak doubled the mirroring)."""
+        if self._unsub_state:
+            try:
+                self._unsub_state()
+            except Exception:  # noqa: BLE001
+                pass
+            self._unsub_state = None
+
+    def forget(self, mac: str) -> None:
+        """P555: a deleted panel's delivery state goes with it."""
+        self.maps.pop(mac, None)
+        self.page_ids.pop(mac, None)
+        self.delivered.pop(mac, None)
+        self.capabilities.pop(mac, None)
+        self.panel_page.pop(mac, None)
+        self._start_state_listener()
+
     @callback
     def on_touch(self, mac: str, page_id: int, component: int, event: int) -> None:
         """The touch release (event 0) -> the tile -> the entity service.
         P550: a press on a card with a control page navigates the panel to
         it (with the fresh values); the touches ON a control page run the
         mapped actions (the colour, the brightness, the temperature...)."""
+        # P555: the panel reports its page on every touch — the mirroring
+        # gates on it (the dash statements addressed b1..b4 would corrupt a
+        # control page's same-numbered objects, and vice versa)
+        if event in (0, 1):
+            self.panel_page[mac] = page_id
         if event != 0:
             return
         panel = self.app.config.panel_by_mac(mac)

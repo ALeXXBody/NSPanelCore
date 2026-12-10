@@ -167,16 +167,21 @@ def test_the_save_keeps_ss_sizes_and_ss_custom(tmp_path, monkeypatch):
         def async_create_task(coro):
             coro.close()
 
+        @staticmethod
+        async def async_add_executor_job(fn, *a, **k):
+            return fn(*a, **k)
+
     app = NSPanelCoreApp.__new__(NSPanelCoreApp)
     app.hass = FakeHass()
     app.designs = {}
     app._design_store = None
     app.events = []
     app._subscribers = {}
-    app.save_design({"mac": "aabb", "pages": [],
-                     "ss_sizes": {"clock": 37, "date": 19},
-                     "ss_custom": [{"id": "c1", "kind": "emoji", "emoji": "🔥",
-                                    "x": 210, "y": 160, "px": 40}]})
+    import asyncio as _aio
+    _aio.run(app.save_design({"mac": "aabb", "pages": [],
+                              "ss_sizes": {"clock": 37, "date": 19},
+                              "ss_custom": [{"id": "c1", "kind": "emoji", "emoji": "🔥",
+                                             "x": 210, "y": 160, "px": 40}]}))
     saved = app.designs["aabb"]
     assert saved.get("ss_sizes") == {"clock": 37, "date": 19}, saved.get("ss_sizes")
     assert saved.get("ss_custom") and saved["ss_custom"][0]["emoji"] == "🔥"

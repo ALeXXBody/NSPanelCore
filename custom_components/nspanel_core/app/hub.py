@@ -9,6 +9,7 @@ import json
 import logging
 import os
 import re
+import shutil
 from types import SimpleNamespace
 
 from homeassistant.core import callback
@@ -87,13 +88,19 @@ class NSPanelCoreApp:
         # the panel knows its detached buttons before the first press
         for p in self.config.panels:
             if p.accepted and not p.denied:
-                await self.push_button_config(p)
+                try:
+                    await self.push_button_config(p)
+                except Exception:  # noqa: BLE001 — no broker yet: retry on save
+                    pass
         # P522: the panel's screensaver clock — the firmware subscribes to
         # nspanel/status/{time,date,ampm} and the rewrite never published
         # them, so the screensaver ran dead at 00:00. The minute timer.
         from homeassistant.helpers.event import async_track_time_interval
         from datetime import timedelta
-        await self.publish_clock()
+        try:
+            await self.publish_clock()
+        except Exception:  # noqa: BLE001 — no broker yet: the timer still starts
+            pass
         self.unsubs.append(async_track_time_interval(
             self.hass, self._cb_clock, timedelta(seconds=60)))
         # P523 (the user: "weather can be found automatically from HA
@@ -101,7 +108,10 @@ class NSPanelCoreApp:
         # firmware renders on the screensaver — the weather entity is
         # auto-detected from HA's integrations, no user pick. The feed goes
         # out at boot, every 30 minutes and on the weather state change.
-        await self.publish_weather()
+        try:
+            await self.publish_weather()
+        except Exception:  # noqa: BLE001 — no broker yet: the timer still starts
+            pass
         self.unsubs.append(async_track_time_interval(
             self.hass, self._cb_weather, timedelta(minutes=30)))
         # the boot-order catch-up: some weather integrations evaluate their
@@ -119,6 +129,13 @@ class NSPanelCoreApp:
                      len(self.config.panels), len(self.config.rooms))
 
     def stop(self) -> None:
+        # P555: the state listener unsubscribes too — on a config-entry
+        # reload the old closure stayed subscribed and the mirroring
+        # published every statement twice
+        try:
+            self.display_service.stop()
+        except Exception:  # noqa: BLE001
+            pass
         for unsub in self.unsubs:
             try:
                 unsub()
@@ -327,55 +344,14 @@ class NSPanelCoreApp:
         _normalize_single_page(design)  # P542: the ONE expanding page
         return design
 
-    def save_design(self, design: dict) -> None:
-        mac = str(design.get("mac", ""))
-        if not mac:
-            raise ValueError("the design has no mac")
-        # P542: the ONE expanding page — the legacy multi-page designs
-        # merge here, the studio can only ever save one page
-        _normalize_single_page(design)
-        pages = design.get("pages")
-        if not isinstance(pages, list):
-            raise ValueError("the design has no pages list")
-        if len(pages) > 6:
-            raise ValueError("max 6 dashboard pages (the panel's menu is 3x2)")
-        names = set()
-        for pg in pages:
-            if not isinstance(pg, dict):
-                raise ValueError("a page is not an object")
-            # P505: the name auto-generated from the title when absent —
-            # the UI designs carry the titles (the user's words), the
-            # internal name derives from them.
-            if not isinstance(pg.get("name"), str) or not pg["name"]:
-                title = str(pg.get("title", "")).strip().lower()
-                slug = "".join(c if c.isalnum() or c == "_" else "_" for c in title)[:14]
-                pg["name"] = slug or f"page_{len(names) + 1}"
-            if pg["name"] in names:
-                raise ValueError(f"the duplicate page name {pg['name']}")
-            names.add(pg["name"])
-            tiles = pg.get("tiles")
-            if tiles is not None and not isinstance(tiles, list):
-                raise ValueError(f"the page {pg['name']}: the tiles are not a list")
-            for tl in (tiles or []):
-                # P542: the entity_id may be EMPTY (the "+ Add card"
-                # placeholder binds via the search later) — only a missing
-                # key or a non-string is junk
-                if not isinstance(tl, dict) or not isinstance(tl.get("entity_id", ""), str):
-                    raise ValueError(f"the page {pg['name']}: a tile without an entity")
-
-        # P522: the free screensaver — the layout, the colours, the boxes
-        # and the background live on the design (they bake at Send). The
-        # closed keys, the clamps; junk never reaches the compiled HMI.
-        # P522e: the clamp uses the HUGGED sizes (the panel's chosen clock/
-        # date fonts) — edge positions the editor allows survive the save.
+    def _finish_design(self, design: dict, panel) -> dict:
+        """P555: the heavy half of a design save — the ss clamp measurement
+        (the kit copy, the font generation, the .zi measurement) and the ss
+        field clamps. Pure: runs in the executor."""
+        import copy as _copy
+        design = _copy.deepcopy(design)
         from . import display as _display
         kit = _display.kit_dir(self.hass)
-        panel = None
-        if getattr(self, "config", None) is not None:
-            try:
-                panel = self.config.panel_by_mac(mac)
-            except Exception:
-                panel = None
         # P526c: the FREE-size designs — the clamp measures with the GENERATED
         # fonts (a temp kit copy carries them), so the editor's dragged
         # positions SURVIVE the save (the kit-bbox clamp would snap them back
@@ -410,7 +386,8 @@ class NSPanelCoreApp:
             else:
                 sizes = _display.ss_measure_comps(kit, ss_style,
                                                   _display.engine_dir(self.hass))
-        except Exception:
+        except Exception as _err:  # noqa: BLE001
+            _LOGGER.warning("the ss clamp measurement failed: %s", _err)
             sizes = {}
         if isinstance(design.get("ss_layout"), dict):
             norm = _display.normalize_ss_layout(measure_kit, design["ss_layout"], sizes)
@@ -531,6 +508,73 @@ class NSPanelCoreApp:
                   and k not in ("ss_layout", "ss_colors", "ss_boxes", "ss_bg",
                                 "ss_sizes", "ss_custom", "ss_fonts", "ss_hidden")]:
             design.pop(k, None)
+        return design
+
+    async def save_design(self, design: dict) -> None:
+        import json as _json
+        mac = str(design.get("mac", ""))
+        if not mac:
+            raise ValueError("the design has no mac")
+        # P555: the size cap — an unbounded design dict is a storage/compile
+        # DoS from the ws
+        if len(_json.dumps(design)) > 512 * 1024:
+            raise ValueError("the design is too large (512 KB max)")
+        # P542: the ONE expanding page — the legacy multi-page designs
+        # merge here, the studio can only ever save one page
+        _normalize_single_page(design)
+        pages = design.get("pages")
+        if not isinstance(pages, list):
+            raise ValueError("the design has no pages list")
+        if len(pages) > 6:
+            raise ValueError("max 6 dashboard pages (the panel's menu is 3x2)")
+        # P555: the photo names become file paths and TOML keys — the strict
+        # charset, the empty allowed (no photo)
+        import re as _re
+        for pg in pages:
+            photo = str(pg.get("photo", "") or "")
+            if photo and not _re.match(r"^[a-z0-9_]{1,32}$", photo):
+                raise ValueError(f"the bad photo name {photo[:40]}")
+        ss_bg = design.get("ss_bg")
+        if isinstance(ss_bg, dict):
+            photo = str(ss_bg.get("photo", "") or "")
+            if photo and not _re.match(r"^[a-z0-9_]{1,32}$", photo):
+                raise ValueError(f"the bad screensaver photo name {photo[:40]}")
+        names = set()
+        for pg in pages:
+            if not isinstance(pg, dict):
+                raise ValueError("a page is not an object")
+            # P505: the name auto-generated from the title when absent —
+            # the UI designs carry the titles (the user's words), the
+            # internal name derives from them.
+            if not isinstance(pg.get("name"), str) or not pg["name"]:
+                title = str(pg.get("title", "")).strip().lower()
+                slug = "".join(c if c.isalnum() or c == "_" else "_" for c in title)[:14]
+                pg["name"] = slug or f"page_{len(names) + 1}"
+            if pg["name"] in names:
+                raise ValueError(f"the duplicate page name {pg['name']}")
+            names.add(pg["name"])
+            tiles = pg.get("tiles")
+            if tiles is not None and not isinstance(tiles, list):
+                raise ValueError(f"the page {pg['name']}: the tiles are not a list")
+            for tl in (tiles or []):
+                # P542: the entity_id may be EMPTY (the "+ Add card"
+                # placeholder binds via the search later) — only a missing
+                # key or a non-string is junk
+                if not isinstance(tl, dict) or not isinstance(tl.get("entity_id", ""), str):
+                    raise ValueError(f"the page {pg['name']}: a tile without an entity")
+
+        # P522: the free screensaver — the layout, the colours, the boxes
+        # and the background live on the design (they bake at Send).
+        # P555: the clamp measurement (the kit copy, the font generation,
+        # the .zi glyph measurement) is heavy — it runs in the executor.
+        panel = None
+        if getattr(self, "config", None) is not None:
+            try:
+                panel = self.config.panel_by_mac(mac)
+            except Exception:
+                panel = None
+        design = await self.hass.async_add_executor_job(
+            self._finish_design, design, panel)
         self.designs[mac] = design
 
         # P501: the lazy init — the async_start crash no longer orphans the
@@ -572,6 +616,11 @@ class NSPanelCoreApp:
 
     def accept_panel(self, mac: str, name: str):
         mac = (mac or "").lower().strip()
+        # P555: the identity becomes a FILENAME ({mac}.tft) and the MQTT
+        # topic root — reject anything that could traverse or inject
+        import re as _re
+        if not _re.match(r"^[a-z0-9][a-z0-9:_-]{0,31}$", mac) or ".." in mac:
+            raise ValueError("the panel identity has invalid characters")
         panel = self.config.panel_by_mac(mac)
         if panel is None:
             # P505: the accept CREATES the panel record — the discovered
@@ -581,12 +630,15 @@ class NSPanelCoreApp:
             entry = self.discovery.found.get(f"esphome:{mac}") or next(
                 (e for e in self.discovery.found.values()
                  if e["node"].lower() == mac), None)
+            hostname = (entry["node"] if entry else mac)
+            if not _re.match(r"^[a-z0-9][a-z0-9._-]{0,63}$", hostname) or ".." in hostname:
+                hostname = _re.sub(r"[^a-z0-9._-]+", "_", hostname)[:63] or "panel"
             used = [r.id for r in self.config.rooms]
             self.config.next_id = max(used + [self.config.next_id]) + 1
             panel = Panel(
                 mac=mac,
-                name=name or (entry["node"] if entry else mac),
-                hostname=entry["node"] if entry else mac,
+                name=(name or (entry["node"] if entry else mac))[:64],
+                hostname=hostname,
                 family=entry.get("family", "nspanel_core") if entry else "nspanel_core",
                 version=entry.get("version", "") if entry else "",
                 accepted=True,
@@ -612,6 +664,9 @@ class NSPanelCoreApp:
         panel = self.config.panel_by_mac(mac)
         if panel:
             panel.denied = True
+            from . import mqtt as _mqtt_mod
+            self.hass.async_create_task(
+                _mqtt_mod.publish_panel_entities(self.hass, panel, remove=True))
         for k in [k for k, v in self.discovery.found.items()
                   if v.get("node", "").lower() == mac.lower()]:
             self.discovery.found.pop(k, None)
@@ -634,12 +689,22 @@ class NSPanelCoreApp:
 
     def delete_panel(self, mac: str) -> bool:
         """P502: the panel delete — the record is REMOVED (the deny only
-        hid it; the user asked for the real control)."""
+        hid it; the user asked for the real control). P555: the retained
+        relay-entity discovery payloads are cleaned up too (the stale
+        entities lingered forever)."""
         mac = (mac or "").lower()
         before = len(self.config.panels)
+        panel = self.config.panel_by_mac(mac)
         self.config.panels = [p for p in self.config.panels if p.mac != mac]
         if len(self.config.panels) == before:
             return False
+        if panel is not None:
+            from . import mqtt as _mqtt_mod
+            self.hass.async_create_task(
+                _mqtt_mod.publish_panel_entities(self.hass, panel, remove=True))
+        # P555: the design and the delivery state go with the panel
+        self.designs.pop(mac, None)
+        self.display_service.forget(mac)
         self.hass.async_create_task(self.config_store.async_save())
         self.emit({"kind": "panels_changed"})
         return True

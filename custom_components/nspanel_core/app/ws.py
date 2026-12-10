@@ -17,6 +17,17 @@ from ..const import DOMAIN
 _LOGGER = logging.getLogger(__name__)
 
 
+
+def _admin(connection, msg) -> bool:
+    """P555: the mutating handlers run for the admin users only — any
+    logged-in user may READ (the household's dashboard) but not wipe the
+    panels, the designs or flash firmware."""
+    if getattr(getattr(connection, "user", None), "is_admin", False):
+        return True
+    connection.send_error(msg["id"], "unauthorized", "the admin account required")
+    return False
+
+
 def _app(hass: HomeAssistant):
     return hass.data.get(DOMAIN, {}).get("app")
 
@@ -67,6 +78,8 @@ async def ws_send_command(hass, connection, msg):
     if app_obj is None:
         connection.send_error(msg["id"], "not_loaded", "NSPanel Core not started")
         return
+    if not _admin(connection, msg):
+        return
     panel = app_obj.config.panel_by_mac(msg["mac"])
     if panel is None or not panel.accepted:
         connection.send_error(msg["id"], "unknown_panel", "panel not accepted")
@@ -87,6 +100,8 @@ async def ws_accept_panel(hass, connection, msg):
     if app_obj is None:
         connection.send_error(msg["id"], "not_loaded", "NSPanel Core not started")
         return
+    if not _admin(connection, msg):
+        return
     panel = app_obj.accept_panel(msg["mac"], str(msg.get("name", "")).strip())
     if panel is None:
         connection.send_error(msg["id"], "unknown", "no such discovered panel")
@@ -103,6 +118,8 @@ async def ws_deny_panel(hass, connection, msg):
     app_obj = _app(hass)
     if app_obj is None:
         connection.send_error(msg["id"], "not_loaded", "NSPanel Core not started")
+        return
+    if not _admin(connection, msg):
         return
     app_obj.deny_panel(msg["mac"])
     connection.send_result(msg["id"], {"ok": True})
@@ -122,6 +139,8 @@ async def ws_set_panel(hass, connection, msg):
     if app_obj is None:
         connection.send_error(msg["id"], "not_loaded", "NSPanel Core not started")
         return
+    if not _admin(connection, msg):
+        return
     panel = app_obj.apply_panel_fields(msg["mac"], msg["fields"])
     if panel is None:
         connection.send_error(msg["id"], "unknown", "no such panel")
@@ -140,6 +159,8 @@ async def ws_add_room(hass, connection, msg):
     app_obj = _app(hass)
     if app_obj is None:
         connection.send_error(msg["id"], "not_loaded", "NSPanel Core not started")
+        return
+    if not _admin(connection, msg):
         return
     name = str(msg["name"]).strip()
     if not name or len(name) > 64:
@@ -189,8 +210,10 @@ async def ws_save_design(hass, connection, msg):
     if app_obj is None:
         connection.send_error(msg["id"], "not_loaded", "NSPanel Core not started")
         return
+    if not _admin(connection, msg):
+        return
     try:
-        app_obj.save_design(msg["design"])
+        await app_obj.save_design(msg["design"])
     except ValueError as err:
         connection.send_error(msg["id"], "bad_design", str(err))
         return
@@ -212,6 +235,8 @@ async def ws_delete_room(hass, connection, msg):
     if app_obj is None:
         connection.send_error(msg["id"], "not_loaded", "NSPanel Core not started")
         return
+    if not _admin(connection, msg):
+        return
     ok = app_obj.delete_room(int(msg["room_id"]))
     if not ok:
         connection.send_error(msg["id"], "unknown", "no such room")
@@ -230,6 +255,8 @@ async def ws_delete_panel(hass, connection, msg):
     if app_obj is None:
         connection.send_error(msg["id"], "not_loaded", "NSPanel Core not started")
         return
+    if not _admin(connection, msg):
+        return
     ok = app_obj.delete_panel(msg["mac"])
     if not ok:
         connection.send_error(msg["id"], "unknown", "no such panel")
@@ -240,26 +267,33 @@ async def ws_delete_panel(hass, connection, msg):
 @websocket_api.websocket_command({
     vol.Required("type"): f"{DOMAIN}/update_status",
 })
-@callback
-def ws_update_status(hass, connection, msg):
-    """The update channels: the on-disk versions + the published probes."""
+@websocket_api.async_response
+async def ws_update_status(hass, connection, msg):
+    """The update channels: the on-disk versions + the published probes.
+    P555: the fetches run in the executor — the blocking urlopen inside a
+    callback stalled HA's event loop for up to 30s per call."""
     app_obj = _app(hass)
     if app_obj is None:
         connection.send_error(msg["id"], "not_loaded", "NSPanel Core not started")
         return
-    import time as _t
-    import urllib.request
-    channels = app_obj.update_channels()
-    base = "https://github.com/ALeXXBody/NSPanelCore/releases/latest/download/"
-    for name, asset in (("app", "app-manifest.json"), ("engine", "engine-manifest.json")):
-        try:
-            with urllib.request.urlopen(f"{base}{asset}?v={int(_t.time())}", timeout=15) as resp:
-                latest = str(json.loads(resp.read().decode()).get("version", ""))
-            channels[name]["latest"] = latest
-            channels[name]["update_available"] = latest != channels[name]["disk"]
-        except Exception:  # noqa: BLE001 — offline: the buttons stay hidden
-            channels[name]["latest"] = ""
-            channels[name]["update_available"] = False
+
+    def _probe():
+        import time as _t
+        import urllib.request
+        channels = app_obj.update_channels()
+        base = "https://github.com/ALeXXBody/NSPanelCore/releases/latest/download/"
+        for name, asset in (("app", "app-manifest.json"), ("engine", "engine-manifest.json")):
+            try:
+                with urllib.request.urlopen(f"{base}{asset}?v={int(_t.time())}", timeout=15) as resp:
+                    latest = str(json.loads(resp.read().decode()).get("version", ""))
+                channels[name]["latest"] = latest
+                channels[name]["update_available"] = latest != channels[name]["disk"]
+            except Exception:  # noqa: BLE001 — offline: the buttons stay hidden
+                channels[name]["latest"] = ""
+                channels[name]["update_available"] = False
+        return channels
+
+    channels = await hass.async_add_executor_job(_probe)
     connection.send_result(msg["id"], channels)
 
 
@@ -273,6 +307,8 @@ async def ws_studio_send(hass, connection, msg):
     app_obj = _app(hass)
     if app_obj is None:
         connection.send_error(msg["id"], "not_loaded", "NSPanel Core not started")
+        return
+    if not _admin(connection, msg):
         return
     result = await app_obj.send_to_panel(msg["mac"])
     if result.get("ok"):
@@ -288,6 +324,8 @@ async def ws_studio_send(hass, connection, msg):
 async def ws_update_engine(hass, connection, msg):
     """P504 audit B5: the engine update — the REAL handler (the button was
     dead). The download/validate/swap runs in the executor."""
+    if not _admin(connection, msg):
+        return
     from .updates import update_engine
     result = await hass.async_add_executor_job(update_engine, hass)
     if result.get("ok"):
@@ -298,7 +336,7 @@ async def ws_update_engine(hass, connection, msg):
 
 
 HANDLERS = (ws_get_state, ws_subscribe, ws_send_command, ws_accept_panel,
-            ws_deny_panel, ws_set_panel, ws_add_room, ws_get_panel_detail,
+            ws_deny_panel, ws_set_panel, ws_add_room, ws_update_engine,
             ws_get_design, ws_save_design, ws_update_status,
             ws_delete_room, ws_delete_panel, ws_studio_send)
 

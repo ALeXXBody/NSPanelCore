@@ -690,6 +690,7 @@ _CTL_DIM_CO = "#8b93a1"
 
 def _ctl_text(name: str, txt: str, x: int, y: int, w: int, h: int,
               pco: str = _CTL_TEXT_CO, bco: str = "#0d1016") -> str:
+    txt = _iso(txt)
     return f'''[[component]]
 name = "{name}"
 type = "text"
@@ -738,7 +739,7 @@ def control_page(name: str, cap: dict, entity_id: str, friendly: str,
     kind = cap.get("kind")
 
     comps.append(_ctl_pic("bg", bg_pic, 0, 0, 480, 320))
-    comps.append(_ctl_text("t1", (friendly or entity_id)[:20].replace('"', ""),
+    comps.append(_ctl_text("t1", str(friendly or entity_id)[:20].replace('"', "").replace("\\", ""),
                            20, 12, 440, 36))
 
     def add_hotspot_action(cid: str, x: int, y: int, w: int, h: int, action: dict) -> None:
@@ -898,22 +899,39 @@ def ctl_value_statements(cap: dict, state) -> list[str]:
         on = st == "on"
         out.append("b1.val=" + ("1" if on else "0"))
         bri = attrs.get("brightness")
-        pct = f"{round(int(bri) * 100 / 255)}%" if bri is not None else ("ON" if on else "OFF")
-        out.append(f't2.txt="{"ON" if on else "OFF"} · {pct if on else ""}"'.replace(" ·  ", " · "))
+        label = "ON" if on else "OFF"
+        pct = f"{round(int(bri) * 100 / 255)}%" if bri is not None else ""
+        out.append(f't2.txt="{_dash_text(" · ".join(x for x in (label, pct) if x))}"')
         if cap.get("dim"):
-            out.append(f't4.txt="{pct}"')
+            out.append(f't4.txt="{_dash_text(pct or label)}"')
     elif kind == "climate":
         cur = attrs.get("current_temperature")
         tgt = attrs.get("temperature")
-        out.append(f't2.txt="NOW {cur if cur is not None else "--"}°"')
-        out.append(f't3.txt="{tgt if tgt is not None else "--"}°"')
+        out.append(f't2.txt="{_dash_text("NOW " + str(cur) + "°" if cur is not None else "NOW --°")}"')
+        out.append(f't3.txt="{_dash_text(str(tgt) + "°" if tgt is not None else "--°")}"')
     elif kind == "cover":
         pos = attrs.get("current_position")
-        out.append(f't2.txt="POSITION {round(float(pos)) if pos not in (None, "unknown", "unavailable") else "--"}%"')
+        pos_s = f"{round(float(pos))}" if pos not in (None, "unknown", "unavailable") else "--"
+        out.append(f't2.txt="{_dash_text("POSITION " + pos_s + "%")}"')
     elif kind == "fan":
         pct = attrs.get("percentage")
-        out.append(f't2.txt="{round(float(pct)) if pct not in (None, "unknown", "unavailable") else ("OFF" if st != "on" else "ON")}%"')
+        pct_s = f"{round(float(pct))}%" if pct not in (None, "unknown", "unavailable") else ("OFF" if st != "on" else "ON")
+        out.append(f't2.txt="{_dash_text(pct_s)}"')
     return out
+
+
+def _dash_text(s) -> str:
+    """P555: the value text into a dash statement — a raw quote/newline in
+    a sensor's state (an attacker-owned MQTT discovery entity) injects
+    attributes into the panel's display. Escape, then clamp at the caller."""
+    return str(s).replace("\\", "\\\\").replace('"', '\\"')
+
+
+def _iso(text) -> str:
+    """P555: the HMI encoding is iso-8859-1 — a char it cannot store (an
+    emoji in a label, a typographic quote) failed the WHOLE compile with a
+    cryptic nxwright error. The unsupported chars drop to '?'."""
+    return str(text).encode("iso-8859-1", "replace").decode("iso-8859-1")
 
 
 def _tile_component(index: int, tile: dict, x: int, y: int, w: int = TILE_W,
@@ -929,7 +947,7 @@ def _tile_component(index: int, tile: dict, x: int, y: int, w: int = TILE_W,
     # P542: the unbound card (the "+ Add card" placeholder) — a neutral
     # text tile until the user binds an entity via the search
     kind = entity_id.split(".")[0] or "unbound"
-    label = str(tile.get("label", ""))[:24].replace('"', "")
+    label = _iso(str(tile.get("label", ""))).replace("\\", "").replace('"', "")[:24]
     parts = []
     if kind in ("light", "switch"):
         # P514: the custom tile art when the user set a color — the
@@ -960,8 +978,8 @@ type = "hotspot"
 sendkey = 3
 x = {x}
 y = {y}
-w = {TILE_W}
-h = {TILE_H}''')
+w = {w}
+h = {h}''')
         fg = _hex_color(tile.get("fg"), "#c8cbce")
         bg = _hex_color(tile.get("bg"), "#0d1016")
         parts.append(f'''[[component]]
@@ -1198,6 +1216,8 @@ def _bake_screensaver(project: str, design: dict, engine_dir: str | None = None)
             if not os.path.isfile(src):
                 _LOGGER.warning("the custom font %s did not generate", fname)
         text = str(item.get("text", "Text"))[:24]
+        # P555: iso-8859-1 — the exotic chars would fail the compile
+        text = _iso(text)
         w, ink_top, ink_bot = _zi_measure(project, fname, [text], engine_dir)
         if w <= 0:
             w, ink_top, ink_bot = px * 4, 0, px - 1
@@ -1439,9 +1459,9 @@ name = "back"
 type = "hotspot"
 sendkey = 3
 x = 20
-y = 250
+y = 268
 w = 210
-h = 50''')
+h = 40''')
         toml = "\n\n".join(components) + "\n"
         with open(os.path.join(out, "pages", f"{name}.page.toml"), "w") as f:
             f.write(toml)

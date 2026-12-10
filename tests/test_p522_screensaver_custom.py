@@ -236,6 +236,10 @@ def test_junk_ss_fields_never_reach_the_design():
         def async_create_task(coro):
             coro.close()
 
+        @staticmethod
+        async def async_add_executor_job(fn, *a, **k):
+            return fn(*a, **k)
+
     app = NSPanelCoreApp.__new__(NSPanelCoreApp)
     app.hass = FakeHass()
     app.designs = {}
@@ -248,7 +252,8 @@ def test_junk_ss_fields_never_reach_the_design():
               "ss_boxes": {"clock": "junk"},
               "ss_bg": {"photo": "", "color": "#0a141e"},
               "ss_junk": {"x": 1}}
-    app.save_design(design)
+    import asyncio as _aio
+    _aio.run(app.save_design(design))
     saved_design = app.designs["aabb"]
     assert saved_design["ss_layout"] == {"clock": {"x": 10, "y": 20}}
     assert saved_design["ss_colors"] == {"outtemp": "#aabbcc"}

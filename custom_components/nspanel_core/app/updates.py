@@ -74,6 +74,11 @@ def update_engine(hass) -> dict:
             shutil.rmtree(staging)
         os.makedirs(staging)
         with zipfile.ZipFile(tmp_zip.name) as zf:
+            # P555: the zip-slip — no member escapes the staging dir
+            for member in zf.namelist():
+                dest = (staging / member).resolve()
+                if not str(dest).startswith(str(staging.resolve())):
+                    raise ValueError(f"the zip member escapes: {member}")
             zf.extractall(staging)
 
         # the validation: the version matches and the compiler entry exists —

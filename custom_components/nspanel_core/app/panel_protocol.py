@@ -309,6 +309,10 @@ class PhotoUploadView(HomeAssistantView):
             return web.json_response({"error": "too large (max 15 MB)"}, status=400)
         try:
             img = Image.open(io.BytesIO(raw))
+            # P555: the decompression bomb — a 15 MB PNG can decode to half
+            # a gig of RAM; refuse before touching the pixels
+            if img.width * img.height > 40_000_000:
+                return web.json_response({"error": "the image is too large"}, status=400)
             img.load()
         except Exception:
             return web.json_response({"error": "not a readable image"}, status=400)
@@ -375,5 +379,8 @@ async def async_register_protocol(hass: HomeAssistant) -> None:
         hass.http.register_view(view())
     hass.http.register_view(PhotoUploadView())
     hass.http.register_view(PhotoListView())
+    # P555: the gallery's image server — the thumbnails pointed at
+    # /nspanel_core_photos/<name>.jpg which nothing served (404s)
+    hass.http.register_view(PhotoImageView())
     _LOGGER.info("Cockpit panel protocol registered (%s endpoints)",
                  len(VIEWS))

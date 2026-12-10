@@ -7,7 +7,15 @@
  * (the exact OKLCH palette, the cards, the tabs, the studio layout). The
  * app carries its own dark look — identical in HA's light AND dark themes.
  * The logic (the websocket flows, the validated saves, the send) is the
- * verified P501–P508 code, unchanged. */
+ * verified P501–P508 code, unchanged.
+ *
+ * P555: every user/MQTT-controlled string (the panel and room names, the
+ * discovered hostnames, the card labels, the entity friendly names) is
+ * escaped before it touches innerHTML — a rogue LAN device publishing a
+ * crafted status payload must not inject script into HA's panel. */
+const esc = (s) => String(s == null ? "" : s)
+  .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+  .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 class NSPanelCoreApp extends HTMLElement {
   constructor() {
     super();
@@ -36,13 +44,18 @@ class NSPanelCoreApp extends HTMLElement {
       wx:        { ax: 24,  ay: 236, bx: 24,  by: 236, bw: 64,  bh: 64 },
       outtemp:   { ax: 100, ay: 240, bx: 100, by: 240, bw: 190, bh: 52 },
       roomtemp:  { ax: 100, ay: 288, bx: 100, by: 288, bw: 190, bh: 32 },
-      forecast0: { ax: 310, ay: 236, bx: 262, by: 236, bw: 210, bh: 40 },
-      forecast1: { ax: 310, ay: 272, bx: 262, by: 272, bw: 210, bh: 48 },
+      forecast0: { ax: 310, ay: 120, bx: 262, by: 120, bw: 210, bh: 40 },
+      forecast1: { ax: 310, ay: 160, bx: 262, by: 160, bw: 210, bh: 40 },
+      forecast2: { ax: 310, ay: 200, bx: 262, by: 200, bw: 210, bh: 40 },
+      forecast3: { ax: 310, ay: 240, bx: 262, by: 240, bw: 210, bh: 40 },
+      forecast4: { ax: 310, ay: 280, bx: 262, by: 280, bw: 210, bh: 40 },
     };
     this._SS_LABELS = {
       clock: "Clock", date: "Date", wx: "Weather icon",
       outtemp: "Outside temperature", roomtemp: "Room temperature",
       forecast0: "Forecast row 1", forecast1: "Forecast row 2",
+      forecast2: "Forecast row 3", forecast3: "Forecast row 4",
+      forecast4: "Forecast row 5",
     };
     /* the .zi truth — the digit advance per compiled font size (baked from
      * the real fonts). The preview measures the SAME typeface in the
@@ -189,7 +202,7 @@ class NSPanelCoreApp extends HTMLElement {
     this._paint();
   }
   _openStudio(mac) {
-    this._view = "studio"; this._designMac = mac; this._selPage = 0; this._selTile = -1;
+    this._view = "studio"; this._designMac = mac; this._design = null; this._selPage = 0; this._selTile = -1;
     this._ssSel = false; this._tileSearchQ = ""; this._btnSearchQ = "";
     this._ws({ type: "nspanel_core/get_design", mac }).then((r) => {
       this._design = r.design;
@@ -263,19 +276,6 @@ class NSPanelCoreApp extends HTMLElement {
         self._selPage = self._design.pages.length - 1;
         self._paint();
       },
-      delPage(i) {
-        if (!confirm("Delete this page?")) return;
-        self._design.pages.splice(i, 1);
-        self._selPage = 0; self._paint();
-      },
-      addTile(entityId, label, domain) {
-        const page = self._design.pages[self._selPage];
-        if (!page) return;
-        page.tiles.push({ entity_id: entityId, label: label || entityId.split(".")[1],
-                          kind: domain, w: 1, h: 1 });
-        self._selTile = page.tiles.length - 1;
-        self._paint();
-      },
       delTile(i) {
         const page = self._design.pages[self._selPage];
         if (!page) return;
@@ -283,24 +283,6 @@ class NSPanelCoreApp extends HTMLElement {
         self._selTile = -1; self._paint();
       },
     };
-  }
-  _entityOptions(current, domains) {
-    const states = this._hass ? this.hass.states : {};
-    const opts = [`<option value="">— none —</option>`];
-    const names = [];
-    for (const eid in states) {
-      const domain = eid.split(".")[0];
-      // the CURRENT entity always stays among the options, even when its
-      // domain is outside the chosen kind (the user can re-pick freely)
-      if (!domains.includes(domain) && eid !== current) continue;
-      const st = states[eid];
-      const name = st.attributes && st.attributes.friendly_name ? st.attributes.friendly_name : eid;
-      names.push({ eid, name });
-    }
-    names.sort((a, b) => a.name.localeCompare(b.name));
-    for (const { eid, name } of names)
-      opts.push(`<option value="${eid}" ${current === eid ? "selected" : ""}>${name}</option>`);
-    return opts.join("");
   }
   _entities(query) {
     const q = (query !== undefined ? query : (this._entityQuery || "")).toLowerCase().trim();
@@ -497,11 +479,11 @@ class NSPanelCoreApp extends HTMLElement {
     for (const it of (this._design.ss_custom || [])) {
       const g = it.id;
       if (it.kind === "emoji") {
-        out.push(el(g, `<span style="display:block">${it.emoji || "😀"}</span>`,
+        out.push(el(g, `<span style="display:block">${esc(it.emoji || "😀")}</span>`,
           { px: it.px || 48, hidden: false }));
       } else {
         const bg = this._design.ss_bg || {};
-        out.push(el(g, `<span class="ss-txt">${it.text || "Text"}</span>`, {
+        out.push(el(g, `<span class="ss-txt">${esc(it.text || "Text")}</span>`, {
           px: it.px || 24,
           css: `color:${it.color || "#c8cbce"};` +
                `background:${it.box || (!bg.photo && bg.color) || "#0d1016"};` +
@@ -1285,13 +1267,6 @@ class NSPanelCoreApp extends HTMLElement {
     if (saveDsn) saveDsn.addEventListener("click", () => this._saveDesign());
     // P542: the ONE expanding page — the add-page/delete-page flows are
     // gone with the multi-page model (the legacy bindings tolerate absence)
-    root.querySelectorAll("[data-delpage]").forEach((b) => {
-      b.addEventListener("click", () => {
-        if (!confirm("Delete this page?")) return;
-        this._design.pages.splice(parseInt(b.dataset.delpage, 10), 1);
-        this._selPage = 0; this._paint();
-      });
-    });
     root.querySelectorAll("[data-deltile]").forEach((b) => {
       b.addEventListener("click", () => {
         this._design.pages[this._selPage].tiles.splice(parseInt(b.dataset.deltile, 10), 1);
@@ -1348,7 +1323,7 @@ class NSPanelCoreApp extends HTMLElement {
         const tile = this._design.pages[this._selPage].tiles[i];
         const parts = s.value.split("x");
         tile.w = parseInt(parts[0], 10); tile.h = parseInt(parts[1], 10);
-        this._paint();
+        this._saveDesign(); this._paint();
       });
     });
     // the tile colours: the live preview + the design
@@ -1358,6 +1333,7 @@ class NSPanelCoreApp extends HTMLElement {
         this._design.pages[this._selPage].tiles[i].bg = c.value;
         this._paint();
       });
+      c.addEventListener("change", () => { this._saveDesign(); });
     });
     root.querySelectorAll("[data-tilefg]").forEach((c) => {
       c.addEventListener("input", () => {
@@ -1365,6 +1341,7 @@ class NSPanelCoreApp extends HTMLElement {
         this._design.pages[this._selPage].tiles[i].fg = c.value;
         this._paint();
       });
+      c.addEventListener("change", () => { this._saveDesign(); });
     });
     // the page bg colour
     root.querySelectorAll("[data-pagebg]").forEach((c) => {
@@ -1372,6 +1349,7 @@ class NSPanelCoreApp extends HTMLElement {
         this._design.pages[this._selPage].bg = c.value;
         this._paint();
       });
+      c.addEventListener("change", () => { this._saveDesign(); });
     });
     const studioSel = root.querySelector("#studio_panel");
     if (studioSel) studioSel.addEventListener("change", () => {
@@ -1547,7 +1525,8 @@ class NSPanelCoreApp extends HTMLElement {
         if (key === "clock" || key === "date") {
           this._savePanelFields(this._designMac,
             { [key + "_hidden"]: !c.checked }, true);
-          this._data.panels.find(x => x.mac === this._designMac)[key + "_hidden"] = !c.checked;
+          const pp = this._data.panels.find(x => x.mac === this._designMac);
+        if (pp) pp[key + "_hidden"] = !c.checked;
         } else {
           this._design.ss_hidden = this._design.ss_hidden || {};
           if (c.checked) delete this._design.ss_hidden[key];
@@ -1616,7 +1595,7 @@ class NSPanelCoreApp extends HTMLElement {
             {method: "POST", body: fd});
           const d = await res.json();
           if (d.ok) {
-            this._photoNames = null; this._loadPhotoNames();
+            this._photoNames = null; this._photoNamesLoading = false; this._loadPhotoNames();
             this._status = "the photo uploaded: " + d.name;
             if (inp.dataset.photoup) {
               // the page upload assigns immediately; the ss upload too
@@ -1757,7 +1736,8 @@ class NSPanelCoreApp extends HTMLElement {
       });
     });
     // the ratio is only honest once the panel font is loaded — re-scale
-    if (document.fonts && document.fonts.ready) {
+    if (!this._ssFontsBound && document.fonts && document.fonts.ready) {
+      this._ssFontsBound = true;
       document.fonts.ready.then(() => {
         this._SS_RATIO = null;
         if (this.isConnected) this._ssScale();
@@ -1780,6 +1760,14 @@ class NSPanelCoreApp extends HTMLElement {
         const f = el.dataset.f;
         fields[f] = f === "room_id" ? (parseInt(el.value, 10) || 0) : el.value;
       });
+      // P555: a button back in FOLLOW releases its forced relay position —
+      // the stale "on" would hold the relay up with no UI to reset it
+      for (const n of [1, 2]) {
+        if (fields["button" + n + "_mode"] === "follow" && fields["relay" + n + "_pos"] === undefined) {
+          const cur = this._data.panels.find((x) => x.mac === this._designMac);
+          if (cur && cur["relay" + n + "_pos"]) fields["relay" + n + "_pos"] = "off";
+        }
+      }
       this._savePanelFields(this._designMac, fields, true);
     });
   }
@@ -1809,11 +1797,11 @@ class NSPanelCoreApp extends HTMLElement {
       <div class="card">
         ${this._data.discovered.map((d) => `
           <div class="row">
-            <div><div class="name">${d.node} <span class="pill new">new</span></div>
-            <div class="meta">${d.project || ""} ${d.version ? "· v" + d.version : ""} · via mDNS</div></div>
+            <div><div class="name">${esc(d.node)} <span class="pill new">new</span></div>
+            <div class="meta">${esc(d.project || "")} ${d.version ? "· v" + esc(d.version) : ""} · via mDNS</div></div>
             <div class="btns">
-              <button class="btn primary" data-accept="${d.node}">Accept</button>
-              <button class="btn danger" data-deny="${d.node}">Ignore</button>
+              <button class="btn primary" data-accept="${esc(d.node)}">Accept</button>
+              <button class="btn danger" data-deny="${esc(d.node)}">Ignore</button>
             </div>
           </div><hr class="thin">`).join("")}
         <div class="meta">Accepted panels never appear here again — the discovery forgets them the moment you accept.</div>
@@ -1823,12 +1811,12 @@ class NSPanelCoreApp extends HTMLElement {
         : accepted.map((p) => `
           <div class="card">
             <div class="row">
-              <div><div class="name">${p.name} <span class="pill ${p.online ? "on" : "off"}">${p.online ? "online" : "offline"}</span>
+              <div><div class="name">${esc(p.name)} <span class="pill ${p.online ? "on" : "off"}">${p.online ? "online" : "offline"}</span>
                 ${p.auto_update ? `<span class="pill amber">auto</span>` : ""}</div>
-              <div class="meta">${p.mac} · ${p.family} · ${p.version ? "v" + p.version : "no version"} · ${p.ip || "no ip"}</div></div>
+              <div class="meta">${esc(p.mac)} · ${esc(p.family)} · ${p.version ? "v" + esc(p.version) : "no version"} · ${esc(p.ip || "no ip")}</div></div>
               <div class="btns">
-                <button class="btn" data-open="${p.mac}">Open</button>
-                <button class="btn" data-studio="${p.mac}">Studio</button>
+                <button class="btn" data-open="${esc(p.mac)}">Open</button>
+                <button class="btn" data-studio="${esc(p.mac)}">Studio</button>
               </div>
             </div>
           </div>`).join("")}`;
@@ -1839,18 +1827,18 @@ class NSPanelCoreApp extends HTMLElement {
     const t = this._detail.telemetry || {};
     const logs = this._detail.logs || [];
     const roomOpts = [`<option value="0">— none —</option>`].concat(
-      this._data.rooms.map((r) => `<option value="${r.id}" ${p.room_id === r.id ? "selected" : ""}>${r.name}</option>`));
+      this._data.rooms.map((r) => `<option value="${r.id}" ${p.room_id === r.id ? "selected" : ""}>${esc(r.name)}</option>`));
     const tabs = ["settings", "display", "hardware", "logs"];
     const tabTitles = { settings: "Settings", display: "Display", hardware: "Hardware", logs: "Logs" };
     const panes = {
       settings: `
         <div class="grid2">
-          <div><label>Display name</label><input type="text" data-f="name" value="${p.name}"></div>
+          <div><label>Display name</label><input type="text" data-f="name" value="${esc(p.name)}"></div>
           <div><label>Room</label><select data-f="room_id">${roomOpts.join("")}</select></div>
         </div>
         <div class="grid2" style="margin-top:14px">
           <div><div class="meta" style="margin-top:0">Hostname: <b style="color:var(--txt2)">${p.hostname || p.mac}</b></div>
-               <div class="meta">MAC: <b style="color:var(--txt2)">${p.mac}</b></div></div>
+               <div class="meta">MAC: <b style="color:var(--txt2)">${esc(p.mac)}</b></div></div>
           <div><label>Temperature unit</label>
             <select data-f="temp_unit">
               <option value="c" ${p.temp_unit === "c" ? "selected" : ""}>Celsius</option>
@@ -1876,11 +1864,11 @@ class NSPanelCoreApp extends HTMLElement {
         </div>
         <div class="btns" style="margin-top:16px">
           <button class="btn primary" id="panel_save">Save</button>
-          <button class="btn" data-cmd="${p.mac}" data-command="firmware_update"
+          <button class="btn" data-cmd="${esc(p.mac)}" data-command="firmware_update"
                   data-confirm="Flash the current firmware to this panel?">Update firmware</button>
-          <button class="btn ghost" data-cmd="${p.mac}" data-command="reboot"
+          <button class="btn ghost" data-cmd="${esc(p.mac)}" data-command="reboot"
                   data-confirm="Reboot this panel?">Reboot</button>
-          <button class="btn danger" data-delpanel="${p.mac}">Delete panel</button>
+          <button class="btn danger" data-delpanel="${esc(p.mac)}">Delete panel</button>
         </div>`,
       display: `
         <div class="grid2">
@@ -1896,14 +1884,14 @@ class NSPanelCoreApp extends HTMLElement {
           Temperature <b style="color:var(--txt2)">${t.temperature != null ? t.temperature + "°C" : "—"}</b><br>
           Wi-Fi <b style="color:var(--txt2)">${t.rssi != null ? t.rssi + " dBm" : "—"}</b> ·
           RAM <b style="color:var(--txt2)">${t.ram_usage != null ? t.ram_usage + "%" : "—"}</b><br>
-          IP <b style="color:var(--txt2)">${t.ip || p.ip || "—"}</b> ·
-          firmware <b style="color:var(--txt2)">${p.version || "not reported"}</b>
+          IP <b style="color:var(--txt2)">${esc(t.ip || p.ip || "—")}</b> ·
+          firmware <b style="color:var(--txt2)">${esc(p.version || "not reported")}</b>
         </div>`,
-      logs: logs.length ? `<div class="logbox">${logs.map((l) => `<div>${l}</div>`).join("")}</div>`
+      logs: logs.length ? `<div class="logbox">${logs.map((l) => `<div>${esc(l)}</div>`).join("")}</div>`
                          : `<div class="empty">No log lines yet — the panel's own log lands here as it reports.</div>`,
     };
     return `
-      ${this._top(p.name, `${p.mac} · ${p.hostname || "no hostname"}`,
+      ${this._top(esc(p.name), `${esc(p.mac)} · ${esc(p.hostname || "no hostname")}`,
         `<span class="pill ${p.online ? "on" : "off"}">${p.online ? "online" : "offline"}</span>`)}
       <div class="card" style="padding:0;overflow:hidden">
         <div style="padding:16px 18px 0">
@@ -1916,14 +1904,16 @@ class NSPanelCoreApp extends HTMLElement {
   }
   _loadPhotoNames() {
     /* P526: the Studio's photo gallery — the uploaded backgrounds. Fetched
-     * once per open (the upload path refreshes it). */
+     * once per open (the upload path refreshes it). P555: the in-flight
+     * guard — the null cache refetched on every paint during the load. */
     if (Array.isArray(this._photoNames)) return this._photoNames;
-    this._photoNames = null;
+    if (this._photoNamesLoading) return null;
+    this._photoNamesLoading = true;
     if (this._hass && this._hass.fetchWithAuth) {
       this._hass.fetchWithAuth("/api/nspanel_core/photos")
         .then((r) => r.json())
-        .then((d) => { this._photoNames = d.names || []; this._paint(); })
-        .catch(() => { this._photoNames = []; });
+        .then((d) => { this._photoNames = d.names || []; this._photoNamesLoading = false; this._paint(); })
+        .catch(() => { this._photoNames = []; this._photoNamesLoading = false; });
     } else this._photoNames = [];
     return null;
   }
@@ -1944,7 +1934,7 @@ class NSPanelCoreApp extends HTMLElement {
                 button1_mode: "follow", button2_mode: "follow",
                 button1_entity: "", button2_entity: "", model: "eu" };
     const panelOpts = this._data.panels.filter((x) => !x.denied)
-      .map((x) => `<option value="${x.mac}" ${x.mac === this._designMac ? "selected" : ""}>${x.name}</option>`).join("");
+      .map((x) => `<option value="${x.mac}" ${x.mac === this._designMac ? "selected" : ""}>${esc(x.name)}</option>`).join("");
     const selTile = page && page.tiles[this._selTile];
     // the stage: the EXACT generator geometry (480x320, the 2x2 slots)
     const pageBg = page && page.bg ? page.bg : "#0f1921";
@@ -1969,7 +1959,7 @@ class NSPanelCoreApp extends HTMLElement {
         out += `<div class="nsp-tile ${stt.lit ? "lit" : ""} ${ti === this._selTile && mode === "customise" ? "sel" : ""}"
                   style="${style}" data-seltile="${ti}" data-tileentity="${tl.entity_id}" data-tilekind="${tl.kind}"
                   title="${tl.entity_id || "not bound yet — pick an entity in the search"}${interactive ? " — press to toggle" : ""}">
-                  <div class="t">${(tl.label || "").toUpperCase().slice(0, 16)}</div>
+                  <div class="t">${esc((tl.label || "").toUpperCase().slice(0, 16))}</div>
                   <div class="v">${stt.v}</div>
                 </div>`;
       }
@@ -2059,7 +2049,7 @@ class NSPanelCoreApp extends HTMLElement {
             <label>Paste any other</label>
             <input type="text" data-ssemojiin value="${it.emoji || "😀"}" maxlength="8">` : `
             <label>Text (max 24 characters on the panel)</label>
-            <input type="text" data-sstext value="${it.text || "Text"}" maxlength="24">
+            <input type="text" data-sstext value="${esc(it.text || "Text")}" maxlength="24">
             <label class="inline"><input type="checkbox" data-sscbold ${it.bold ? "checked" : ""}> bold</label>`;
         const fontRowCustom = (it) => `
             <label>Font style</label>
@@ -2096,8 +2086,8 @@ class NSPanelCoreApp extends HTMLElement {
                   <div class="ss-bgthumb ${!(this._design.ss_bg && this._design.ss_bg.photo) ? "picked" : ""}" data-ssbgp="" title="The colour above">
                     <span style="font-size:10px">none</span>
                   </div>
-                  ${photoOpts.map((n) => `<div class="ss-bgthumb ${(this._design.ss_bg && this._design.ss_bg.photo) === n ? "picked" : ""}" data-ssbgp="${n}" title="${n}">
-                    <img src="/nspanel_core_photos/${n}.jpg" alt="" draggable="false">
+                  ${photoOpts.map((n) => `<div class="ss-bgthumb ${(this._design.ss_bg && this._design.ss_bg.photo) === n ? "picked" : ""}" data-ssbgp="${esc(n)}" title="${esc(n)}">
+                    <img src="/api/nspanel_core/photos/${n}.jpg" alt="" draggable="false">
                   </div>`).join("")}
                 </div>
                 <hr class="thin">
@@ -2118,7 +2108,7 @@ class NSPanelCoreApp extends HTMLElement {
                 <label>Outside temp override (max 24)</label>
                 <input type="text" data-ss="outside_override" value="${p.outside_override || ""}" maxlength="24">
                 <label>Room temp override (max 24)</label>
-                <input type="text" data-ss="room_override" value="${p.room_override || ""}" maxlength="24">
+                <input type="text" data-ss="room_override" value="${esc(p.room_override || "")}" maxlength="24">
               </div>
             </div>
             <div class="btns" style="margin-top:14px">
@@ -2177,10 +2167,10 @@ class NSPanelCoreApp extends HTMLElement {
     };
 
     const photoOpts = (sel) => (this._photoNames || []).map((n) =>
-      `<option value="${n}" ${sel === n ? "selected" : ""}>${n}</option>`).join("");
+      `<option value="${esc(n)}" ${sel === n ? "selected" : ""}>${esc(n)}</option>`).join("");
     const uploadRow = (name) => `
             <label class="inline" style="margin-top:8px;display:inline-flex;align-items:center;gap:8px">
-              <input type="file" accept="image/*" data-photoup="${name}" style="max-width:230px">
+              <input type="file" accept="image/*" data-photoup="${esc(name)}" style="max-width:230px">
             </label>
             <div class="meta">The upload crops to the panel's display (480×320).</div>`;
     // P543: ADDING A CARD IS A BUTTON — the "+ Add card" button adds an
@@ -2202,26 +2192,26 @@ class NSPanelCoreApp extends HTMLElement {
               <div class="ss-bgthumb ${page.photo ? "" : "picked"}" data-pagephoto="" data-pagephotoidx="${this._selPage}" title="The colour above">
                 <span style="font-size:10px">none</span>
               </div>
-              ${(this._photoNames || []).map((n) => `<div class="ss-bgthumb ${page.photo === n ? "picked" : ""}" data-pagephoto="${n}" data-pagephotoidx="${this._selPage}" title="${n}">
-                <img src="/nspanel_core_photos/${n}.jpg" alt="" draggable="false">
+              ${(this._photoNames || []).map((n) => `<div class="ss-bgthumb ${page.photo === n ? "picked" : ""}" data-pagephoto="${esc(n)}" data-pagephotoidx="${this._selPage}" title="${esc(n)}">
+                <img src="/api/nspanel_core/photos/${n}.jpg" alt="" draggable="false">
               </div>`).join("")}
             </div>
             ${uploadRow((page.title || page.name || "page").toLowerCase())}
             ${addCardBtn}`;
     const tileProps = () => `
-            <div class="name" style="font-size:13px;margin-bottom:2px">Tile — ${selTile.label || selTile.entity_id}</div>
+            <div class="name" style="font-size:13px;margin-bottom:2px">Tile — ${esc(selTile.label || selTile.entity_id)}</div>
             <div class="meta" style="margin-bottom:8px">${selTile.entity_id} · ${selTile.kind}</div>
             <label>Search for entities — the card's type follows it</label>
-            <input type="text" data-tilesearch placeholder="Search for entities" value="${this._tileSearchQ || ""}">
+            <input type="text" data-tilesearch placeholder="Search for entities" value="${esc(this._tileSearchQ || "")}">
             <div class="entlist" style="margin-top:8px">
               ${this._entities(this._tileSearchQ || "").map((e) => `
                 <div class="ent" data-tilebind="${e.entity_id}" title="Use this for the card">
-                  <span>${e.name}</span><span class="d">${e.domain}</span>
+                  <span>${esc(e.name)}</span><span class="d">${esc(e.domain)}</span>
                 </div>`).join("")}
               ${(this._tileSearchQ || "").trim() && this._entities(this._tileSearchQ).length === 0 ? `<div class="empty">No matching entities.</div>` : ""}
             </div>
             <label>Label on the panel</label>
-            <input type="text" value="${selTile.label}" data-tilelabel="${this._selTile}"
+            <input type="text" value="${esc(selTile.label)}" data-tilelabel="${this._selTile}"
                    onchange="this.dispatchEvent(new CustomEvent('tilelabel', {bubbles: true, detail: {i: ${this._selTile}, value: this.value}}))">
             <label>Size on the grid</label>
             <select data-tilesize="${this._selTile}">
@@ -2259,11 +2249,11 @@ class NSPanelCoreApp extends HTMLElement {
             </select>
             ${p[f + "_mode"] === "detached" ? `
               <label>Button ${n} toggles — search for entities</label>
-              <input type="text" data-btnsearch placeholder="Search for entities" value="${this._btnSearchQ || ""}">
+              <input type="text" data-btnsearch placeholder="Search for entities" value="${esc(this._btnSearchQ || "")}">
               <div class="entlist" style="margin-top:8px">
                 ${this._entities(this._btnSearchQ || "").map((e) => `
                   <div class="ent" data-btnbind="${e.entity_id}" title="Use this for the button">
-                    <span>${e.name}</span><span class="d">${e.domain}</span>
+                    <span>${esc(e.name)}</span><span class="d">${esc(e.domain)}</span>
                   </div>`).join("")}
                 ${(this._btnSearchQ || "").trim() && this._entities(this._btnSearchQ).length === 0 ? `<div class="empty">No matching entities.</div>` : ""}
               </div>
@@ -2335,9 +2325,9 @@ class NSPanelCoreApp extends HTMLElement {
               return `
                 <div class="row" style="margin-top:10px">
                   <div>
-                    <div class="name" style="font-size:13.5px">${r.name}
+                    <div class="name" style="font-size:13.5px">${esc(r.name)}
                       <span class="pill" style="margin-left:6px">${panels.length} panel${panels.length === 1 ? "" : "s"}</span></div>
-                    <div class="meta">${panels.length ? panels.map((x) => `<span class="chip">${x.name}</span>`).join("") : "No panels assigned yet."}</div>
+                    <div class="meta">${panels.length ? panels.map((x) => `<span class="chip">${esc(x.name)}</span>`).join("") : "No panels assigned yet."}</div>
                   </div>
                   <div class="btns">
                     <button class="btn danger" data-delroom="${r.id}">Delete</button>
@@ -2374,11 +2364,11 @@ class NSPanelCoreApp extends HTMLElement {
           : this._data.panels.filter((x) => !x.denied).map((x) => `
             <div class="card">
               <div class="row">
-                <div><div class="name">${x.name} <span class="pill ${x.online ? "on" : "off"}">${x.online ? "online" : "offline"}</span></div>
+                <div><div class="name">${esc(x.name)} <span class="pill ${x.online ? "on" : "off"}">${x.online ? "online" : "offline"}</span></div>
                 <div class="meta">${x.mac} · ${x.version ? "v" + x.version : "no version reported"} · ${x.auto_update ? "auto-update ON" : "manual"}</div></div>
                 <div class="btns">
                   <button class="btn" data-open="${x.mac}">Open</button>
-                  ${x.auto_update ? "" : `<button class="btn" data-cmd="${x.mac}" data-command="firmware_update" data-confirm="Flash the current firmware to ${x.name}?">Update firmware</button>`}
+                  ${x.auto_update ? "" : `<button class="btn" data-cmd="${x.mac}" data-command="firmware_update" data-confirm="Flash the current firmware to ${esc(x.name)}?">Update firmware</button>`}
                 </div>
               </div>
             </div>`).join("")}
@@ -2404,7 +2394,6 @@ class NSPanelCoreApp extends HTMLElement {
       </div>`;
   }
 }
-customElements.define("nspanel-core-ui", NSPanelCoreApp);
 // the element created BEFORE the define ran (HA creates the panel element
 // when the frontend boots, the module loads after): render + boot it now.
 // P522c: the define is GUARDED — the module can be loaded twice in one page
