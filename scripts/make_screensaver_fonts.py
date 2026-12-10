@@ -40,10 +40,14 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+# P522: the rewrite's kit trees — the in-tree engine kit (the compile
+# fallback) and the deployed runtime kit (engine_dir on the test HA).
 HMI_TREES = (
-    ROOT / "custom_components/nspanel_core/hmi_kit",
-    ROOT / "custom_components" / "nspanel_core" / "hmi_kit",
+    ROOT / "engine/hmi_kit",
+    Path("/opt/homeassistant/config/nspanel_core_engine/hmi_kit"),
 )
+# the vendored engine: nxwright runs from the source tree, not a pip install.
+ENGINE_SRC = ROOT / "engine"
 TTF_PIN = "ffebf8c1ee449e544955a7e813c54f9b73848eac"  # googlefonts/noto-fonts
 TTF_BASE = (
     f"https://raw.githubusercontent.com/googlefonts/noto-fonts/{TTF_PIN}"
@@ -91,9 +95,14 @@ def _set_font_list(app_toml: Path, names: list[str]) -> None:
     app_toml.write_text(new, encoding="utf-8")
 
 
+def _run_nxwright(args: list[str]) -> None:
+    env = dict(os.environ)
+    env["PYTHONPATH"] = str(ENGINE_SRC) + os.pathsep + env.get("PYTHONPATH", "")
+    subprocess.run([sys.executable, "-m", "nxwright", *args],
+                   check=True, env=env)
+
+
 def main() -> int:
-    if shutil.which("nxwright") is None:
-        raise SystemExit("nxwright is required on PATH (pip install nxwright)")
     work = Path(tempfile.mkdtemp(prefix="nsp_fonts_"))
     try:
         ttfs = _fetch_ttfs(work)
@@ -104,10 +113,8 @@ def main() -> int:
             zi.unlink()
         _set_font_list(scaffold / "app.toml", [])
         for name, key, height in FONTS:
-            subprocess.run(
-                ["nxwright", "font", str(scaffold), str(ttfs[key]), str(height),
-                 "--name", name], check=True,
-            )
+            _run_nxwright(["font", str(scaffold), str(ttfs[key]), str(height),
+                           "--name", name])
         names = [name for name, _key, _height in FONTS]
         for tree in HMI_TREES:
             fontdir = tree / "fonts"

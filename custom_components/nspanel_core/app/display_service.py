@@ -47,7 +47,49 @@ class DisplayService:
         self.maps: dict[str, dict] = {}
         self.page_ids: dict[str, list[int]] = {}
         self.delivered: dict[str, dict] = {}
+        self.capabilities: dict[str, dict] = {}  # P550: mac -> {global tile idx: cap}
         self._unsub_state = None
+
+    # -- P550: the entity capabilities ------------------------------------
+
+    def _detect_capabilities(self, design: dict) -> dict:
+        """What a card's entity can DO beyond on/off — read from HA at Send:
+        the light's colour modes/brightness, the climate's hvac modes and
+        the temperature range, the cover's position, the fan's speed."""
+        caps: dict[int, dict] = {}
+        pages = design.get("pages") or []
+        if not pages:
+            return caps
+        for gi, tile in enumerate(pages[0].get("tiles", [])):
+            eid = str(tile.get("entity_id") or "")
+            if not eid or "." not in eid:
+                continue
+            dom = eid.split(".")[0]
+            st = self.hass.states.get(eid)
+            attrs = st.attributes if st else {}
+            name = (attrs.get("friendly_name") or eid.split(".", 1)[1])
+            if dom == "light":
+                modes = list(attrs.get("supported_color_modes") or [])
+                has_rgb = any(m in ("rgb", "rgbw", "rgbww", "xy", "hs") for m in modes)
+                has_ct = "color_temp" in modes
+                dim = any(m in ("brightness", "rgb", "rgbw", "rgbww", "xy", "hs",
+                                "color_temp") for m in modes)
+                if has_rgb or has_ct or dim:
+                    caps[gi] = {"kind": "light", "rgb": has_rgb, "ct": has_ct,
+                                "dim": dim, "name": name}
+            elif dom == "climate":
+                caps[gi] = {"kind": "climate", "name": name,
+                            "modes": list(attrs.get("hvac_modes") or []),
+                            "min": float(attrs.get("min_temp") or 7),
+                            "max": float(attrs.get("max_temp") or 35),
+                            "step": float(attrs.get("target_temperature_step") or 0.5)}
+            elif dom == "cover":
+                feats = int(attrs.get("supported_features") or 0)
+                caps[gi] = {"kind": "cover", "name": name,
+                            "position": bool(feats & 4)}
+            elif dom == "fan":
+                caps[gi] = {"kind": "fan", "name": name}
+        return caps
 
     # -- the compile + the send ------------------------------------------
 
@@ -67,6 +109,7 @@ class DisplayService:
                                           "(update it from the Updates page)"}
 
         # the photos: the design pages' photo names -> the uploaded files
+        # (P522: the screensaver's background photo rides the same gallery)
         photos_dir = os.path.join(self.hass.config.path(""),
                                   "nspanel_core_photos")
         photos = {}
@@ -76,10 +119,39 @@ class DisplayService:
                 src = os.path.join(photos_dir, photo + ".jpg")
                 if os.path.isfile(src):
                     photos[photo] = src
+        ss_bg = design.get("ss_bg")
+        ss_photo = str(ss_bg.get("photo", "") or "") if isinstance(ss_bg, dict) else ""
+        if ss_photo and ss_photo not in photos:
+            src = os.path.join(photos_dir, ss_photo + ".jpg")
+            if os.path.isfile(src):
+                photos[ss_photo] = src
 
         with tempfile.TemporaryDirectory(prefix="nspgen") as tmp:
             project = os.path.join(tmp, "project")
-            page_names = display.generate_project(design, photos, kit, project)
+            # P522b: the compiled screensaver page carries the SAME clock/
+            # date fonts the runtime payload asserts (the hug matches the
+            # size the panel actually shows)
+            # P524: the design's FREE sizes drive the compiled fonts (the
+            # panel's preset fields remain the fallback for old designs)
+            free = display.ss_sizes(design) if design.get("ss_sizes") else None
+            clock_px = (free or {}).get("clock", display.SS_PX.get(panel.clock_size, 48))
+            date_px = (free or {}).get("date", display.SS_PX.get(panel.date_size, 24))
+            ss_style = {
+                "clock_font": display.ss_font_name(
+                    clock_px, bool(panel.clock_bold)),
+                "date_font": display.ss_font_name(
+                    date_px, bool(panel.date_bold)),
+                "outside_override": panel.outside_override,
+                "room_override": panel.room_override,
+            }
+            # P550: what the cards' entities can DO — baked into the
+            # control pages and kept for the touch routing
+            caps = self._detect_capabilities(design)
+            self.capabilities[mac] = caps
+            page_names = display.generate_project(
+                design, photos, kit, project, ss_style=ss_style,
+                engine_dir=display.engine_dir(self.hass),
+                capabilities=caps)
             out_tft = os.path.join(display.dashboards_dir(self.hass),
                                    f"{mac}.tft")
             await self.hass.async_add_executor_job(
@@ -88,8 +160,12 @@ class DisplayService:
         # the map: the delivered design + the component addressing
         self.maps[mac] = display.build_component_map(
             os.path.join(tempfile.gettempdir(), "nspgen"),
-            page_names) if False else self._build_map_from_design(design, page_names)
-        self.page_ids[mac] = [m["page_id"] for m in self.maps[mac].values()]
+            page_names) if False else self._build_map_from_design(
+                design, page_names, capabilities=self.capabilities.get(mac))
+        # the swipe walk = the dash WINDOWS only (the control pages are
+        # reached by the press, not the swipe)
+        self.page_ids[mac] = [m["page_id"] for m in self.maps[mac].values()
+                              if "controls" not in m]
         self.delivered[mac] = design
 
         # the touch routing against the DELIVERED design
@@ -105,18 +181,26 @@ class DisplayService:
                      "published", panel.name, len(page_names))
         return {"ok": True, "pages": len(page_names)}
 
-    def _build_map_from_design(self, design: dict, page_names: list[str]) -> dict:
-        """The map from the GENERATOR's contract: the page i -> the page id
-        (the kit pages + i), the tile i -> the component index (the
+    def _build_map_from_design(self, design: dict, page_names: list[str],
+                               capabilities: dict | None = None) -> dict:
+        """The map from the GENERATOR's contract: the window w -> the page id
+        (the kit pages + w), the tile i -> the component index (the
         generator's layout: the bg is 0, then the tile components in
-        order: the button + the label pair per non-toggle tile)."""
+        order: the button + the label pair per non-toggle tile).
+        P549: the windows — the carry-aware chunking the generator ran.
+        P550: the CONTROL pages follow (the ids after the windows), each
+        with the touch map (the component index -> the action) and the
+        value object names."""
+        # the same chunking the generator ran (display.window_chunks)
+        tiles0 = design.get("pages", [{}])[0].get("tiles", []) if design.get("pages") else []
+        windows = display.window_chunks(tiles0)
         the_map = {}
-        for i, name in enumerate(page_names):
-            page = design["pages"][i]
+        for wi, name in enumerate(page_names[:len(windows)]):
+            chunk = windows[wi]
             comps = 1  # the bg
             tile_components = {}
-            for ti, tile in enumerate(page.get("tiles", [])[:display.TILES_PER_PAGE]):
-                kind = str(tile.get("kind", "light"))
+            for ti, (gi, tile) in enumerate(chunk):
+                kind = str(tile.get("entity_id", "")).split(".")[0] or "unbound"
                 if kind in ("light", "switch"):
                     tile_components[f"b{ti + 1}"] = comps
                     comps += 1
@@ -125,8 +209,27 @@ class DisplayService:
                     tile_components[f"b{ti + 1}"] = comps
                     comps += 2
             comps += 1  # the back hotspot
-            the_map[name] = {"page_id": 7 + i, "components": [],
+            the_map[name] = {"page_id": 7 + wi, "components": [],
                              "tile_components": tile_components}
+        # P550: the control pages — the ids after the windows; the touch
+        # map = the component index -> the action; the values = the object
+        # names the statements address
+        n_win = len(windows)
+        photo0 = design.get("pages", [{}])[0].get("photo", "") if design.get("pages") else ""
+        bg0 = photo0 or "bg_plain"
+        page_bg_co = (design.get("pages", [{}])[0].get("bg") if design.get("pages") else "") or "#0d1016"
+        for k, spec in enumerate(display.control_specs(design, capabilities)):
+            cap = dict(spec["cap"])
+            friendly = str(cap.get("name") or spec["entity_id"])
+            cpage = display.control_page(spec["name"], cap, spec["entity_id"],
+                                         friendly, bg_pic=bg0, bg_co=page_bg_co)
+            the_map[spec["name"]] = {
+                "page_id": 7 + n_win + k,
+                "controls": {str(idx): a for idx, a in cpage["controls"].items()},
+                "values": cpage["values"],
+                "entity_id": spec["entity_id"],
+                "capabilities": cap,
+            }
         return the_map
 
     async def _publish_cmd(self, panel, payload: str) -> None:
@@ -146,6 +249,7 @@ class DisplayService:
                     if tile.get("kind") != "scene":
                         entities.add(tile.get("entity_id"))
         entities.discard(None)
+        entities.discard("")  # P542: the unbound cards subscribe to nothing
         if not entities:
             return
 
@@ -168,6 +272,17 @@ class DisplayService:
                             self.hass.async_create_task(
                                 self._publish_cmd(panel, json.dumps(
                                     {"command": "dash", "payload": stmt})))
+                # P550: the CONTROL page values — live while the panel is on
+                # the page (the writes address the current page; harmless
+                # elsewhere)
+                cap = self.capabilities.get(mac, {}).get(
+                    next((gi for gi, t in enumerate(page.get("tiles", []))
+                          if t.get("entity_id") == entity_id), None))
+                if cap:
+                    for stmt in display.ctl_value_statements(cap, new_state):
+                        self.hass.async_create_task(
+                            self._publish_cmd(panel, json.dumps(
+                                {"command": "dash", "payload": stmt})))
 
         from homeassistant.helpers.event import async_track_state_change_event
         self._unsub_state = async_track_state_change_event(
@@ -220,7 +335,10 @@ class DisplayService:
 
     @callback
     def on_touch(self, mac: str, page_id: int, component: int, event: int) -> None:
-        """The touch release (event 0) -> the tile -> the entity service."""
+        """The touch release (event 0) -> the tile -> the entity service.
+        P550: a press on a card with a control page navigates the panel to
+        it (with the fresh values); the touches ON a control page run the
+        mapped actions (the colour, the brightness, the temperature...)."""
         if event != 0:
             return
         panel = self.app.config.panel_by_mac(mac)
@@ -230,19 +348,49 @@ class DisplayService:
         the_map = self.maps.get(mac)
         if design is None or not the_map:
             return
-        # the page: the id -> the design page
-        for i, m in the_map.items():
-            if m["page_id"] != page_id:
+
+        # P550: the CONTROL page touches — the mapped actions
+        for m in the_map.values():
+            if m.get("page_id") != page_id or "controls" not in m:
                 continue
-            page = design["pages"][int(i.split("_")[1]) - 1]
+            action = m["controls"].get(str(component))
+            if not action:
+                return
+            if action.get("__back"):
+                # the back: to the FIRST dash window (the cards)
+                dash = next((n for n, mm in the_map.items()
+                             if "controls" not in mm), None)
+                if dash:
+                    self.hass.async_create_task(self._publish_cmd(
+                        panel, json.dumps({"command": "dash",
+                                           "payload": f"page {dash}"})))
+                return
+            self._run_control(panel, m["entity_id"], action)
+            return
+
+        # the dash windows: the id -> the window -> the tile
+        for name, m in the_map.items():
+            if "controls" in m or m["page_id"] != page_id:
+                continue
+            wi = int(name.split("_")[1]) - 1
+            tiles0 = design["pages"][0].get("tiles", [])
+            windows = display.window_chunks(tiles0)
+            if wi >= len(windows):
+                return
             # the component -> the tile
-            for ti, tile in enumerate(page.get("tiles", [])):
+            for ti, (gi, tile) in enumerate(windows[wi]):
                 key = f"b{ti + 1}"
                 if m["tile_components"].get(key) != component:
                     continue
-                kind = tile.get("kind")
                 entity_id = tile.get("entity_id")
+                if not entity_id:
+                    return
                 domain = entity_id.split(".")[0]
+                # P550: the complex entity -> the CONTROL PAGE on the panel
+                cap = self.capabilities.get(mac, {}).get(gi)
+                if cap:
+                    self._open_control_page(panel, mac, name, entity_id, cap)
+                    return
                 if domain in ("light", "switch", "fan"):
                     # P511: the press = TOGGLE (the 0.4.4 semantics — the
                     # state-read-then-set raced the rapid presses)
@@ -266,3 +414,51 @@ class DisplayService:
                         domain, service, {"entity_id": entity_id}, blocking=False))
                     return
             return
+
+    def _run_control(self, panel, entity_id: str, action: dict) -> None:
+        """One control-page action -> the entity service. The relative
+        steps (the temperature, the position) read the CURRENT state."""
+        if action.get("__back"):
+            return
+        service = str(action.get("service") or "")
+        if "." not in service:
+            return
+        domain, svc = service.split(".", 1)
+        data = dict(action.get("data") or {})
+        if action.get("relative"):
+            st = self.hass.states.get(entity_id)
+            attrs = st.attributes if st else {}
+            if action["relative"] == "temp":
+                cur = attrs.get("temperature")
+                cur = float(cur) if cur not in (None, "unknown", "unavailable") \
+                    else (float(action["min"]) + float(action["max"])) / 2
+                new = max(float(action["min"]), min(float(action["max"]),
+                                                    cur + float(action["step"])))
+                data["target_temperature"] = round(new, 1)
+            elif action["relative"] == "position":
+                cur = attrs.get("current_position")
+                cur = float(cur) if cur not in (None, "unknown", "unavailable") else 0
+                data["position"] = int(max(0, min(100, cur + float(action["step"]))))
+        self.hass.async_create_task(self.hass.services.async_call(
+            domain, svc, {"entity_id": entity_id, **data}, blocking=False))
+
+    def _open_control_page(self, panel, mac: str, source_window: str,
+                           entity_id: str, cap: dict) -> None:
+        """Navigate the panel to the card's control page, then push the
+        fresh values (the statements land AFTER the navigation, so they
+        apply to the new current page)."""
+        gi_caps = self.capabilities.get(mac, {})
+        gi = next((g for g, c in gi_caps.items() if c is cap), None)
+        ctl_name = f"ctl_{gi + 1}" if gi is not None else None
+        if not ctl_name:
+            return
+        state = self.hass.states.get(entity_id)
+
+        async def _nav():
+            await self._publish_cmd(panel, json.dumps(
+                {"command": "dash", "payload": f"page {ctl_name}"}))
+            for stmt in display.ctl_value_statements(cap, state):
+                await self._publish_cmd(panel, json.dumps(
+                    {"command": "dash", "payload": stmt}))
+
+        self.hass.async_create_task(_nav())

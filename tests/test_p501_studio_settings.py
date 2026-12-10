@@ -54,7 +54,11 @@ def test_the_design_model_round_trips():
 def test_the_studio_view_has_the_entity_picker_and_the_preview():
     js = (REPO / "custom_components" / "nspanel_core" / "app" /
           "www/app.js").read_text()
-    assert "entity_search" in js      # the picker
+    # P543: the picker is the SEARCH in the card editor (the tile's bind),
+    # the add flow is the "+ Add card" button — no entity inventory anywhere
+    assert "data-tilesearch" in js   # the search box (the bind)
+    assert "data-addcard" in js      # the add button
+    assert "data-addentity" not in js  # the inventory list is gone
     assert "hass.states" in js        # the entities from HA directly
     assert "nsp-screen" in js         # the panel preview
     assert "save_design" in js        # the persist

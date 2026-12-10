@@ -263,13 +263,117 @@ class ProvisionView(_PanelView):
                                  "into the broker")
 
 
+
+
 VIEWS = (ChecksumFirmwareView, DownloadFirmwareView, ChecksumDataFileView,
          DownloadDataFileView, ChecksumTftView, DownloadTftView,
          ProvisionView)
 
 
+def _photos_dir(hass) -> str:
+    return os.path.join(hass.config.config_dir, "nspanel_core_photos")
+
+
+class PhotoUploadView(HomeAssistantView):
+    """P526 (the user: "Where can you add a background picture in
+    Studio?!"): the Studio's photo gallery — the page and the screensaver
+    backgrounds. The user's own action, so AUTHENTICATED; the file is
+    validated and cover-cropped to the panel's display."""
+
+    url = "/api/nspanel_core/photo"
+    name = "nspanel_core:photo"
+    requires_auth = True
+
+    async def post(self, request, **kwargs):
+        import io
+        import re as _re
+        from aiohttp import web
+        from PIL import Image
+        hass: HomeAssistant = request.app["hass"]
+        if not request.content_type.startswith("multipart/"):
+            return web.json_response({"error": "multipart expected"}, status=400)
+        reader = await request.multipart()
+        name_field, part_file = None, None
+        while True:
+            part = await reader.next()
+            if part is None:
+                break
+            if part.name == "name":
+                name_field = (await part.text()).strip()
+            elif part.name == "file":
+                part_file = part
+        if part_file is None:
+            return web.json_response({"error": "no file"}, status=400)
+        raw = await part_file.read(decode=False)
+        if len(raw) > 15 * 1024 * 1024:
+            return web.json_response({"error": "too large (max 15 MB)"}, status=400)
+        try:
+            img = Image.open(io.BytesIO(raw))
+            img.load()
+        except Exception:
+            return web.json_response({"error": "not a readable image"}, status=400)
+        img = img.convert("RGB")
+        target = (display_mod.PAGE_W, display_mod.PAGE_H)
+        scale = max(target[0] / img.width, target[1] / img.height)
+        img = img.resize((max(1, round(img.width * scale)),
+                          max(1, round(img.height * scale))))
+        left = (img.width - target[0]) // 2
+        top = (img.height - target[1]) // 2
+        img = img.crop((left, top, left + target[0], top + target[1]))
+        name = _re.sub(r"[^a-z0-9_]+", "_",
+                       (name_field or "photo").lower()).strip("_")[:32] or "photo"
+        photos = _photos_dir(hass)
+        os.makedirs(photos, exist_ok=True)
+        img.save(os.path.join(photos, name + ".jpg"), "JPEG", quality=88)
+        _LOGGER.info("Studio photo uploaded: %s (%d bytes)", name, len(raw))
+        return web.json_response({"ok": True, "name": name})
+
+
+class PhotoListView(HomeAssistantView):
+    """The gallery's names for the Studio's selects."""
+
+    url = "/api/nspanel_core/photos"
+    name = "nspanel_core:photos"
+    requires_auth = True
+
+    async def get(self, request, **kwargs):
+        from aiohttp import web
+        hass: HomeAssistant = request.app["hass"]
+        photos = _photos_dir(hass)
+        names = sorted(f[:-4] for f in os.listdir(photos)
+                       if f.endswith(".jpg")) if os.path.isdir(photos) else []
+        return web.json_response({"names": names})
+
+
+class PhotoImageView(HomeAssistantView):
+    """P530: the gallery's thumbnails — the actual pictures at a small
+    scale (the Studio's background photo picker shows them)."""
+
+    url = "/api/nspanel_core/photos/{name}"
+    name = "nspanel_core:photos:image"
+    requires_auth = True
+
+    async def get(self, request, **kwargs):
+        from aiohttp import web
+        hass: HomeAssistant = request.app["hass"]
+        name = str(kwargs.get("name", ""))
+        import re as _re
+        if not _re.match(r"^[a-z0-9_]{1,40}$", name):
+            return web.json_response({"error": "bad name"}, status=400)
+        photos = _photos_dir(hass)
+        path = os.path.join(photos, name + ".jpg")
+        if not os.path.isfile(path):
+            return web.Response(status=404)
+        return web.FileResponse(path)
+
+
+
+
+
 async def async_register_protocol(hass: HomeAssistant) -> None:
     for view in VIEWS:
         hass.http.register_view(view())
+    hass.http.register_view(PhotoUploadView())
+    hass.http.register_view(PhotoListView())
     _LOGGER.info("Cockpit panel protocol registered (%s endpoints)",
                  len(VIEWS))

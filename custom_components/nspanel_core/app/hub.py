@@ -8,6 +8,8 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
+from types import SimpleNamespace
 
 from homeassistant.core import callback
 
@@ -16,6 +18,29 @@ from .discovery import Discovery
 from .store import AppConfig, AppStore, STORAGE_KEY
 
 _LOGGER = logging.getLogger(__name__)
+
+
+def _normalize_single_page(design: dict) -> None:
+    """P542: the ONE expanding page. The legacy multi-page designs merge
+    into pages[0] — the tiles concatenate in order, pages[0]'s bg/photo/
+    title stay. The page then expands sideways at compile time (the
+    windows of 4 cards the firmware's swipe walks). In-place."""
+    pages = design.get("pages") if isinstance(design, dict) else None
+    if not isinstance(pages, list) or not pages:
+        if isinstance(design, dict):
+            design["pages"] = [{"name": "home", "title": "Home", "tiles": []}]
+        return
+    if len(pages) == 1:
+        if isinstance(pages[0], dict) and not isinstance(pages[0].get("tiles"), list):
+            pages[0]["tiles"] = []
+        return
+    first = pages[0] if isinstance(pages[0], dict) else {"name": "home", "title": "Home"}
+    tiles = []
+    for pg in pages:
+        if isinstance(pg, dict) and isinstance(pg.get("tiles"), list):
+            tiles.extend(pg["tiles"])
+    first["tiles"] = tiles
+    design["pages"] = [first]
 
 
 class NSPanelCoreApp:
@@ -47,12 +72,49 @@ class NSPanelCoreApp:
         raw = await self._design_store.async_load()
         if raw:
             self.designs = raw.get("designs", {})
+            # P542: the legacy multi-page designs merge into the ONE
+            # expanding page at load — every downstream consumer (the
+            # studio, the save, the Send) sees a single page from boot
+            for mac in list(self.designs):
+                _normalize_single_page(self.designs[mac])
         from .mqtt import async_subscribe_panels
         await async_subscribe_panels(self.hass, self)
         await self.discovery.start()
         # P507: the relay bindings + the design mirrors live from the boot —
         # not only after a send or a settings change
         self.display_service._start_state_listener()
+        # P551: the button modes + the relay positions push at the boot —
+        # the panel knows its detached buttons before the first press
+        for p in self.config.panels:
+            if p.accepted and not p.denied:
+                await self.push_button_config(p)
+        # P522: the panel's screensaver clock — the firmware subscribes to
+        # nspanel/status/{time,date,ampm} and the rewrite never published
+        # them, so the screensaver ran dead at 00:00. The minute timer.
+        from homeassistant.helpers.event import async_track_time_interval
+        from datetime import timedelta
+        await self.publish_clock()
+        self.unsubs.append(async_track_time_interval(
+            self.hass, self._cb_clock, timedelta(seconds=60)))
+        # P523 (the user: "weather can be found automatically from HA
+        # integration"): the retained nspanel/status/weather feed the
+        # firmware renders on the screensaver — the weather entity is
+        # auto-detected from HA's integrations, no user pick. The feed goes
+        # out at boot, every 30 minutes and on the weather state change.
+        await self.publish_weather()
+        self.unsubs.append(async_track_time_interval(
+            self.hass, self._cb_weather, timedelta(minutes=30)))
+        # the boot-order catch-up: some weather integrations evaluate their
+        # forecast after the config entries' setup, so the first boot publish
+        # can carry no forecast rows — one re-publish shortly after
+        from homeassistant.helpers.event import async_call_later
+        self.unsubs.append(async_call_later(
+            self.hass, 120, self._cb_weather))
+        weather_ids = [s.entity_id for s in self.hass.states.async_all("weather")]
+        if weather_ids:
+            from homeassistant.helpers.event import async_track_state_change_event
+            self.unsubs.append(async_track_state_change_event(
+                self.hass, weather_ids, self._cb_weather_state))
         _LOGGER.info("NSPanel Core started: %s panels, %s rooms",
                      len(self.config.panels), len(self.config.rooms))
 
@@ -62,6 +124,103 @@ class NSPanelCoreApp:
                 unsub()
             except Exception:  # noqa: BLE001
                 pass
+
+    @callback
+    def _cb_clock(self, _now) -> None:
+        self.hass.async_create_task(self.publish_clock())
+
+    async def publish_clock(self) -> None:
+        """P522: the three display strings (time, date, ampm) the panel
+        writes to the screensaver/mini clocks — immediately and on every
+        screensaver open (the firmware caches them)."""
+        from homeassistant.components import mqtt as mqtt_mod
+        from homeassistant.util import dt as dt_util
+        from . import display as _display
+        time_s, date_s, ampm_s = _display.clock_payloads(dt_util.now())
+        await mqtt_mod.async_publish(self.hass, "nspanel/status/time", time_s, 1, False)
+        await mqtt_mod.async_publish(self.hass, "nspanel/status/date", date_s, 1, False)
+        await mqtt_mod.async_publish(self.hass, "nspanel/status/ampm", ampm_s, 1, False)
+
+    # -- P523: the auto-detected weather feed ----------------------------
+
+    def _pick_weather(self):
+        """The HA weather entity, found automatically: the one whose id
+        carries 'home' first, then the first by id. None when the instance
+        has no usable weather entity (the wire stays empty — the panel's
+        overrides still work)."""
+        states = [s for s in self.hass.states.async_all("weather")
+                  if s.state not in ("", "unknown", "unavailable")]
+        if not states:
+            return None
+        states.sort(key=lambda s: (0 if "home" in s.entity_id else 1, s.entity_id))
+        return states[0]
+
+    async def _weather_forecast(self, st) -> list:
+        """The daily rows: the forecast attribute when the integration
+        serves it, otherwise the weather.get_forecasts service (some
+        integrations only answer there). Best effort — no rows is legal."""
+        rows = st.attributes.get("forecast")
+        if isinstance(rows, list) and rows:
+            return rows[:5]
+        from homeassistant.util import dt as _dt
+        for ftype in ("daily", "twice_daily"):
+            try:
+                res = await self.hass.services.async_call(
+                    "weather", "get_forecasts",
+                    {"entity_id": st.entity_id, "type": ftype},
+                    blocking=True, return_response=True)
+            except Exception as err:  # noqa: BLE001
+                _LOGGER.debug("NSPanel Core: the weather forecast service "
+                              "(%s) failed: %s", ftype, err)
+                continue
+            if not isinstance(res, dict):
+                continue
+            rows = (res.get(st.entity_id) or res.get("forecast")
+                    or (next(iter(res.values())) if len(res) == 1 else []))
+            if isinstance(rows, dict):
+                rows = rows.get("forecast", [])
+            if isinstance(rows, list) and rows:
+                return rows[:5]
+        return []
+
+    async def publish_weather(self) -> None:
+        """P523: the retained weather payload the panel's firmware renders
+        on the screensaver (nspanel/status/weather, the screensaver_parse
+        contract). The topic is shared — one instance, one feed."""
+        st = self._pick_weather()
+        if st is None:
+            _LOGGER.info("NSPanel Core: no HA weather entity found — the "
+                         "screensaver weather keeps the overrides/placeholders")
+            return
+        from . import display as _display
+        st = self._pick_weather()
+        if st is None:
+            _LOGGER.info("NSPanel Core: no HA weather entity found — the "
+                         "screensaver weather keeps the overrides/placeholders")
+            return
+        # most weather integrations carry no sunrise/sunset — the sun
+        # integration always has them, and the firmware shows both when the
+        # screensaver's sunrise/sunset flag is on
+        attrs = dict(st.attributes)
+        sun = self.hass.states.get("sun.sun")
+        if sun:
+            attrs.setdefault("sunrise", sun.attributes.get("next_rising"))
+            attrs.setdefault("sunset", sun.attributes.get("next_setting"))
+        st = SimpleNamespace(entity_id=st.entity_id, state=st.state, attributes=attrs)
+        payload = _display.weather_payload(st, await self._weather_forecast(st))
+        if payload is None:
+            return
+        from homeassistant.components import mqtt as mqtt_mod
+        await mqtt_mod.async_publish(self.hass, "nspanel/status/weather",
+                                     json.dumps(payload, ensure_ascii=False), 1, True)
+
+    @callback
+    def _cb_weather(self, _now) -> None:
+        self.hass.async_create_task(self.publish_weather())
+
+    @callback
+    def _cb_weather_state(self, event) -> None:
+        self.hass.async_create_task(self.publish_weather())
 
     # -- the snapshot + the events (the websocket surface) ---------------
 
@@ -93,6 +252,36 @@ class NSPanelCoreApp:
                 fwd(data)
             except Exception:  # noqa: BLE001
                 _LOGGER.exception("the app push failed")
+
+    # -- P551: the button config + the relay positions --------------------
+
+    async def push_button_config(self, panel) -> None:
+        """The studio's button modes + the relay positions reach the
+        firmware's set_button_config (the push NEVER existed — the
+        detach never actually reached the panel)."""
+        from . import mqtt as _mqtt_mod
+        mode = {"follow": "3", "detached": "1"}
+        payload: dict = {
+            "command": "set_button_config",
+            "button1_mode": mode.get(panel.button1_mode, "0"),
+            "button2_mode": mode.get(panel.button2_mode, "0"),
+        }
+        for n in (1, 2):
+            pos = getattr(panel, f"relay{n}_pos", "")
+            if pos in ("on", "off"):
+                # the boot position rides the same push (P359's field)
+                payload[f"relay{n}_default_mode"] = "1" if pos == "on" else "0"
+        host = panel.hostname or panel.mac
+        await _mqtt_mod.async_send_raw(self.hass, f"nspanel/{host}/command",
+                                       json.dumps(payload))
+
+    async def set_relay(self, panel, n: int, on: bool) -> None:
+        """The immediate relay position — the relay respects it (the
+        detached button never touches the relay)."""
+        from . import mqtt as _mqtt_mod
+        host = panel.hostname or panel.mac
+        await _mqtt_mod.async_send_raw(self.hass, f"nspanel/{host}/r{n}_cmd",
+                                       "1" if on else "0")
 
     # -- the identity + the status ---------------------------------------
 
@@ -134,12 +323,17 @@ class NSPanelCoreApp:
     # -- the designs (the studio) ----------------------------------------
 
     def get_design(self, mac: str) -> dict:
-        return self.designs.get(mac, {"mac": mac, "pages": [], "tiles_note": "the tiles live in the pages"})
+        design = self.designs.get(mac, {"mac": mac, "pages": [], "tiles_note": "the tiles live in the pages"})
+        _normalize_single_page(design)  # P542: the ONE expanding page
+        return design
 
     def save_design(self, design: dict) -> None:
         mac = str(design.get("mac", ""))
         if not mac:
             raise ValueError("the design has no mac")
+        # P542: the ONE expanding page — the legacy multi-page designs
+        # merge here, the studio can only ever save one page
+        _normalize_single_page(design)
         pages = design.get("pages")
         if not isinstance(pages, list):
             raise ValueError("the design has no pages list")
@@ -163,8 +357,180 @@ class NSPanelCoreApp:
             if tiles is not None and not isinstance(tiles, list):
                 raise ValueError(f"the page {pg['name']}: the tiles are not a list")
             for tl in (tiles or []):
-                if not isinstance(tl, dict) or not tl.get("entity_id"):
+                # P542: the entity_id may be EMPTY (the "+ Add card"
+                # placeholder binds via the search later) — only a missing
+                # key or a non-string is junk
+                if not isinstance(tl, dict) or not isinstance(tl.get("entity_id", ""), str):
                     raise ValueError(f"the page {pg['name']}: a tile without an entity")
+
+        # P522: the free screensaver — the layout, the colours, the boxes
+        # and the background live on the design (they bake at Send). The
+        # closed keys, the clamps; junk never reaches the compiled HMI.
+        # P522e: the clamp uses the HUGGED sizes (the panel's chosen clock/
+        # date fonts) — edge positions the editor allows survive the save.
+        from . import display as _display
+        kit = _display.kit_dir(self.hass)
+        panel = None
+        if getattr(self, "config", None) is not None:
+            try:
+                panel = self.config.panel_by_mac(mac)
+            except Exception:
+                panel = None
+        # P526c: the FREE-size designs — the clamp measures with the GENERATED
+        # fonts (a temp kit copy carries them), so the editor's dragged
+        # positions SURVIVE the save (the kit-bbox clamp would snap them back
+        # to the old 200px-era limits). The legacy designs keep the kit clamp.
+        free_sizes = _display.ss_sizes(design) if design.get("ss_sizes") else None
+        measure_kit = kit
+        ss_style = {}
+        if panel is not None and not free_sizes:
+            ss_style = {
+                "clock_font": ("NotoSans%d%s" % (
+                    _display.SS_PX.get(panel.clock_size, 48),
+                    "Bold" if panel.clock_bold else "")),
+                "date_font": ("NotoSans%d%s" % (
+                    _display.SS_PX.get(panel.date_size, 24),
+                    "Bold" if panel.date_bold else "")),
+            }
+        try:
+            if free_sizes:
+                import tempfile
+                tmp = tempfile.mkdtemp(prefix="nsp_ss_clamp_")
+                shutil.copytree(kit, tmp)
+                clock_bold = bool(panel.clock_bold) if panel else False
+                date_bold = bool(panel.date_bold) if panel else False
+                _display.ss_generate_fonts(tmp, free_sizes, clock_bold, date_bold,
+                                           _display.engine_dir(self.hass))
+                ss_style = {
+                    "clock_font": _display.ss_font_name(free_sizes["clock"], clock_bold),
+                    "date_font": _display.ss_font_name(free_sizes["date"], date_bold),
+                }
+                sizes = _display.ss_measure_comps(tmp, ss_style,
+                                                  _display.engine_dir(self.hass))
+            else:
+                sizes = _display.ss_measure_comps(kit, ss_style,
+                                                  _display.engine_dir(self.hass))
+        except Exception:
+            sizes = {}
+        if isinstance(design.get("ss_layout"), dict):
+            norm = _display.normalize_ss_layout(measure_kit, design["ss_layout"], sizes)
+            if norm:
+                design["ss_layout"] = norm
+            else:
+                design.pop("ss_layout", None)
+        else:
+            design.pop("ss_layout", None)
+        if isinstance(design.get("ss_colors"), dict):
+            colors = {k: _display._hex_color(v, "")
+                      for k, v in design["ss_colors"].items()
+                      if k in _display.SS_COLOR_KEYS}
+            colors = {k: v for k, v in colors.items() if v}
+            if colors:
+                design["ss_colors"] = colors
+            else:
+                design.pop("ss_colors", None)
+        else:
+            design.pop("ss_colors", None)
+        if isinstance(design.get("ss_boxes"), dict):
+            boxes = {k: _display._hex_color(v, "")
+                     for k, v in design["ss_boxes"].items()
+                     if k in _display.SS_BOX_KEYS}
+            boxes = {k: v for k, v in boxes.items() if v}
+            if boxes:
+                design["ss_boxes"] = boxes
+            else:
+                design.pop("ss_boxes", None)
+        else:
+            design.pop("ss_boxes", None)
+        bg = design.get("ss_bg")
+        if isinstance(bg, dict):
+            photo = str(bg.get("photo", "") or "")
+            color = _display._hex_color(bg.get("color"), "") if not photo else ""
+            if photo or color:
+                design["ss_bg"] = {"photo": photo, "color": color}
+            else:
+                design.pop("ss_bg", None)
+        else:
+            design.pop("ss_bg", None)
+        # P526: the CUSTOM elements (the free text + the emoji) — the safe
+        # fields only, the positions/px clamped
+        if isinstance(design.get("ss_custom"), list):
+            items = []
+            for it in design["ss_custom"]:
+                if not isinstance(it, dict):
+                    continue
+                iid = str(it.get("id", ""))
+                if not re.match(r"^c[0-9a-z]+$", iid):
+                    continue
+                kind = "emoji" if it.get("kind") == "emoji" else "text"
+                try:
+                    px = max(8, min(200, int(it.get("px", 24))))
+                except (TypeError, ValueError):
+                    px = 24
+                try:
+                    x = max(0, min(_display.PAGE_W - 1, int(it.get("x", 100))))
+                    y = max(0, min(_display.PAGE_H - 1, int(it.get("y", 100))))
+                except (TypeError, ValueError):
+                    x, y = 100, 100
+                item = {"id": iid, "kind": kind, "x": x, "y": y, "px": px}
+                if kind == "emoji":
+                    item["emoji"] = str(it.get("emoji", "😀"))[:8]
+                else:
+                    item["text"] = str(it.get("text", "Text"))[:24]
+                    if it.get("bold"):
+                        item["bold"] = True
+                    color = _display._hex_color(it.get("color"), "")
+                    if color:
+                        item["color"] = color
+                    box = _display._hex_color(it.get("box"), "")
+                    if box:
+                        item["box"] = box
+                items.append(item)
+            if items:
+                design["ss_custom"] = items
+            else:
+                design.pop("ss_custom", None)
+        else:
+            design.pop("ss_custom", None)
+        # P526b: the per-element FONT STYLE (the curated families) + the
+        # HIDDEN groups (the user's remove-the-sun)
+        if isinstance(design.get("ss_fonts"), dict):
+            fonts = {k: v for k, v in design["ss_fonts"].items()
+                     if k in _display.SS_SIZE_KEYS
+                     and str(v) in _display.SS_FAMILIES}
+            if fonts:
+                design["ss_fonts"] = fonts
+            else:
+                design.pop("ss_fonts", None)
+        else:
+            design.pop("ss_fonts", None)
+        if isinstance(design.get("ss_hidden"), dict):
+            hid = {k: True for k, v in design["ss_hidden"].items()
+                   if k in _display.SS_GROUPS and v}
+            if hid:
+                design["ss_hidden"] = hid
+            else:
+                design.pop("ss_hidden", None)
+        else:
+            design.pop("ss_hidden", None)
+        # P524: the FREE per-element text sizes (px, 8..200) — junk dropped
+        if isinstance(design.get("ss_sizes"), dict):
+            sizes = {}
+            for k in _display.SS_SIZE_KEYS:
+                try:
+                    sizes[k] = max(8, min(200, int(design["ss_sizes"].get(k))))
+                except (TypeError, ValueError):
+                    continue
+            if sizes:
+                design["ss_sizes"] = sizes
+            else:
+                design.pop("ss_sizes", None)
+        else:
+            design.pop("ss_sizes", None)
+        for k in [k for k in design if k.startswith("ss_")
+                  and k not in ("ss_layout", "ss_colors", "ss_boxes", "ss_bg",
+                                "ss_sizes", "ss_custom", "ss_fonts", "ss_hidden")]:
+            design.pop(k, None)
         self.designs[mac] = design
 
         # P501: the lazy init — the async_start crash no longer orphans the
@@ -298,6 +664,20 @@ class NSPanelCoreApp:
             self.emit({"kind": "panels_changed"})
             if any(k.startswith("ss_") or k == "show_weather" for k in applied):
                 self.hass.async_create_task(self.publish_screensaver(panel))
+            # P551: the button modes + the relay positions reach the panel
+            # (the set_button_config push never existed — the studio's
+            # detach never actually reached the firmware)
+            if any(k in ("button1_mode", "button2_mode", "button1_entity",
+                         "button2_entity", "relay1_pos", "relay2_pos")
+                   for k in applied):
+                self.hass.async_create_task(self.push_button_config(panel))
+            for k in applied:
+                if k in ("relay1_pos", "relay2_pos"):
+                    n = 1 if k.startswith("relay1") else 2
+                    pos = getattr(panel, k, "")
+                    if pos in ("on", "off"):
+                        self.hass.async_create_task(
+                            self.set_relay(panel, n, pos == "on"))
             if any(k in ("relay1_is_light", "relay2_is_light", "model", "name") for k in applied):
                 from . import mqtt as _mqtt_mod
                 self.hass.async_create_task(_mqtt_mod.publish_panel_entities(self.hass, panel))
@@ -308,14 +688,30 @@ class NSPanelCoreApp:
     async def publish_screensaver(self, panel) -> None:
         """P507: the retained screensaver payload + the mode — the wire
         contract from screensaver_parse.cpp (the flags, the overrides, the
-        timeout as the string; 0 = never sleep)."""
+        timeout as the string; 0 = never sleep). P522: the mode is mapped
+        to the firmware's two real values — 'clock'/'photo'/'blank' meant
+        nothing to it, so blank never disabled the screensaver. P524: the
+        clock/date fonts ride the design's FREE sizes as ABSOLUTE font ids
+        (the deterministic plan the compile enumerated) — the firmware
+        accepts the numeric id directly."""
         from homeassistant.components import mqtt as mqtt_mod
+        from . import display as _display
         host = panel.hostname or panel.mac
+        wire_mode = _display.mode_wire(panel.screensaver_mode)
+        design = self.designs.get(panel.mac) or {}
+        sizes = _display.ss_sizes(design) if design.get("ss_sizes") else None
+        if sizes:
+            _extra, ids = _display.ss_font_plan(
+                sizes, bool(panel.clock_bold), bool(panel.date_bold),
+                design.get("ss_fonts") if isinstance(design.get("ss_fonts"), dict) else None)
+            clock_font, date_font = str(ids["clock"]), str(ids["date"])
+        else:
+            clock_font, date_font = panel.clock_size, panel.date_size
         payload = json.dumps({
-            "clock": {"color": panel.clock_color, "font": panel.clock_size,
+            "clock": {"color": panel.clock_color, "font": clock_font,
                       "weight": "bold" if panel.clock_bold else "normal",
                       "hidden": "true" if panel.clock_hidden else "false"},
-            "date": {"color": panel.date_color, "font": panel.date_size,
+            "date": {"color": panel.date_color, "font": date_font,
                      "weight": "bold" if panel.date_bold else "normal",
                      "hidden": "true" if panel.date_hidden else "false"},
             "weather": {
@@ -332,9 +728,9 @@ class NSPanelCoreApp:
         })
         await mqtt_mod.async_publish(self.hass, f"nspanel/{host}/screensaver", payload, 1, True)
         await mqtt_mod.async_publish(self.hass, f"nspanel/{host}/screensaver_mode",
-                                     panel.screensaver_mode, 1, True)
+                                     wire_mode, 1, True)
         self.emit({"kind": "log", "ident": panel.mac,
-                   "line": "the screensaver config pushed (mode " + panel.screensaver_mode + ")"})
+                   "line": "the screensaver config pushed (mode " + wire_mode + ")"})
 
     async def send_to_panel(self, mac: str) -> dict:
         """P505: the Studio's Send — the explicit action."""

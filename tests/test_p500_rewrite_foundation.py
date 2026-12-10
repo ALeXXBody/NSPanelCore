@@ -25,11 +25,15 @@ def test_the_config_flow_exists():
 
 
 def test_no_auth_code_anywhere_in_the_cockpit():
+    """The app must never carry its OWN auth layer (P410 closed it for
+    good). HA's standard view attribute (`requires_auth = True` on a
+    HomeAssistantView) is NOT the app's auth — P526's user-facing upload
+    endpoint uses it legitimately; the custom-auth remnants stay banned."""
     base = REPO / "custom_components" / "nspanel_core" / "app"
     for f in base.rglob("*.py"):
         src = f.read_text()
         for bad in ("_nspanel_auth_ok", "session_cookie", "ha_token",
-                    "requires_auth = True", "Bearer"):
+                    "Bearer"):
             assert bad not in src, f"{f.name} contains {bad!r}"
 
 

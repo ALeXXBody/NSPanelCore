@@ -100,12 +100,28 @@ void parse_style(const std::string &obj, bool is_date, NspTextStyle &s) {
     int base = default_base;
     bool bold = false;
     std::string v;
-    if (json_string(obj, "font", v)) {
-        int b = font_base(v, is_date);
-        if (b >= 0) base = b;
+    /* P524 (the user: FULL customisation): a NUMERIC font is an ABSOLUTE id
+     * into the compiled TFT's font table — the app's compile GENERATES the
+     * exact-size font (bold baked in), so no bold offset applies. The
+     * preset keys keep the old base+bold contract. */
+    bool numeric = false;
+    if (json_string(obj, "font", v) && !v.empty()) {
+        numeric = true;
+        for (char ch : v)
+            if (ch < '0' || ch > '9') { numeric = false; break; }
+        if (numeric) {
+            long id = atol(v.c_str());
+            s.font_id = (int)((id >= 0 && id <= 15) ? id : default_base);
+        }
     }
-    if (json_string(obj, "weight", v)) bold = (v == "bold");
-    s.font_id = base + (bold ? 1 : 0);
+    if (!numeric) {
+        if (json_string(obj, "font", v)) {
+            int b = font_base(v, is_date);
+            if (b >= 0) base = b;
+        }
+        if (json_string(obj, "weight", v)) bold = (v == "bold");
+        s.font_id = base + (bold ? 1 : 0);
+    }
     s.pco = style_color(obj, default_color);
     s.align = json_string(obj, "align", v) ? align_id(v) : 1;
     /* P365 (user order): show/hide the clock and the date. */
@@ -326,6 +342,18 @@ std::vector<std::string> nsp_weather_commands(const NspWeatherData &data,
         if (show)
             cmds.push_back(base + ".txt=\"" + nsp_display_clean(value, 24) + "\"");
     };
+    /* P530 (the user: "wind detail, rain detail, sunrise/sunset detail
+     * showing nothing"): the detail comps now EXIST in the kit — the flags
+     * render them (the wind, the precipitation probability, the sunrise and
+     * the sunset from the weather feed). */
+    add("wWind", cfg.flags.wind && !data.wind.empty(),
+        data.wind.empty() ? "--" : data.wind);
+    add("wPrepro", cfg.flags.rain && !data.prepro.empty(),
+        data.prepro.empty() ? "--" : data.prepro);
+    add("wSunrise", cfg.flags.sunrise_sunset && !data.sunrise.empty(),
+        data.sunrise.empty() ? "--" : data.sunrise);
+    add("wSunset", cfg.flags.sunrise_sunset && !data.sunset.empty(),
+        data.sunset.empty() ? "--" : data.sunset);
     add("wOutTemp", cfg.flags.outside_temp,
         cfg.outside_override.empty() ? data.temp : cfg.outside_override);
     add("wRoomTemp", cfg.flags.room_temp,
@@ -340,7 +368,7 @@ std::vector<std::string> nsp_weather_commands(const NspWeatherData &data,
     /* P364+P365: the forecast rows — the day name + the max/min temps,
      * and the row's own glyph (the vis swaps among the stacked comps). */
     const char *fglyph[4] = {"fSun", "fCloud", "fRain", "fSnow"};
-    for (int row = 0; row < 2 && row < data.day_count; row++) {
+    for (int row = 0; row < 5 && row < data.day_count; row++) {
         const std::string base = "screensaver.f";
         cmds.push_back(base + "Day" + std::to_string(row) + ".txt=\"" +
                        nsp_display_clean(data.day[row], 12) + "\"");

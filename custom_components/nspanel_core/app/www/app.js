@@ -25,6 +25,32 @@ class NSPanelCoreApp extends HTMLElement {
     this._entityQuery = "";
     this._status = "";
     this._updates = null;
+    // P522: the free screensaver — the selected element group
+    this._ssSelEl = "";
+    /* the kit's screensaver geometry: the group anchor (the FIRST comp of
+     * the group — the same anchor the compile's normalize_ss_layout uses)
+     * + the group's bounding box for the clamps. 480x320 page. */
+    this._SS_KIT = {
+      clock:     { ax: 150, ay: 91,  bx: 150, by: 91,  bw: 200, bh: 88 },
+      date:      { ax: 175, ay: 202, bx: 175, by: 202, bw: 300, bh: 56 },
+      wx:        { ax: 24,  ay: 236, bx: 24,  by: 236, bw: 64,  bh: 64 },
+      outtemp:   { ax: 100, ay: 240, bx: 100, by: 240, bw: 190, bh: 52 },
+      roomtemp:  { ax: 100, ay: 288, bx: 100, by: 288, bw: 190, bh: 32 },
+      forecast0: { ax: 310, ay: 236, bx: 262, by: 236, bw: 210, bh: 40 },
+      forecast1: { ax: 310, ay: 272, bx: 262, by: 272, bw: 210, bh: 48 },
+    };
+    this._SS_LABELS = {
+      clock: "Clock", date: "Date", wx: "Weather icon",
+      outtemp: "Outside temperature", roomtemp: "Room temperature",
+      forecast0: "Forecast row 1", forecast1: "Forecast row 2",
+    };
+    /* the .zi truth — the digit advance per compiled font size (baked from
+     * the real fonts). The preview measures the SAME typeface in the
+     * browser and scales the text by the ratio, so the preview's widths
+     * equal the panel's (the compiler rasterises at ~0.76x the browser's
+     * nominal px for the same em size). */
+    this._SS_ZI_ADV = { 24: 10, 32: 13, 48: 20, 64: 27 };
+    this._SS_RATIO = null; // measured once against the loaded webfont
   }
   get hass() { return this._hass; }
   set hass(h) {
@@ -155,6 +181,7 @@ class NSPanelCoreApp extends HTMLElement {
   }
   _openStudio(mac) {
     this._view = "studio"; this._designMac = mac; this._selPage = 0; this._selTile = -1;
+    this._ssSel = false; this._tileSearchQ = ""; this._btnSearchQ = "";
     this._ws({ type: "nspanel_core/get_design", mac }).then((r) => {
       this._design = r.design;
       if (!this._design.pages) this._design.pages = [];
@@ -202,6 +229,13 @@ class NSPanelCoreApp extends HTMLElement {
       .then(() => { this._status = "the room deleted"; this._refresh(); })
       .catch((e) => { this._status = "the delete failed: " + (e.message || e); this._paint(); });
   }
+  _delPanel(mac) {
+    // P551: the Delete panel button finally wired (the ws existed, the
+    // binding never did — the button did nothing)
+    this._ws({ type: "nspanel_core/delete_panel", mac })
+      .then(() => { this._status = "the panel deleted"; this._view = "panels"; this._refresh(); })
+      .catch((e) => { this._status = "the delete failed: " + (e.message || e); this._paint(); });
+  }
   _savePanelFields(mac, fields, stay) {
     this._ws({ type: "nspanel_core/set_panel", mac, fields })
       .then((r) => {
@@ -228,7 +262,8 @@ class NSPanelCoreApp extends HTMLElement {
       addTile(entityId, label, domain) {
         const page = self._design.pages[self._selPage];
         if (!page) return;
-        page.tiles.push({ entity_id: entityId, label: label || entityId.split(".")[1], kind: domain });
+        page.tiles.push({ entity_id: entityId, label: label || entityId.split(".")[1],
+                          kind: domain, w: 1, h: 1 });
         self._selTile = page.tiles.length - 1;
         self._paint();
       },
@@ -246,7 +281,9 @@ class NSPanelCoreApp extends HTMLElement {
     const names = [];
     for (const eid in states) {
       const domain = eid.split(".")[0];
-      if (!domains.includes(domain)) continue;
+      // the CURRENT entity always stays among the options, even when its
+      // domain is outside the chosen kind (the user can re-pick freely)
+      if (!domains.includes(domain) && eid !== current) continue;
       const st = states[eid];
       const name = st.attributes && st.attributes.friendly_name ? st.attributes.friendly_name : eid;
       names.push({ eid, name });
@@ -256,16 +293,20 @@ class NSPanelCoreApp extends HTMLElement {
       opts.push(`<option value="${eid}" ${current === eid ? "selected" : ""}>${name}</option>`);
     return opts.join("");
   }
-  _entities() {
-    const q = (this._entityQuery || "").toLowerCase().trim();
+  _entities(query) {
+    const q = (query !== undefined ? query : (this._entityQuery || "")).toLowerCase().trim();
     const states = this._hass ? this.hass.states : {};
     const out = [];
+    // P538 (the user: "WHY DO YOU SHOW THE LIST OF ENTITIES, AGAIN?!"): the
+    // picker is the SEARCH BOX — nothing renders until the search is typed;
+    // the matches appear as the user types
+    if (!q) return out;
     for (const eid in states) {
       const domain = eid.split(".")[0];
       if (!["light", "switch", "climate", "cover", "scene", "script", "sensor", "fan"].includes(domain)) continue;
       const st = states[eid];
       const name = st.attributes && st.attributes.friendly_name ? st.attributes.friendly_name : eid;
-      if (q && !eid.toLowerCase().includes(q) && !name.toLowerCase().includes(q)) continue;
+      if (!eid.toLowerCase().includes(q) && !name.toLowerCase().includes(q)) continue;
       out.push({ entity_id: eid, name, domain });
       if (out.length >= 30) break;
     }
@@ -282,39 +323,44 @@ class NSPanelCoreApp extends HTMLElement {
       .catch((e) => { this._status = "the engine update failed: " + (e.message || e); this._loadUpdates(); });
   }
   _packTiles(tiles) {
-    // P514: the EXACT mirror of display.py _place_tiles — the preview
-    // geometry = the compiled geometry, slot for slot
-    const COLS = 2, ROWS = 2;
-    const slots = [[false, false], [false, false]];
+    // P549: the CARRY-AWARE windowing — the exact mirror of display.py's
+    // window_chunks: a tile that does not fit the current window's free
+    // slots carries to the next window (nothing drops); out[gi] = the
+    // placement for EVERY tile, in the design-space coordinates
+    const COLS = 2, ROWS = 2, W = 480;
     const out = [];
-    for (const tile of tiles) {
-        const w = Math.max(1, Math.min(2, parseInt(tile.w, 10) || 1));
-        const h = Math.max(1, Math.min(2, parseInt(tile.h, 10) || 1));
-        let placed = null;
-        for (let row = 0; row < ROWS && !placed; row++) {
-            for (let col = 0; col < COLS && !placed; col++) {
-                let ok = true;
-                for (let dh = 0; dh < h && ok; dh++)
-                    for (let dc = 0; dc < w && ok; dc++)
-                        if (col + dc >= COLS || row + dh >= ROWS || slots[row + dh][col + dc]) ok = false;
-                if (ok) {
-                    for (let dh = 0; dh < h; dh++)
-                        for (let dc = 0; dc < w; dc++) slots[row + dh][col + dc] = true;
-                    placed = { col, row, w, h };
-                }
-            }
+    let win = 0, cur = 0;
+    let slots = [[false, false], [false, false]];
+    for (let gi = 0; gi < tiles.length; gi++) {
+      const tile = tiles[gi];
+      const w = Math.max(1, Math.min(2, parseInt(tile.w, 10) || 1));
+      const h = Math.max(1, Math.min(2, parseInt(tile.h, 10) || 1));
+      let placed = null;
+      for (let row = 0; row < ROWS && !placed; row++) {
+        for (let col = 0; col < COLS && !placed; col++) {
+          let ok = true;
+          for (let dh = 0; dh < h && ok; dh++)
+            for (let dc = 0; dc < w && ok; dc++)
+              if (col + dc >= COLS || row + dh >= ROWS || slots[row + dh][col + dc]) ok = false;
+          if (ok) placed = { col, row };
         }
-        if (!placed) continue;
-        const x = 20 + placed.col * 230;
-        const y = 60 + placed.row * 110;
-        const wpx = placed.w * 210 + (placed.w - 1) * 20;
-        const hpx = placed.h * 96 + (placed.h - 1) * 14;
-        out.push({ x, y, wpx, hpx });
+      }
+      if (!placed && cur > 0) {
+        win++; cur = 0;
+        slots = [[false, false], [false, false]];
+        placed = { col: 0, row: 0 };
+      }
+      for (let dh = 0; dh < h; dh++)
+        for (let dc = 0; dc < w; dc++) slots[placed.row + dh][placed.col + dc] = true;
+      out[gi] = { x: win * W + 20 + placed.col * 230, y: 60 + placed.row * 110,
+                  wpx: w * 210 + (w - 1) * 20, hpx: h * 96 + (h - 1) * 14, win };
+      cur++;
     }
     return out;
   }
   _tileState(tl) {
     // P511: the tile shows the REAL entity state, exactly like the panel
+    if (!tl.entity_id) return { v: "—", lit: false };  // P542: the unbound card
     const st = this._hass ? this._hass.states[tl.entity_id] : null;
     const s = st ? String(st.state).toLowerCase() : "unknown";
     const kind = tl.kind;
@@ -351,46 +397,335 @@ class NSPanelCoreApp extends HTMLElement {
     }
     // climate/sensor: nothing to press — the panel shows them read-only too
   }
-  _ssWeatherRow(p) {
-    const parts = [];
-    if (p.show_weather && p.ss_outside_temp) parts.push("☁ 6.2°C");
-    if (p.ss_room_temp) parts.push("⌂ 23.1°C");
-    if (p.show_weather && p.ss_forecast) parts.push("Tue Wed Thu Fri Sat · 8° 7° 6° 6° 7°");
-    if (p.show_weather && p.ss_wind) parts.push("↯ 12 km/h");
-    if (p.show_weather && p.ss_rain) parts.push("☂ 40%");
-    if (p.show_weather && p.ss_sunrise_sunset) parts.push("↑08:12 ↓15:48");
-    return parts.map((x) => `<span class="ss-wxi">${x}</span>`).join("") ||
-           `<span class="ss-wxi" style="opacity:.35">the weather row off</span>`;
+  /* ================= P522: the FREE screensaver editor ================= */
+  _ssLayout(g) {
+    const k = this._SS_KIT[g] || { ax: 0, ay: 0 };
+    const d = (this._design.ss_layout || {})[g];
+    if (d && Number.isFinite(d.x)) return { x: d.x, y: d.y };
+    // the CUSTOM elements carry their start position on the item itself
+    const it = (this._design.ss_custom || []).find((i) => i.id === g);
+    return it ? { x: it.x, y: it.y } : { x: k.ax, y: k.ay };
+  }
+  _ssClamp(g, x, y, el) {
+    const k = this._SS_KIT[g] || { ax: 0, ay: 0, bx: 0, by: 0, bw: 480, bh: 320 };
+    // P522e: the clamp uses the element's REAL rendered box (the hug) —
+    // every element can touch all four screen margins, exactly like the
+    // pictures always could; the ox/oy keep the anchor semantics
+    const page = this.querySelector("#ss_page");
+    const kk = page ? page.clientWidth / 480 : 1;
+    const r = el ? el.getBoundingClientRect() : null;
+    const w = r && kk > 0 ? Math.round(r.width / kk) : k.bw;
+    const h = r && kk > 0 ? Math.round(r.height / kk) : k.bh;
+    const ox = k.ax - k.bx, oy = k.ay - k.by;
+    return { x: Math.max(ox, Math.min(480 - w + ox, x)),
+             y: Math.max(oy, Math.min(320 - h + oy, y)) };
+  }
+  _ssPageBg(p) {
+    const bg = this._design.ss_bg || {};
+    if (bg.photo) return "background:#0d1016";
+    return "background:" + (bg.color || "#0d1016");
+  }
+  _ssElementsHtml(p) {
+    // the truth: the SAME geometry the compile bakes; the text colours are
+    // the runtime wire's (clock/date) or the baked design's (weather). The
+    // boxes HUG the text (max-content, no borders, no dead space) — the
+    // compile does the same with the exact .zi glyph advances.
+    const colors = this._design.ss_colors || {};
+    const boxes = this._design.ss_boxes || {};
+    const bg = this._design.ss_bg || {};
+    const hidden = this._design.ss_hidden || {};
+    const boxCol = (g) => boxes[g] || (!bg.photo && bg.color) || "#0d1016";
+    const SZ = this._design.ss_sizes || {};
+    const PX = { small: 24, medium: 32, large: 48, xlarge: 64 };
+    const DPX = { small: 24, medium: 32, large: 48 };
+    const el = (g, html, style) => {
+      const k = this._SS_KIT[g] || { ax: 0, ay: 0, bx: 0, by: 0 };
+      const pos = this._ssLayout(g);
+      // the anchor sits inside the bbox (the forecast groups' first comp is
+      // the text, the glyph is left of it) — the box renders at the bbox
+      const ox = k.ax - k.bx, oy = k.ay - k.by;
+      // P526d: the HIDDEN elements do not render — the preview shows the
+      // panel AS IT COMPILES (the menu's show toggles bring them back)
+      if (style.hidden) return "";
+      const cls = `ss-el${this._ssSelEl === g ? " sel" : ""}`;
+      const geom = `left:${((pos.x - ox) / 480 * 100).toFixed(3)}%;top:${((pos.y - oy) / 320 * 100).toFixed(3)}%;`;
+      const handle = this._ssSelEl === g && style.px > 0
+        ? `<span class="ss-resize" data-ssresize="${g}" title="Drag to resize"></span>` : "";
+      return `<div class="${cls}" data-ssel="${g}" data-sspx="${style.px}" style="${geom}${style.css || ""}">${html}${handle}</div>`;
+    };
+    const svgSun = `<svg viewBox="0 0 64 64" data-ssg="64" style="display:block" fill="none"><circle cx="32" cy="32" r="14" fill="#39c8e8"/><g stroke="#39c8e8" stroke-width="3"><line x1="32" y1="4" x2="32" y2="14"/><line x1="32" y1="50" x2="32" y2="60"/><line x1="4" y1="32" x2="14" y2="32"/><line x1="50" y1="32" x2="60" y2="32"/><line x1="12" y1="12" x2="19" y2="19"/><line x1="45" y1="45" x2="52" y2="52"/><line x1="12" y1="52" x2="19" y2="45"/><line x1="45" y1="19" x2="52" y2="12"/></g></svg>`;
+    const svgCloud = `<svg viewBox="0 0 64 44" data-ssg="40" style="display:block" fill="none"><path d="M20 34a10 10 0 1 1 2-19.8A14 14 0 0 1 49 18a9 9 0 0 1-1 16H20z" fill="#39c8e8"/></svg>`;
+    const out = [];
+    out.push(el("clock", "21:36", { px: SZ.clock || PX[p.clock_size] || 48,
+      css: `color:${p.clock_color};background:${boxCol("clock")};` +
+           `font-weight:${p.clock_bold ? 700 : 200};`, hidden: p.clock_hidden }));
+    out.push(el("date", "Tuesday 9 December", { px: SZ.date || DPX[p.date_size] || 32,
+      css: `color:${p.date_color};background:${boxCol("date")};` +
+           `font-weight:${p.date_bold ? 700 : 400};`, hidden: p.date_hidden }));
+    const wxOn = !!p.show_weather;
+    out.push(el("wx", svgSun, { px: 0, hidden: !wxOn || hidden.wx }));
+    out.push(el("outtemp", "21.4°C", { px: SZ.outtemp || 64,
+      css: `color:${colors.outtemp || "#f0f4f8"};background:${boxCol("outtemp")};font-weight:200;`,
+      hidden: !wxOn || !p.ss_outside_temp }));
+    out.push(el("roomtemp", "19.5°C", { px: SZ.roomtemp || 24,
+      css: `color:${colors.roomtemp || "#8b93a1"};background:${boxCol("roomtemp")};`,
+      hidden: !p.ss_room_temp }));
+    // P530: the 5 forecast rows — each with its own sample day/temps/glyph
+    const SAMPLE = [["Mon", "8°/2°"], ["Tue", "1°/-2°"], ["Wed", "6°/4°"],
+                    ["Thu", "3°/0°"], ["Fri", "5°/1°"]];
+    const fcCss = (g) => `background:${boxCol(g)};display:inline-flex;align-items:flex-start;`;
+    for (let row = 0; row < 5; row++) {
+      const g = "forecast" + row;
+      const [day, mm] = SAMPLE[row];
+      const html = `<span data-ssg="40" style="display:inline-block;vertical-align:top">${svgCloud}</span>` +
+        `<span style="display:inline-flex;align-items:flex-start"><span class="ss-line" style="color:${colors.forecast || "#39c8e8"}">${day}</span>` +
+        `<span class="ss-line" style="color:${colors.forecast || "#f0f4f8"};margin-left:.3em">${mm}</span></span>`;
+      out.push(el(g, html, { px: SZ.forecast || 24, css: fcCss(g),
+                             hidden: !wxOn || !p.ss_forecast }));
+    }
+    // P526: the CUSTOM elements — the free text and the emoji, wherever the
+    // user drags them, any px, any colour
+    for (const it of (this._design.ss_custom || [])) {
+      const g = it.id;
+      if (it.kind === "emoji") {
+        out.push(el(g, `<span style="display:block">${it.emoji || "😀"}</span>`,
+          { px: it.px || 48, hidden: false }));
+      } else {
+        const bg = this._design.ss_bg || {};
+        out.push(el(g, `<span class="ss-txt">${it.text || "Text"}</span>`, {
+          px: it.px || 24,
+          css: `color:${it.color || "#c8cbce"};` +
+               `background:${it.box || (!bg.photo && bg.color) || "#0d1016"};` +
+               `font-weight:${it.bold ? 700 : 400};`,
+          hidden: false }));
+      }
+    }
+    return out.join("");
+  }
+  _ssRatio() {
+    // the browser's "8" advance at 100px in the loaded panel font vs the
+    // .zi's — one ratio per size; uniform across glyphs (the compiler
+    // scales the same typeface). Measured ONLY against the real panel
+    // font: before the webfont loads there is no honest ratio (null) and
+    // _ssScale re-runs on document.fonts.ready.
+    if (this._SS_RATIO) return this._SS_RATIO;
+    try {
+      if (!(document.fonts && document.fonts.check('24px "NSS Panel Sans"')))
+        return null;
+      const cv = document.createElement("canvas");
+      const ctx = cv.getContext("2d");
+      ctx.font = '100px "NSS Panel Sans"';
+      const b100 = ctx.measureText("8").width;
+      if (!b100 || b100 <= 0) return null;
+      const out = {};
+      for (const px in this._SS_ZI_ADV)
+        out[px] = this._SS_ZI_ADV[px] / (b100 * px / 100);
+      // P524: the free sizes — the compiled advance is ~0.417 of the nominal
+      // px (measured on the kit's four: 24→10, 32→13, 48→20, 64→27), so the
+      // ratio for ANY generated size derives from the same constant
+      const avg = [24, 32, 48, 64].reduce((s, px) =>
+        s + (this._SS_ZI_ADV[px] / (b100 * px / 100)), 0) / 4;
+      const SZ = this._design.ss_sizes || {};
+      for (const k of ["clock", "date", "outtemp", "roomtemp", "forecast"]) {
+        const px = parseInt(SZ[k], 10);
+        if (px >= 8 && out[px] === undefined)
+          out[px] = avg;
+      }
+      this._SS_RATIO = out;
+    } catch (e) { this._SS_RATIO = null; }
+    return this._SS_RATIO;
+  }
+  _ssScale() {
+    // the text px are TRUE at 480 wide; the preview's screen is narrower —
+    // every element scales to the rendered width, corrected by the .zi
+    // ratio so the widths EQUAL the panel's; the box hugs the text
+    const page = this.querySelector("#ss_page");
+    if (!page) return;
+    const k = page.clientWidth / 480;
+    if (!k || k <= 0) return;
+    const ratio = this._ssRatio();
+    page.querySelectorAll(".ss-el").forEach((e) => {
+      const px = parseFloat(e.dataset.sspx);
+      if (px > 0) {
+        const r = (ratio && ratio[px]) ? ratio[px] : 1;
+        e.style.fontSize = (px * r * k).toFixed(2) + "px";
+      }
+    });
+    page.querySelectorAll("[data-ssg]").forEach((s) => {
+      const dim = parseFloat(s.dataset.ssg);
+      if (dim > 0) { s.style.width = (dim * k).toFixed(2) + "px";
+                     s.style.height = (dim * k).toFixed(2) + "px"; }
+    });
+  }
+  _ssDragStart(ev, el) {
+    // drag = move the group 1:1 in design pixels; a click (<4px) = select
+    const g = el.dataset.ssel;
+    const page = this.querySelector("#ss_page");
+    if (!page) return;
+    const k = page.clientWidth / 480;
+    const start = { x: ev.clientX, y: ev.clientY };
+    const pos0 = this._ssLayout(g);
+    let moved = false;
+    ev.preventDefault();
+    const onMove = (m) => {
+      const dx = (m.clientX - start.x) / k, dy = (m.clientY - start.y) / k;
+      if (Math.abs(dx) > 2 || Math.abs(dy) > 2) moved = true;
+      if (!moved) return;
+      el.classList.add("drag");
+      const c = this._ssClamp(g, Math.round(pos0.x + dx), Math.round(pos0.y + dy), el);
+      el.style.left = (c.x / 480 * 100).toFixed(3) + "%";
+      el.style.top = (c.y / 320 * 100).toFixed(3) + "%";
+      el.dataset.dragx = c.x; el.dataset.dragy = c.y;
+    };
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      el.classList.remove("drag");
+      if (moved) {
+        this._design.ss_layout = this._design.ss_layout || {};
+        this._design.ss_layout[g] = { x: parseInt(el.dataset.dragx, 10), y: parseInt(el.dataset.dragy, 10) };
+        this._saveDesign();
+      }
+      if (!moved || this._ssSelEl !== g) { this._ssSelEl = g; this._selBtn = 0; this._paint(); }
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  }
+  _ssResizeStart(ev, el) {
+    /* P526 (the user: "from selection box you can drag and increase/decrease
+     * the size"): the corner handle drags the element's px size directly —
+     * down/right grows, up/left shrinks, clamped 8..200; the drop saves. */
+    ev.preventDefault(); ev.stopPropagation();
+    const g = el.dataset.ssel || ev.target.dataset.ssresize;
+    const page = this.querySelector("#ss_page");
+    if (!page) return;
+    const k = page.clientWidth / 480;
+    const startPx = parseFloat(el.dataset.sspx) || 24;
+    const start = { x: ev.clientX, y: ev.clientY };
+    const writeSize = (px) => {
+      const it = (this._design.ss_custom || []).find((i) => i.id === g);
+      if (it) {
+        it.px = px;
+      } else {
+        this._design.ss_sizes = this._design.ss_sizes || {};
+        this._design.ss_sizes[g] = px;
+      }
+    };
+    const apply = (px) => {
+      px = Math.max(8, Math.min(200, px));
+      el.dataset.sspx = px;
+      el.style.fontSize = (px * (this._ssRatio() || {})[px] * k || px * k).toFixed(2) + "px";
+      const inp = this.querySelector(`[data-sssize="${g}"]`);
+      if (inp) inp.value = px;
+      /* P528: the size saves CONTINUOUSLY during the drag (the throttled
+       * write, max one per 150ms) — the .200's HA frontend reloads the panel
+       * page every ~15s (the home-climate integration's failing setup
+       * retries), and a reload mid-drag used to eat the grown size. The
+       * throttle keeps the wire light while never losing more than 150ms of
+       * the drag. */
+      writeSize(px);
+      const now = Date.now();
+      if (!this._ssSizeSaveAt || now - this._ssSizeSaveAt > 150) {
+        this._ssSizeSaveAt = now;
+        this._saveDesign();
+      }
+      return px;
+    };
+    const onMove = (m) => {
+      const delta = ((m.clientX - start.x) + (m.clientY - start.y)) / 2;
+      apply(startPx + Math.round(delta / k * 2));
+    };
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      const px = Math.max(8, Math.min(200, parseInt(el.dataset.sspx, 10) || startPx));
+      writeSize(px);
+      this._saveDesign();
+      this._paint();
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  }
+  _ssBindPage() {
+    /* P526: clicking the EMPTY space deselects — the Screensaver's main
+     * menu returns (it used to stay stuck on the element menu). */
+    const page = this.querySelector("#ss_page");
+    if (!page) return;
+    page.addEventListener("pointerdown", (ev) => {
+      if (ev.target !== page) return;
+      if (this._ssSelEl) { this._ssSelEl = ""; this._paint(); }
+    });
   }
   _ssPreviewUpdate() {
-    // the live preview inside the Display tab — only the preview re-renders
-    const clock = this.querySelector("#sspv_clock");
-    if (!clock) return;
-    const val = (f) => { const el = this.querySelector(`[data-ss="${f}"]`); return el ? (el.type === "checkbox" ? el.checked : el.value) : ""; };
-    const chk = val;
-    clock.style.color = val("clock_color");
-    clock.style.fontSize = ({ small: 22, medium: 30, large: 40, xlarge: 52 })[val("clock_size")] || 40;
-    clock.style.fontWeight = chk("clock_bold") ? "700" : "200";
-    clock.style.display = chk("clock_hidden") ? "none" : "";
-    const date = this.querySelector("#sspv_date");
-    if (date) {
-      date.style.color = val("date_color");
-      date.style.fontSize = ({ small: 11, medium: 14, large: 18 })[val("date_size")] || 14;
-      date.style.fontWeight = chk("date_bold") ? "700" : "400";
-      date.style.display = chk("date_hidden") ? "none" : "";
-    }
-    const wx = this.querySelector("#sspv_wx");
-    if (wx) wx.innerHTML = this._ssWeatherRow({
-      show_weather: chk("show_weather"), ss_outside_temp: chk("ss_outside_temp"),
-      ss_room_temp: chk("ss_room_temp"), ss_forecast: chk("ss_forecast"),
-      ss_wind: chk("ss_wind"), ss_rain: chk("ss_rain"),
-      ss_sunrise_sunset: chk("ss_sunrise_sunset") });
+    // the live style/visibility update — in place, no repaint (the pickers
+    // keep focus); the geometry only changes via the drag
+    const page = this.querySelector("#ss_page");
+    if (!page) return;
+    const p = this._data.panels.find((x) => x.mac === this._designMac) || {};
+    const val = (f) => {
+      let el = this.querySelector(`[data-ss="${f}"]`);
+      if (!el) {
+        // P529: the menu's flags are keyed by the ELEMENT (wx/outtemp/…)
+        const elKey = {show_weather: "wx", ss_outside_temp: "outtemp",
+                       ss_room_temp: "roomtemp", ss_forecast: "forecast0"}[f];
+        if (elKey) el = this.querySelector(`[data-ssshow="${elKey}"]`);
+      }
+      return el ? (el.type === "checkbox" ? el.checked : el.value) : undefined; };
+    if (val("clock_color") !== undefined) p.clock_color = val("clock_color");
+    if (val("clock_size")) p.clock_size = val("clock_size");
+    if (val("clock_bold") !== undefined) p.clock_bold = val("clock_bold");
+    if (val("clock_hidden") !== undefined) p.clock_hidden = val("clock_hidden");
+    if (val("date_color") !== undefined) p.date_color = val("date_color");
+    if (val("date_size")) p.date_size = val("date_size");
+    if (val("date_bold") !== undefined) p.date_bold = val("date_bold");
+    if (val("date_hidden") !== undefined) p.date_hidden = val("date_hidden");
+    if (val("show_weather") !== undefined) p.show_weather = val("show_weather");
+    if (val("ss_outside_temp") !== undefined) p.ss_outside_temp = val("ss_outside_temp");
+    if (val("ss_room_temp") !== undefined) p.ss_room_temp = val("ss_room_temp");
+    if (val("ss_forecast") !== undefined) p.ss_forecast = val("ss_forecast");
+    const bgc = this.querySelector("[data-ssbgc]");
+    if (bgc) { this._design.ss_bg = this._design.ss_bg || {};
+      if (!this._design.ss_bg.photo) this._design.ss_bg.color = bgc.value; }
+    const bgp = this.querySelector("[data-ssbgp]");
+    if (bgp) { this._design.ss_bg = this._design.ss_bg || {};
+      this._design.ss_bg.photo = bgp.value;
+      if (bgp.value) this._design.ss_bg.color = ""; }
+    page.style.background = (this._design.ss_bg && this._design.ss_bg.photo)
+      ? "#0d1016" : ((this._design.ss_bg && this._design.ss_bg.color) || "#0d1016");
+    // re-render the elements (styles + visibility), keeping the geometry
+    const selEl = this._ssSelEl;
+    page.innerHTML = this._ssElementsHtml(p);
+    this._ssSelEl = selEl;
+    this._bindSSElements(page);
+    this._ssScale();
+  }
+  _bindSSElements(scope) {
+    (scope || this).querySelectorAll(".ss-el").forEach((e) => {
+      e.addEventListener("pointerdown", (ev) => {
+        if (ev.target.classList.contains("ss-resize")) this._ssResizeStart(ev, e);
+        else this._ssDragStart(ev, e);
+      });
+    });
+    this.querySelectorAll(".ss-resize").forEach((h) => {
+      h.addEventListener("pointerdown", (ev) => {
+        const el = h.closest(".ss-el");
+        if (el) this._ssResizeStart(ev, el);
+      });
+    });
+    this._ssBindPage();
   }
 
   /* ================= the shell: the mock's design system ================= */
   _renderShell() {
     this.innerHTML = `
       <style>
+        /* P522b: the preview measures text with the REAL Noto Sans — the
+         * same typefaces the .zi fonts are compiled from, so the preview's
+         * hugs match the panel's. */
+        @font-face { font-family: "NSS Panel Sans"; font-weight: 400;
+          src: url("/nspanel_core_static/NotoSans-Regular.ttf") format("truetype"); }
+        @font-face { font-family: "NSS Panel Sans"; font-weight: 700;
+          src: url("/nspanel_core_static/NotoSans-Bold.ttf") format("truetype"); }
         nspanel-core-ui {
           /* the EXACT approved mock palette (OKLCH) */
           --bg: oklch(0.16 0.012 250);
@@ -430,10 +765,12 @@ class NSPanelCoreApp extends HTMLElement {
         nspanel-core-ui .brandrow b { font-size: 15px; font-weight: 650; letter-spacing: .2px; }
         nspanel-core-ui .brandrow .ver { margin-left: auto; }
         nspanel-core-ui .ver {
-          border: 1px solid var(--line-2); border-radius: 999px; padding: 5px 14px;
-          font-size: 11.5px; color: var(--txt2); background: var(--glass); white-space: nowrap;
+          border: none; background: none; padding: 0;
+          font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+          font-size: 10px; letter-spacing: .8px; color: var(--muted);
+          opacity: .7; white-space: nowrap; text-transform: uppercase;
         }
-        nspanel-core-ui .ver b { color: var(--cyan); font-weight: 650; }
+        nspanel-core-ui .ver b { color: var(--muted); font-weight: 500; }
         nspanel-core-ui .app-nav {
           display: flex; gap: 4px; margin-bottom: 20px;
           border-bottom: 1px solid var(--line);
@@ -532,69 +869,160 @@ class NSPanelCoreApp extends HTMLElement {
         nspanel-core-ui .tab.active { color: var(--cyan); background: color-mix(in oklab, var(--cyan) 10%, transparent); font-weight: 600; }
         nspanel-core-ui .chip { border-radius: 999px; padding: 3px 10px; font-size: 11px; font-weight: 600;
           background: color-mix(in oklab, var(--cyan) 9%, transparent); color: var(--txt2); display: inline-block; margin: 2px 4px 2px 0; }
-        nspanel-core-ui .mode-toggle { display: flex; gap: 4px; background: var(--glass); padding: 4px; border-radius: 12px; width: fit-content; }
-        nspanel-core-ui .mode-opt { padding: 7px 18px; border-radius: 10px; font-size: 12.5px; color: var(--muted); cursor: pointer; user-select: none; }
-        nspanel-core-ui .mode-opt.active { color: var(--cyan); background: color-mix(in oklab, var(--cyan) 10%, transparent); font-weight: 600; }
-        nspanel-core-ui .stage-wrap { max-width: 560px; margin: 0 auto 12px; }
-        /* P517: the REPLICATED device — matched to the real product photo:
-           one continuous glass face (the screen AND the buttons sit under
-           it), the lighter matte button band with the seams, the rim
-           light on the edges, the reflection sweep across everything */
-        nspanel-core-ui .stage-device { position: relative; aspect-ratio: 1/1;
-          border-radius: 3.5% / 3.3%;
+        /* P522d: the stage is BARE — no card, no padding, no glass box
+         * shrinking the device; an explicit width (not content-driven:
+         * with auto margins the hint text would otherwise set the size) */
+        nspanel-core-ui .stage-wrap { width: min(455px, 100%); margin: 0 auto 12px; }
+        /* P523b (the user: the panel stays on the LEFT side of the page):
+           inside the studio grid the stage hugs the left, never centers */
+        nspanel-core-ui .studio .stage-wrap { margin: 0; width: 100%; }
+        nspanel-core-ui .stage-btn.selbtn { outline: 2px solid var(--cyan); outline-offset: -2px;
+          box-shadow: inset 0 0 18px color-mix(in oklab, var(--cyan) 16%, transparent) !important; }
+        /* P521: the REPLICATED device, built from the user-marked boxes
+           (PANEL 5,20 556×555 r13 · FRAME 20,33 529×402 r4 · DISPLAY
+           53,69 464×322 · strip abs y435 · buttons 21/286,444 263/261×115
+           · line abs y559 bay-width only · lip 562). White shell, black
+           glass module with the black display outline on every side,
+           white strip under the bezel, white button faces, no extra
+           hairline inside the shell edge, no black line at the corners. */
+        nspanel-core-ui .stage-device { position: relative; aspect-ratio: 556/555;
+          border-radius: 13px; overflow: hidden;
           background:
-            linear-gradient(180deg, #212429 0%, #17191d 34%, #101216 78%, #0d0f12 100%);
+            radial-gradient(120% 80% at 30% -8%, rgba(255,255,255,.72), transparent 55%),
+            linear-gradient(150deg,#fbfcfd 0%,#f3f4f6 18%,#eaecef 36%,#dfe2e6 54%,
+              #d2d6da 70%,#c2c7cc 84%,#b3b9be 94%,#a9afb5 100%);
           box-shadow:
-            0 20px 60px rgba(0,0,0,.6),
-            0 4px 14px rgba(0,0,0,.45),
-            inset 0 0 0 1px rgba(255,255,255,.09),
-            inset 0 1px 0 rgba(255,255,255,.16),
-            inset 0 -1px 0 rgba(0,0,0,.55); }
+            inset 0 0 0 1px rgba(255,255,255,.98),
+            inset 0 2px 2px rgba(255,255,255,.9),
+            inset 0 -3px 6px rgba(20,40,62,.10),
+            inset 0 0 52px rgba(20,40,62,.085),
+            0 14px 30px rgba(20,40,62,.26),
+            0 3px 8px rgba(20,40,62,.16); }
+        /* the faint plastic grain: real shells are never optically flat */
+        nspanel-core-ui .stage-noise { position: absolute; inset: 0; pointer-events: none; opacity: .05;
+          background: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='140' height='140'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/><feColorMatrix type='saturate' values='0'/></filter><rect width='140' height='140' filter='url(%23n)' opacity='0.55'/></svg>");
+          background-size: 140px 140px; }
         nspanel-core-ui .stage-device.stage-device--us { aspect-ratio: 0.5; border-radius: 12px; }
-        nspanel-core-ui .stage-face { position: absolute; inset: 0; border-radius: inherit;
-          background: radial-gradient(140% 100% at 28% -4%, rgba(255,255,255,.07), transparent 55%); }
-        nspanel-core-ui .stage-glare { position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
-          background: linear-gradient(118deg,
-            rgba(255,255,255,.13) 0%, rgba(255,255,255,.06) 16%,
-            rgba(255,255,255,.015) 30%, transparent 44%,
-            transparent 82%, rgba(255,255,255,.045) 100%); }
-        /* the black glass surround (the measured: 93.8% x 57% at 3.5%/8.3%) */
-        /* the display: the dark window inset in the gray glass — the
-           measured active rect 77.6% x 53.3% at 11.1%/11.5% of the face */
-        nspanel-core-ui .stage-screen { position: absolute; left: 11.1%; top: 11.5%; width: 77.6%; height: 53.3%;
-          overflow: hidden; background: #0a1118; border-radius: 2px;
-          box-shadow: 0 0 0 1px rgba(0,0,0,.55), inset 0 0 18px rgba(0,0,0,.5); }
-        nspanel-core-ui .stage-screen::after { content: ""; position: absolute; inset: 0; pointer-events: none;
-          background: linear-gradient(118deg, rgba(255,255,255,.09) 0%, rgba(255,255,255,.025) 24%, transparent 42%);
-          border-radius: inherit; }
+        /* the recessed step between the outer shell and the glass module */
+        nspanel-core-ui .stage-ring { position: absolute; inset: 1.26%; border-radius: 8px;
+          background: linear-gradient(150deg,#f4f6f7 0%,#e6e9ec 38%,#d2d7db 72%,#c5cacf 100%);
+          box-shadow: inset 0 1px 2px rgba(255,255,255,.8), 0 2px 4px rgba(20,40,62,.16); }
+        nspanel-core-ui .stage-hl { position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+          background:
+            radial-gradient(9.4% 9.4% at 1% -2%, rgba(255,255,255,.98), transparent 70%),
+            radial-gradient(12.6% 7.6% at 101% -4%, rgba(255,255,255,.80), transparent 72%),
+            radial-gradient(9.4% 7.2% at -2% 101%, rgba(255,255,255,.55), transparent 72%); }
+        /* the black glass module: 529×402 at 15/13, display outline black
+           on every side (r4 — the straighter corners the user asked for) */
+        nspanel-core-ui .stage-frame { position: absolute; left: 2.698%; top: 2.342%;
+          width: 95.14%; height: 72.43%; border-radius: 4px; overflow: hidden;
+          background: #030405;
+          box-shadow: 0 0 0 1px rgba(0,0,0,.55), 0 2px 5px rgba(10,22,36,.28); }
+        /* P533: the Customise/Preview switch lives IN the black upper bezel
+         * of the device graphic — the switch is part of the panel's look */
+        /* P544: the Screensaver/Dashboard switch — the segmented dark-glass
+         * control in the toolbar (the dropdown is gone) */
+        nspanel-core-ui .view-switch { display: flex; gap: 4px; background: var(--glass);
+          padding: 4px; border-radius: 12px; width: fit-content; }
+        nspanel-core-ui .view-opt { padding: 7px 16px; border-radius: 10px; font-size: 12.5px;
+          color: var(--muted); cursor: pointer; user-select: none; white-space: nowrap; }
+        nspanel-core-ui .view-opt:hover { color: var(--txt2); }
+        nspanel-core-ui .view-opt.active { color: var(--cyan);
+          background: color-mix(in oklab, var(--cyan) 10%, transparent); font-weight: 600; }
+        nspanel-core-ui .stage-mode { position: absolute; top: 0; left: 0; width: 100%;
+          height: 9%; display: flex; align-items: center; justify-content: center;
+          gap: 10px; z-index: 2; }
+        nspanel-core-ui .stage-mode-opt { font-size: 10.5px; letter-spacing: .8px;
+          color: #6f7887; padding: 1px 12px; border-radius: 999px; cursor: pointer;
+          border: 1px solid rgba(255,255,255,.14); background: rgba(0,0,0,.25);
+          transition: color .12s, border-color .12s, background .12s; }
+        nspanel-core-ui .stage-mode-opt:hover { color: var(--txt2); }
+        nspanel-core-ui .stage-mode-opt.active { color: var(--cyan);
+          border-color: color-mix(in oklab, var(--cyan) 45%, transparent);
+          background: color-mix(in oklab, var(--cyan) 12%, transparent); }
+        /* P547b: the window arrows live ON the panel — in the black bottom
+         * display outline, mirrored with the mode switch in the top bezel */
+        nspanel-core-ui .stage-winnav { position: absolute; top: 89.055%; left: 0;
+          width: 100%; height: 10.9%; display: flex; align-items: center;
+          justify-content: center; gap: 12px; z-index: 2; }
+        nspanel-core-ui .stage-winarrow { font-size: 13px; line-height: 1;
+          color: #6f7887; padding: 3px 15px; border-radius: 999px; cursor: pointer;
+          user-select: none; border: 1px solid rgba(255,255,255,.14);
+          background: rgba(0,0,0,.25); transition: color .12s, border-color .12s; }
+        nspanel-core-ui .stage-winarrow:hover { color: var(--cyan);
+          border-color: color-mix(in oklab, var(--cyan) 45%, transparent); }
+        nspanel-core-ui .stage-glare { position: absolute; inset: 0; pointer-events: none;
+          background: linear-gradient(118deg, rgba(255,255,255,.055) 0%, rgba(255,255,255,.02) 16%,
+            transparent 30%, transparent 88%, rgba(255,255,255,.016) 100%); }
+        /* the display: 464×322 at 33/36 inside the frame */
+        nspanel-core-ui .stage-screen { position: absolute; left: 6.238%; top: 8.955%;
+          width: 87.712%; height: 80.1%; overflow: hidden; background: #030407; border-radius: 2px; }
         nspanel-core-ui .stage-active { position: absolute; inset: 0; overflow: hidden; }
-        /* the 120-type: the portrait face, the portrait display window */
-        nspanel-core-ui .stage-device--us .stage-screen { left: 8%; top: 7%; width: 84%; height: 71%; }
-        nspanel-core-ui .stage-usnote { position: absolute; inset: 0; display: grid; place-items: center;
-          color: #9aa7b5; font-size: 11px; text-align: center; padding: 0 10%; }
         nspanel-core-ui .stage-pagebg { position: absolute; inset: 0; }
-        nspanel-core-ui .stage-tiles { position: absolute; inset: 0; }
+        nspanel-core-ui .stage-tiles { position: absolute; inset: 0; overflow-x: auto; overflow-y: hidden;
+          scrollbar-width: none; }
+        /* P542: the expanding canvas — one window (480 design px) per 4
+         * cards; the sections snap, the dashed line marks the screen edge */
+        nspanel-core-ui .stage-canvas { position: absolute; top: 0; bottom: 0; left: 0; }
+        nspanel-core-ui .stage-winsec { position: absolute; top: 0; bottom: 0;
+          pointer-events: none;  /* P543b: the guides NEVER block the card clicks */
+          border-right: 1px dashed color-mix(in oklab, var(--cyan) 18%, transparent); }
+        nspanel-core-ui .stage-tiles::-webkit-scrollbar { display: none; }
         nspanel-core-ui .stage-tiles .nsp-tile { position: absolute; border-radius: 6px; padding: 2% 2.5%;
           display: flex; flex-direction: column; justify-content: space-between; cursor: pointer;
           transition: filter .12s; }
         nspanel-core-ui .stage-tiles .nsp-tile:hover { filter: brightness(1.3); }
         nspanel-core-ui .stage-tiles .nsp-tile.sel { outline: 1px solid color-mix(in oklab, var(--cyan) 65%, transparent); }
         nspanel-core-ui .stage-editoverlay { position: absolute; inset: 0; pointer-events: none; }
-        /* the physical buttons: the lighter matte band, the seams, the
-           rounded inner corners — like the real device */
-        /* the buttons: the measured band 73.4%..94%, the halves with the
-           divider at 50.1% */
-        nspanel-core-ui .stage-btn { position: absolute; top: 73.4%; height: 20.6%;
-          background: linear-gradient(180deg, #34383e 0%, #2b2e33 60%, #23262a 100%);
+        /* the button bay: black recess 14..544, the white strip under the
+           bezel (same colour as the case, the user asked for), the white
+           button faces with the seam, the line under the buttons running
+           bay-width only — never into the shell corners */
+        nspanel-core-ui .stage-bay { position: absolute; left: 2.518%; top: 74.77%;
+          width: 95.32%; height: 22.34%; background: #08090a; }
+        nspanel-core-ui .stage-strip { position: absolute; left: 2.518%; top: 74.77%;
+          width: 95.32%; height: 1.26%;
+          background: linear-gradient(180deg,#9aa1a9 0%,#d9dee3 26%,#f6f8f9 52%,
+            #f2f4f6 74%,#dfe3e7 100%); }
+        nspanel-core-ui .stage-btn { position: absolute; top: 76.58%; height: 20.54%;
+          background: linear-gradient(180deg,#fbfcfd 0%,#f4f6f8 3%,#eef1f4 8%,
+            #e9ecef 92%,#dfe3e7 100%);
           cursor: pointer; transition: filter .12s, box-shadow .12s;
-          box-shadow: inset 0 0 0 1px rgba(0,0,0,.4), inset 0 1px 0 rgba(255,255,255,.10); }
-        nspanel-core-ui .stage-btn1 { left: 3.6%; width: 45.1%; border-radius: 4px 0 0 4px; }
-        nspanel-core-ui .stage-btn2 { left: 50.2%; width: 46.4%; border-radius: 0 4px 4px 0;
-          border-left: 1px solid rgba(0,0,0,.55); }
-        nspanel-core-ui .stage-btn:hover { filter: brightness(1.18);
-          box-shadow: inset 0 0 0 1px rgba(0,0,0,.4), inset 0 0 22px color-mix(in oklab, var(--cyan) 12%, transparent); }
-        nspanel-core-ui .stage-device--us .stage-btn { top: 81.5%; height: 12.5%; }
-        nspanel-core-ui .studio { display: grid; grid-template-columns: 240px 1fr 300px; gap: 12px; align-items: start; }
+          box-shadow: inset 1px 0 0 rgba(255,255,255,.95), inset 2px 0 0 rgba(255,255,255,.55),
+                      inset -1px 0 0 rgba(0,0,0,.55); }
+        nspanel-core-ui .stage-btn1 { left: 2.878%; width: 47.3%; border-radius: 3px 0 0 3px; }
+        nspanel-core-ui .stage-btn2 { left: 50.54%; width: 46.94%; border-radius: 0 3px 3px 0;
+          box-shadow: inset 1px 0 0 rgba(255,255,255,.85), inset -1px 0 0 rgba(0,0,0,.45); }
+        nspanel-core-ui .stage-seam { position: absolute; left: 50.18%; top: 76.58%;
+          width: 0.36%; height: 20.54%; pointer-events: none;
+          background: linear-gradient(90deg,#050506 0%,#050506 55%,#8b8f94 100%); }
+        nspanel-core-ui .stage-btn:hover { filter: brightness(.95);
+          box-shadow: inset 1px 0 0 rgba(255,255,255,.95), inset -1px 0 0 rgba(0,0,0,.55),
+                      inset 0 0 22px color-mix(in oklab, var(--cyan) 12%, transparent); }
+        nspanel-core-ui .stage-linebot { position: absolute; left: 2.518%; top: 97.12%;
+          width: 95.32%; height: 0.54%; background: #08090a; }
+        nspanel-core-ui .stage-lip { position: absolute; left: 0; top: 97.66%; width: 100%; height: 2.34%;
+          background: linear-gradient(180deg,#b9bec4 0%,#dde1e5 16%,#f2f4f6 46%,
+            #fafbfc 72%,#eef1f4 100%); }
+        /* the 120-type: the SAME real-panel design as the EU (the white
+         * shell, the black glass with the black display outline, the white
+         * strip under the bezel, the white button faces, the bay line that
+         * never touches the corners) — portrait */
+        nspanel-core-ui .stage-device--us .stage-frame { left: 2.7%; top: 2.3%; width: 94.6%; height: 78%; }
+        nspanel-core-ui .stage-device--us .stage-screen { left: 6%; top: 6.5%; width: 88%; height: 87%; }
+        nspanel-core-ui .stage-device--us .stage-bay { left: 2.518%; width: 95.32%; top: 80.3%; height: 16.8%; }
+        nspanel-core-ui .stage-device--us .stage-strip { left: 2.518%; width: 95.32%; top: 80.3%; height: 0.9%; }
+        nspanel-core-ui .stage-device--us .stage-btn { top: 81.5%; height: 13.5%; }
+        nspanel-core-ui .stage-device--us .stage-btn1 { left: 2.878%; width: 47.3%; }
+        nspanel-core-ui .stage-device--us .stage-btn2 { left: 50.54%; width: 46.94%; }
+        nspanel-core-ui .stage-device--us .stage-seam { left: 50.18%; top: 81.5%; height: 13.5%; }
+        nspanel-core-ui .stage-device--us .stage-linebot { left: 2.518%; width: 95.32%; top: 95.6%; }
+        nspanel-core-ui .stage-device--us .stage-lip { top: 95.9%; height: 2.4%; }
+        nspanel-core-ui .studio { display: grid; grid-template-columns: minmax(0, 455px) minmax(340px, 1fr);
+          gap: 18px; align-items: start; }
+        nspanel-core-ui .studio .entlist { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px;
+          max-height: 300px; overflow: auto; }
+        nspanel-core-ui .studio .entlist .ent { margin: 0; }
         @media (max-width: 1100px) { nspanel-core-ui .studio { grid-template-columns: 1fr; } }
         nspanel-core-ui .pages-list .pg { display: flex; align-items: center; gap: 9px; padding: 9px 12px; border-radius: var(--radius-sm);
           cursor: pointer; border: 1px solid transparent; font-size: 13px; }
@@ -618,10 +1046,38 @@ class NSPanelCoreApp extends HTMLElement {
         nspanel-core-ui .nsp-tile .t { color: var(--muted); font-size: 10px; }
         nspanel-core-ui .nsp-tile .v { color: var(--txt); font-size: 14px; font-weight: 600; }
         nspanel-core-ui .nsp-tile.lit .v { color: var(--amber); }
-        nspanel-core-ui .ss-preview { background: linear-gradient(180deg, #05070a, #0a0e14);
-          border: 1px solid var(--line-2); border-radius: 14px; padding: 20px;
-          display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px;
-          box-shadow: inset 0 0 40px rgba(0,0,0,.5); }
+        /* P522/P522b: the screensaver preview IS the real 480x320 page —
+         * the elements at their true coordinates (the compile bakes exactly
+         * these) and every box HUGS ITS TEXT (max-content: the box is the
+         * text, no dead space, no borders — the drag anchor = the text
+         * corner). The font px scale with the preview. */
+        nspanel-core-ui .ss-page { position: absolute; inset: 0; overflow: hidden;
+          background: #0d1016; }
+        nspanel-core-ui .ss-bgthumb { width: 74px; height: 50px; border-radius: 8px;
+          border: 1px solid var(--line-2); overflow: hidden; cursor: pointer;
+          display: grid; place-items: center; color: var(--muted); background: var(--bg-deep); }
+        nspanel-core-ui .ss-bgthumb.picked { border: 2px solid var(--cyan); }
+        nspanel-core-ui .ss-bgthumb img { width: 100%; height: 100%; object-fit: cover; }
+        nspanel-core-ui .ss-el { position: absolute; cursor: move; user-select: none;
+          width: max-content; height: max-content; box-sizing: content-box;
+          overflow: visible; white-space: nowrap; line-height: 1;
+          padding: 0; margin: 0; border: none; outline: none;
+          font-family: "NSS Panel Sans", "Noto Sans", system-ui, sans-serif; }
+        nspanel-core-ui .ss-el.sel { outline: 1px dashed color-mix(in oklab, var(--cyan) 55%, transparent);
+          outline-offset: 2px; }
+        nspanel-core-ui .ss-resize { position: absolute; right: -7px; bottom: -7px; width: 15px; height: 15px;
+          background: color-mix(in oklab, var(--cyan) 85%, transparent); border-radius: 3px;
+          cursor: nwse-resize; box-shadow: 0 0 8px color-mix(in oklab, var(--cyan) 45%, transparent);
+          display: grid; place-items: center; font-size: 9px; color: #062030; z-index: 3; }
+        nspanel-core-ui .ss-resize::after { content: "⤡"; }
+        nspanel-core-ui .ss-el.drag { outline: 1px dashed color-mix(in oklab, var(--cyan) 50%, transparent); }
+        nspanel-core-ui .ss-el.off { opacity: .28; outline: none; }
+        nspanel-core-ui .ss-el.off .ss-resize { display: none; }
+        /* P526b: the HIDDEN element is not part of the panel's look — the
+         * preview shows the panel AS IT COMPILES (the user hides the sun,
+         * the panel has no sun). The ghost render is the editor's choice
+         * only while the element is selected. */
+        nspanel-core-ui .ss-el.off:not(.sel) { display: none; }
         nspanel-core-ui .ss-clock { font-weight: 200; letter-spacing: 2px; }
         nspanel-core-ui .ss-wx { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center;
           color: var(--muted); font-size: 11.5px; margin-top: 8px; }
@@ -641,7 +1097,7 @@ class NSPanelCoreApp extends HTMLElement {
       <div class="brandrow">
         <img src="/nspanel_core_static/logo.png" alt="" draggable="false">
         <b>NSPanel Core</b>
-        <span class="ver">v<b>1.0.0</b></span>
+        <span class="ver">v<b>1.1.0b1</b></span>
       </div>
       <div class="app-nav">
         <div class="app-nav-item" data-v="panels">Panels</div>
@@ -658,6 +1114,18 @@ class NSPanelCoreApp extends HTMLElement {
     });
   }
   _paint() {
+    // P540b: the focus survives the re-render — the search inputs keep the
+    // caret while the user types (the paint re-renders the whole column).
+    // The app lives inside HA's shadow roots: walk down to the real
+    // active element, keep only what is OURS.
+    let ae = document.activeElement;
+    while (ae && ae.shadowRoot && ae.shadowRoot.activeElement) ae = ae.shadowRoot.activeElement;
+    const ours = ae && this.contains(ae);
+    const focusKey = ours && ae.id ? "id:" + ae.id :
+      ours && ae.dataset && ae.dataset.tilesearch !== undefined ? "tilesearch" :
+      ours && ae.dataset && ae.dataset.btnsearch !== undefined ? "btnsearch" : null;
+    const focusSel = focusKey && ae.selectionStart !== undefined ?
+      [ae.selectionStart, ae.selectionEnd] : null;
     if (!this._rendered) this._renderShell();
     this.querySelectorAll(".app-nav-item").forEach((x) => {
       x.classList.toggle("active", x.dataset.v === this._view ||
@@ -686,6 +1154,16 @@ class NSPanelCoreApp extends HTMLElement {
     const fn = this["_view_" + this._view];
     c.innerHTML = fn ? fn.call(this) : "";
     this._bind(c);
+    // the caret back where the user left it
+    if (focusKey) {
+      const el = focusKey.startsWith("id:")
+        ? this.querySelector("#" + CSS.escape(focusKey.slice(3)))
+        : this.querySelector(focusKey === "tilesearch" ? "[data-tilesearch]" : "[data-btnsearch]");
+      if (el && el.focus) {
+        el.focus();
+        try { el.setSelectionRange(focusSel[0], focusSel[1]); } catch (e) {}
+      }
+    }
   }
   _bind(root) {
     root.querySelectorAll("[data-cmd]").forEach((b) => {
@@ -717,6 +1195,15 @@ class NSPanelCoreApp extends HTMLElement {
           ? `Delete the room "${room?.name}"? The ${panels.length} panel(s) in it will be unassigned.`
           : `Delete the room "${room?.name}"?`;
         if (confirm(warn)) this._delRoom(parseInt(b.dataset.delroom, 10));
+      });
+    });
+    // P551: the Delete panel button (the Panels/detail view) — it did
+    // NOTHING before (the markup existed, the binding never did)
+    root.querySelectorAll("[data-delpanel]").forEach((b) => {
+      b.addEventListener("click", () => {
+        const p = this._data.panels.find((x) => x.mac === b.dataset.delpanel);
+        if (confirm(`Delete the panel "${p?.name || b.dataset.delpanel}"? Its design and config go with it.`))
+          this._delPanel(b.dataset.delpanel);
       });
     });
     const roomAdd = root.querySelector("#room_add");
@@ -752,11 +1239,14 @@ class NSPanelCoreApp extends HTMLElement {
     const saveD = root.querySelector("#display_save");
     if (saveD) saveD.addEventListener("click", () => {
       const fields = {};
-      root.querySelectorAll("[data-ss]").forEach((el) => {
-        const f = el.dataset.ss;
-        if (f === "ss_timeout") {
+      root.querySelectorAll("[data-ss],[data-f]").forEach((el) => {
+        const f = el.dataset.ss || el.dataset.f;
+        if (f === "ss_timeout" || f === "dim_after_min") {
           const n = parseInt(el.value, 10);
           if (!isNaN(n)) fields[f] = n;
+        } else if (f === "screen_dim") {
+          const n = parseInt(el.value, 10);
+          fields[f] = isNaN(n) ? el.value : n;
         } else if (el.type === "checkbox") {
           fields[f] = el.checked;
         } else {
@@ -779,15 +1269,8 @@ class NSPanelCoreApp extends HTMLElement {
     if (sendBtn) sendBtn.addEventListener("click", () => this._sendToPanel());
     const saveDsn = root.querySelector("#design_save");
     if (saveDsn) saveDsn.addEventListener("click", () => this._saveDesign());
-    const pageAdd = root.querySelector("#page_add");
-    if (pageAdd) pageAdd.addEventListener("click", () => {
-      const inp = root.querySelector("#page_title");
-      const title = (inp?.value || "").trim() || "Page " + (this._design.pages.length + 1);
-      this._design.pages.push({ name: "page_" + Date.now().toString(36), title, tiles: [] });
-      this._selPage = this._design.pages.length - 1;
-      if (inp) inp.value = "";
-      this._paint();
-    });
+    // P542: the ONE expanding page — the add-page/delete-page flows are
+    // gone with the multi-page model (the legacy bindings tolerate absence)
     root.querySelectorAll("[data-delpage]").forEach((b) => {
       b.addEventListener("click", () => {
         if (!confirm("Delete this page?")) return;
@@ -801,12 +1284,10 @@ class NSPanelCoreApp extends HTMLElement {
         this._selTile = -1; this._paint();
       });
     });
-    root.querySelectorAll("[data-selpage]").forEach((el) => {
-      el.addEventListener("click", () => { this._selPage = parseInt(el.dataset.selpage, 10); this._paint(); });
-    });
     root.querySelectorAll("[data-seltile]").forEach((el) => {
       el.addEventListener("click", () => {
         this._selTile = parseInt(el.dataset.seltile, 10);
+        this._selBtn = 0; this._tileSearchQ = "";
         // P514: the press = the panel's touch in BOTH modes; the Customise
         // also opens the tile's editor
         if (el.dataset.tileentity) this._tilePress(el.dataset.tileentity);
@@ -817,9 +1298,34 @@ class NSPanelCoreApp extends HTMLElement {
     root.querySelectorAll("[data-mode]").forEach((m) => {
       m.addEventListener("click", () => { this._studioMode = m.dataset.mode; this._paint(); });
     });
-    // the simulated physical buttons: the configured action
+    // the simulated physical buttons: customise -> SELECT (the properties
+    // column switches to the button/relay), preview -> the configured action
     root.querySelectorAll("[data-stagebtn]").forEach((b) => {
-      b.addEventListener("click", () => this._stageButtonPress(parseInt(b.dataset.stagebtn, 10)));
+      b.addEventListener("click", () => {
+        const n = parseInt(b.dataset.stagebtn, 10);
+        if (this._studioMode === "preview") return this._stageButtonPress(n);
+        this._selBtn = n; this._selTile = -1; this._ssSelEl = ""; this._btnSearchQ = ""; this._paint();
+      });
+    });
+    // P540: the tile's entity = the SEARCH — the matches re-bind the card,
+    // the type follows the entity's domain
+    root.querySelectorAll("[data-tilesearch]").forEach((inp) => {
+      inp.addEventListener("input", () => { this._tileSearchQ = inp.value; this._paint(); });
+    });
+    root.querySelectorAll("[data-tilebind]").forEach((b) => {
+      b.addEventListener("click", () => {
+        const tile = this._design.pages[this._selPage].tiles[this._selTile];
+        if (!tile) return;
+        tile.entity_id = b.dataset.tilebind;
+        tile.kind = b.dataset.tilebind.split(".")[0];
+        // the label follows the new entity (the same rule as addTile) — the
+        // user can still override it in the Label field below
+        const st = this._hass.states[tile.entity_id];
+        tile.label = st && st.attributes && st.attributes.friendly_name
+          ? st.attributes.friendly_name : tile.entity_id.split(".")[1];
+        this._tileSearchQ = "";
+        this._saveDesign(); this._paint();
+      });
     });
     // the tile size
     root.querySelectorAll("[data-tilesize]").forEach((s) => {
@@ -857,23 +1363,290 @@ class NSPanelCoreApp extends HTMLElement {
     if (studioSel) studioSel.addEventListener("change", () => {
       this._openStudio(studioSel.value);
     });
-    const entSearch = root.querySelector("#entity_search");
-    if (entSearch) entSearch.addEventListener("input", () => {
-      this._entityQuery = entSearch.value; this._paint();
-    });
-    root.querySelectorAll("[data-addentity]").forEach((b) => {
-      b.addEventListener("click", () => {
-        this._designOps().addTile(b.dataset.addentity, b.dataset.name, b.dataset.domain);
+    // P544: the pages DROPDOWN is a SWITCH — ☾ Screensaver ↔ Dashboard
+    // (the page title's own label is gone from the toolbar)
+    root.querySelectorAll("[data-viewmode]").forEach((opt) => {
+      opt.addEventListener("click", () => {
+        const ss = opt.dataset.viewmode === "ss";
+        if (ss === (this._ssSel === true)) return;
+        this._ssSel = ss;
+        this._selBtn = 0; this._selTile = -1; this._ssSelEl = ""; this._tileSearchQ = "";
+        this._paint();
       });
     });
-    // the live screensaver preview (the studio + the Display tab)
+    // P543: the add flow is the "+ Add card" button — the entity search
+    // lives at the top of the card editor only; no entity inventory anywhere
+    root.querySelectorAll("[data-addcard]").forEach((b) => {
+      b.addEventListener("click", () => {
+        const pg = this._design.pages[this._selPage];
+        if (!pg) return;
+        if (!Array.isArray(pg.tiles)) pg.tiles = [];
+        pg.tiles.push({ entity_id: "", label: "New card", kind: "light", w: 1, h: 1 });
+        this._selTile = pg.tiles.length - 1;
+        this._tileSearchQ = "";
+        this._saveDesign(); this._paint();
+        const inp = this.querySelector("[data-tilesearch]");
+        if (inp) inp.focus();
+      });
+    });
+    // P551: the DETACHED button's entity = the SEARCH (the dropdown list is
+    // gone — the same picker the cards use); the click binds the button
+    root.querySelectorAll("[data-btnsearch]").forEach((inp) => {
+      inp.addEventListener("input", () => { this._btnSearchQ = inp.value; this._paint(); });
+    });
+    root.querySelectorAll("[data-btnbind]").forEach((b) => {
+      b.addEventListener("click", () => {
+        const n = this._selBtn;
+        if (!n || !this._designMac) return;
+        this._btnSearchQ = "";
+        this._savePanelFields(this._designMac,
+          {["button" + n + "_entity"]: b.dataset.btnbind}, true);
+        this._paint();
+      });
+    });
+    // P522: the free screensaver editor
     root.querySelectorAll("[data-ss]").forEach((el) => {
       el.addEventListener("input", () => this._ssPreviewUpdate());
       el.addEventListener("change", () => this._ssPreviewUpdate());
     });
+    // P529: the flags and the element-level hide must AGREE — the check
+    // clears the leftover ss_hidden (the element re-appears), the uncheck
+    // sets it (the element stays gone when the flags re-enable)
+    root.querySelectorAll("[data-ssshow]").forEach((el) => {
+      el.addEventListener("change", () => {
+        // P529: collect the user's intent FIRST (the _ssPreviewUpdate's
+        // re-render resets the checkboxes to the stored state)
+        const fields = {};
+        for (const k of ["wx", "outtemp", "roomtemp", "forecast0"]) {
+          const cb = this.querySelector(`[data-ssshow="${k}"]`);
+          const f = {wx: "show_weather", outtemp: "ss_outside_temp",
+                     roomtemp: "ss_room_temp", forecast0: "ss_forecast"}[k];
+          if (cb && f) fields[f] = cb.checked;
+        }
+        this._ssPreviewUpdate();
+        const key = el.dataset.ssshow;
+        // the flag and the element-level hide must AGREE — the check clears
+        // the leftover ss_hidden (the element re-appears), the uncheck sets it
+        this._design.ss_hidden = this._design.ss_hidden || {};
+        if (key) {
+          if (el.checked) delete this._design.ss_hidden[key];
+          else this._design.ss_hidden[key] = true;
+        }
+        // the flags are PANEL fields — they save + publish immediately
+        // (otherwise the next refresh reverts them to the stored values)
+        this._savePanelFields(this._designMac, fields, true);
+        this._paint();
+      });
+    });
+    // P526: the custom text + the emoji elements
+    const customFind = (id) => (this._design.ss_custom || []).find((i) => i.id === id);
+    root.querySelectorAll("[data-ssaddtext],[data-ssaddemoji]").forEach((b) => {
+      b.addEventListener("click", () => {
+        const n = (this._design.ss_custom || []).length;
+        const id = "c" + Date.now().toString(36) + n;
+        this._design.ss_custom = this._design.ss_custom || [];
+        this._design.ss_custom.push(b.dataset.ssaddtext !== undefined
+          ? { id, kind: "text", text: "Text", x: 190, y: 140, px: 24,
+              color: "#c8cbce", bold: false, box: "" }
+          : { id, kind: "emoji", emoji: "😀", x: 210, y: 160, px: 48 });
+        this._ssSelEl = id; this._paint();
+      });
+    });
+    root.querySelectorAll("[data-sstext]").forEach((inp) => {
+      inp.addEventListener("input", () => {
+        const it = customFind(this._ssSelEl); if (!it) return;
+        it.text = String(inp.value).slice(0, 24);
+        const node = this.querySelector(`.ss-el[data-ssel="${it.id}"] .ss-txt`);
+        if (node) node.textContent = it.text;
+      });
+      inp.addEventListener("change", () => this._saveDesign());
+    });
+    root.querySelectorAll("[data-sscbold]").forEach((c) => {
+      c.addEventListener("change", () => {
+        const it = customFind(this._ssSelEl); if (!it) return;
+        it.bold = c.checked; this._saveDesign(); this._paint();
+      });
+    });
+    root.querySelectorAll("[data-sstcolor]").forEach((c) => {
+      c.addEventListener("input", () => {
+        const it = customFind(this._ssSelEl); if (!it) return;
+        it.color = c.value;
+        const node = this.querySelector(`.ss-el[data-ssel="${it.id}"]`);
+        if (node) node.style.color = c.value;
+      });
+      c.addEventListener("change", () => this._saveDesign());
+    });
+    root.querySelectorAll("[data-ssboxc]").forEach((c) => {
+      c.addEventListener("input", () => {
+        const it = customFind(this._ssSelEl); if (!it) return;
+        it.box = c.value;
+        const node = this.querySelector(`.ss-el[data-ssel="${it.id}"]`);
+        if (node) node.style.background = c.value;
+      });
+      c.addEventListener("change", () => this._saveDesign());
+    });
+    root.querySelectorAll("[data-ssemoji]").forEach((b) => {
+      b.addEventListener("click", () => {
+        const it = customFind(this._ssSelEl); if (!it) return;
+        it.emoji = b.dataset.ssemoji; this._saveDesign(); this._paint();
+      });
+    });
+    root.querySelectorAll("[data-ssemojiin]").forEach((inp) => {
+      inp.addEventListener("change", () => {
+        const it = customFind(this._ssSelEl); if (!it || !inp.value) return;
+        it.emoji = [...inp.value.trim()][0] || "😀";
+        this._saveDesign(); this._paint();
+      });
+    });
+    root.querySelectorAll("[data-ssdel]").forEach((b) => {
+      b.addEventListener("click", () => {
+        const id = b.dataset.ssdel;
+        this._design.ss_custom = (this._design.ss_custom || []).filter((i) => i.id !== id);
+        this._ssSelEl = ""; this._saveDesign(); this._paint();
+      });
+    });
+    // P526b: the per-element FONT STYLE (sans/display/serif) — the built-ins
+    // on the design, the custom items on the item
+    root.querySelectorAll("[data-ssfont]").forEach((sel) => {
+      sel.addEventListener("change", () => {
+        this._design.ss_fonts = this._design.ss_fonts || {};
+        if (sel.value === "sans") delete this._design.ss_fonts[sel.dataset.ssfont];
+        else this._design.ss_fonts[sel.dataset.ssfont] = sel.value;
+        this._SS_RATIO = null;
+        this._saveDesign(); this._paint();
+      });
+    });
+    root.querySelectorAll("[data-sscfont]").forEach((sel) => {
+      sel.addEventListener("change", () => {
+        const it = customFind(sel.dataset.sscfont); if (!it) return;
+        it.family = sel.value;
+        this._SS_RATIO = null;
+        this._saveDesign(); this._paint();
+      });
+    });
+    // P526b: the per-element SHOW/HIDE (the clock/date ride the panel's
+    // hidden fields; the wx is the design's ss_hidden — the compile removes
+    // the icon comps so the sun stays gone for good)
+    root.querySelectorAll("[data-ssvis]").forEach((c) => {
+      c.addEventListener("change", () => {
+        const key = c.dataset.ssvis;
+        if (key === "clock" || key === "date") {
+          this._savePanelFields(this._designMac,
+            { [key + "_hidden"]: !c.checked }, true);
+          this._data.panels.find(x => x.mac === this._designMac)[key + "_hidden"] = !c.checked;
+        } else {
+          this._design.ss_hidden = this._design.ss_hidden || {};
+          if (c.checked) delete this._design.ss_hidden[key];
+          else this._design.ss_hidden[key] = true;
+          this._saveDesign();
+        }
+        this._paint();
+      });
+    });
+    root.querySelectorAll("[data-sssize]").forEach((el) => {
+      const apply = () => {
+        const v = parseInt(el.value, 10);
+        if (isNaN(v)) return;
+        const px = Math.max(8, Math.min(200, v));
+        const key = el.dataset.sssize;
+        const it = customFind(key);   // the custom ids ONLY (never "clock"!)
+        if (it) {
+          it.px = px;
+        } else {
+          this._design.ss_sizes = this._design.ss_sizes || {};
+          this._design.ss_sizes[key] = px;
+        }
+        const node = this.querySelector(`.ss-el[data-ssel="${key}"]`);
+        if (node) node.dataset.sspx = px;
+        this._SS_RATIO = null; // the new size's ratio re-derives
+        this._ssScale();
+      };
+      el.addEventListener("input", apply);
+      el.addEventListener("change", () => { apply(); this._saveDesign(); });
+    });
+    root.querySelectorAll("[data-sscolor],[data-ssbox]").forEach((el) => {
+      el.addEventListener("input", () => {
+        const f = el.dataset.sscolor ? "ss_colors" : "ss_boxes";
+        this._design[f] = this._design[f] || {};
+        this._design[f][el.dataset.sscolor || el.dataset.ssbox] = el.value;
+        this._ssPreviewUpdate();
+      });
+      el.addEventListener("change", () => this._saveDesign());
+    });
+    // P526: the background PHOTO selects (the page + the screensaver) and
+    // the uploads — the gallery is the Studio's own
+    root.querySelectorAll("[data-pagephoto]").forEach((el) => {
+      el.addEventListener("click", () => {
+        const idx = parseInt(el.dataset.pagephotoidx, 10);
+        const pg = this._design.pages[idx];
+        if (!pg) return;
+        pg.photo = el.dataset.pagephoto || "";
+        if (pg.photo) pg.bg = "";
+        this._saveDesign();
+        this._paint();
+      });
+    });
+    root.querySelectorAll("[data-ssbgp]").forEach((sel) => {
+      if (sel.dataset.bound) return; sel.dataset.bound = "1";
+      sel.addEventListener("change", () => { this._ssPreviewUpdate(); this._saveDesign(); });
+    });
+    root.querySelectorAll("[data-photoup]").forEach((inp) => {
+      inp.addEventListener("change", async () => {
+        const file = inp.files && inp.files[0];
+        if (!file || !this._hass || !this._hass.fetchWithAuth) return;
+        const fd = new FormData();
+        fd.append("name", inp.dataset.photoup);
+        fd.append("file", file);
+        try {
+          const res = await this._hass.fetchWithAuth("/api/nspanel_core/photo",
+            {method: "POST", body: fd});
+          const d = await res.json();
+          if (d.ok) {
+            this._photoNames = null; this._loadPhotoNames();
+            this._status = "the photo uploaded: " + d.name;
+            if (inp.dataset.photoup) {
+              // the page upload assigns immediately; the ss upload too
+              if (this._ssSel) {
+                this._design.ss_bg = this._design.ss_bg || {};
+                this._design.ss_bg.photo = d.name; this._design.ss_bg.color = "";
+              } else {
+                const pg = this._design.pages[this._selPage];
+                if (pg) { pg.photo = d.name; pg.bg = ""; }
+              }
+            }
+            this._saveDesign();
+          } else this._status = "the upload failed: " + (d.error || "?");
+        } catch (e) { this._status = "the upload failed: " + e; }
+        inp.value = "";
+      });
+    });
+    const ssBgc = root.querySelector("[data-ssbgc]");
+    if (ssBgc) {
+      ssBgc.addEventListener("input", () => this._ssPreviewUpdate());
+      ssBgc.addEventListener("change", () => this._saveDesign());
+    }
+    root.querySelectorAll("[data-ssbgp]").forEach((el) => {
+      el.addEventListener("click", () => {
+        this._design.ss_bg = this._design.ss_bg || {};
+        this._design.ss_bg.photo = el.dataset.ssbgp;
+        if (el.dataset.ssbgp) this._design.ss_bg.color = "";
+        this._ssPreviewUpdate();
+        this._saveDesign();
+        this._paint(); // the colour input's disabled state follows the photo
+      });
+    });
+    root.querySelectorAll("[data-ssreset]").forEach((b) => {
+      b.addEventListener("click", () => {
+        this._design.ss_layout = {};
+        this._saveDesign();
+        this._paint();
+      });
+    });
     const ssSave2 = root.querySelector("#ss_save");
     if (ssSave2) ssSave2.addEventListener("click", () => {
       const fields = {};
+      const showMap = { wx: "show_weather", outtemp: "ss_outside_temp",
+                        roomtemp: "ss_room_temp", forecast0: "ss_forecast" };
       root.querySelectorAll("[data-ss]").forEach((el) => {
         const f = el.dataset.ss;
         if (f === "ss_timeout") {
@@ -885,8 +1658,101 @@ class NSPanelCoreApp extends HTMLElement {
           fields[f] = el.value;
         }
       });
+      root.querySelectorAll("[data-ssshow]").forEach((el) => {
+        const f = showMap[el.dataset.ssshow];
+        if (!f) return;
+        if (f.endsWith("_hidden")) fields[f] = !el.checked;
+        else fields[f] = el.checked;
+      });
       this._savePanelFields(this._designMac, fields, true);
+      this._saveDesign();
     });
+    this._bindSSElements(root);
+    this._ssScale();
+    // P537: the EMPTY-space click on the panel = the GENERAL customisation —
+    // the tile/element selection clears, the column shows the page's own
+    // background (the colour + the PHOTO picker) + the delete
+    root.querySelectorAll(".stage-active").forEach((a) => {
+      a.addEventListener("click", (ev) => {
+        if (ev.target.closest(".nsp-tile") || ev.target.closest(".ss-el")) return;
+        if (this._selTile >= 0 || this._ssSelEl || this._selBtn) {
+          this._selTile = -1; this._selBtn = 0; this._ssSelEl = ""; this._paint();
+        }
+      });
+    });
+    // P547: the 5th+ cards are REACHABLE — the expanded stage pans by the
+    // DRAG (grab anywhere), the WHEEL flips the windows, and the ‹ › arrows
+    // on the bezel do the same; a drag never turns into a click
+    // P548: a swipe always TRANSITS to a page — the release snaps smoothly
+    // to the nearest window (a flick advances), the wheel flips one window
+    // per gesture; nothing hangs mid-way
+    root.querySelectorAll(".stage-tiles").forEach((st) => {
+      const canvas = st.querySelector(".stage-canvas");
+      if (!canvas || canvas.clientWidth <= st.clientWidth) return;
+      const snapTo = (target) => {
+        const w = st.clientWidth;
+        const maxWin = Math.max(0, Math.round((st.scrollWidth - st.clientWidth) / w));
+        st.scrollTo({ left: Math.max(0, Math.min(target, maxWin)) * w, behavior: "smooth" });
+      };
+      let wheelLock = 0;
+      st.addEventListener("wheel", (ev) => {
+        const d = Math.abs(ev.deltaY) > Math.abs(ev.deltaX) ? ev.deltaY : ev.deltaX;
+        if (!d) return;
+        ev.preventDefault();
+        const now = Date.now();
+        if (now - wheelLock < 350) return;  // one window per gesture
+        wheelLock = now;
+        snapTo(Math.round(st.scrollLeft / st.clientWidth) + (d > 0 ? 1 : -1));
+      }, { passive: false });
+      st.addEventListener("pointerdown", (ev) => {
+        const down = { x: ev.clientX, sl: st.scrollLeft };
+        let panned = false;
+        const onMove = (mv) => {
+          const dx = mv.clientX - down.x;
+          if (Math.abs(dx) > 6) panned = true;
+          if (panned) st.scrollLeft = down.sl - dx;
+        };
+        const onUp = () => {
+          window.removeEventListener("pointermove", onMove);
+          window.removeEventListener("pointerup", onUp);
+          // P548: the release transits to the nearest page; a flick past
+          // 15% of a window advances to the next one
+          const w = st.clientWidth;
+          let target = Math.round(st.scrollLeft / w);
+          if (target === Math.round(down.sl / w) &&
+              Math.abs(st.scrollLeft - down.sl) > w * 0.15)
+            target += st.scrollLeft > down.sl ? 1 : -1;
+          if (panned) snapTo(target);
+          // the click fires after the pointerup — kill exactly that one
+          if (panned) {
+            const kill = (e2) => { e2.stopPropagation(); e2.preventDefault(); st.removeEventListener("click", kill, true); };
+            st.addEventListener("click", kill, true);
+            setTimeout(() => st.removeEventListener("click", kill, true), 350);
+          }
+        };
+        window.addEventListener("pointermove", onMove);
+        window.addEventListener("pointerup", onUp);
+      });
+    });
+    root.querySelectorAll("[data-winprev],[data-winnext]").forEach((b) => {
+      b.addEventListener("click", () => {
+        const st = root.querySelector(".stage-tiles");
+        if (!st) return;
+        st.scrollBy({ left: b.dataset.winnext !== undefined ? st.clientWidth : -st.clientWidth,
+                      behavior: "smooth" });
+      });
+    });
+    // the ratio is only honest once the panel font is loaded — re-scale
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(() => {
+        this._SS_RATIO = null;
+        if (this.isConnected) this._ssScale();
+      });
+    }
+    if (!this._ssResizeBound) {
+      this._ssResizeBound = true;
+      window.addEventListener("resize", () => this._ssScale());
+    }
     root.querySelectorAll('[data-f="button1_mode"],[data-f="button2_mode"]').forEach((s) => {
       s.addEventListener("change", () => {
         if (this._view !== "studio" || !this._designMac) return;
@@ -910,10 +1776,10 @@ class NSPanelCoreApp extends HTMLElement {
 
   /* ================= the views ================= */
   _top(title, sub, ver) {
-    return `<div class="top">
-      <div><h1>${title}</h1><div class="sub">${sub}</div></div>
-      ${ver ? `<span class="ver">${ver}</span>` : ""}
-    </div>`;
+    /* P525: the page name + the description are gone from the header —
+     * the tab the user clicked already names the page; the header keeps
+     * only the right-side pills (the model, the mode, the online state). */
+    return ver ? `<div class="top"><div></div><span class="ver">${ver}</span></div>` : "";
   }
   _view_panels() {
     const accepted = this._data.panels.filter((p) => !p.denied);
@@ -988,23 +1854,6 @@ class NSPanelCoreApp extends HTMLElement {
             <div class="meta">Detected automatically the first time the panel pulls its graphics. The Studio's preview uses the panel's real aspect.</div></div>
           <div></div>
         </div>
-        <h2 class="sec">Physical buttons</h2>
-        <div class="grid2">
-          <div><label>Button 1</label>
-            <select data-f="button1_mode">
-              <option value="follow" ${p.button1_mode === "follow" ? "selected" : ""}>Follow relay 1 (the default)</option>
-              <option value="detached" ${p.button1_mode === "detached" ? "selected" : ""}>Detached — control an entity</option>
-            </select>
-            ${p.button1_mode === "detached" ? `<label>Button 1 toggles</label>
-              <select data-f="button1_entity">${this._entityOptions(p.button1_entity, ["switch", "light", "fan", "scene", "script", "cover", "input_button"])}</select>` : ""}</div>
-          <div><label>Button 2</label>
-            <select data-f="button2_mode">
-              <option value="follow" ${p.button2_mode === "follow" ? "selected" : ""}>Follow relay 2 (the default)</option>
-              <option value="detached" ${p.button2_mode === "detached" ? "selected" : ""}>Detached — control an entity</option>
-            </select>
-            ${p.button2_mode === "detached" ? `<label>Button 2 toggles</label>
-              <select data-f="button2_entity">${this._entityOptions(p.button2_entity, ["switch", "light", "fan", "scene", "script", "cover", "input_button"])}</select>` : ""}</div>
-        </div>
         <div class="row" style="margin-top:16px">
           <div><div class="name" style="font-size:13.5px">Auto-update</div>
           <div class="meta">Flash new firmware when the app updates it</div></div>
@@ -1021,53 +1870,12 @@ class NSPanelCoreApp extends HTMLElement {
         </div>`,
       display: `
         <div class="grid2">
-          <div class="ss-preview">
-            <div class="ss-clock" id="sspv_clock" style="color:${p.clock_color};font-size:${({ small: 22, medium: 30, large: 40, xlarge: 52 })[p.clock_size] || 40}px;${p.clock_bold ? "font-weight:700" : ""};${p.clock_hidden ? "display:none" : ""}">21:36</div>
-            <div class="ss-clock" id="sspv_date" style="color:${p.date_color};font-size:${({ small: 11, medium: 14, large: 18 })[p.date_size] || 14}px;${p.date_bold ? "font-weight:700" : ""};${p.date_hidden ? "display:none" : ""}">Tuesday 9 December</div>
-            <div class="ss-wx" id="sspv_wx">${this._ssWeatherRow(p)}</div>
-          </div>
-          <div>
-            <label>Screensaver mode</label>
-            <select data-ss="screensaver_mode">
-              ${["clock", "photo", "blank"].map((m) => `<option value="${m}" ${p.screensaver_mode === m ? "selected" : ""}>${m === "clock" ? "clock + weather" : m === "photo" ? "with background" : "off (blank)"}</option>`).join("")}
-            </select>
-            <label>Awake time (seconds, 0 = never)</label>
-            <input type="number" data-ss="ss_timeout" value="${p.ss_timeout}" min="0" max="3600">
-            <label>Clock font size</label>
-            <select data-ss="clock_size">
-              ${["small", "medium", "large", "xlarge"].map((s) => `<option value="${s}" ${p.clock_size === s ? "selected" : ""}>${s}</option>`).join("")}
-            </select>
-            <label class="inline"><input type="checkbox" data-ss="clock_bold" ${p.clock_bold ? "checked" : ""}> bold clock</label>
-            <label class="inline"><input type="checkbox" data-ss="clock_hidden" ${p.clock_hidden ? "checked" : ""}> hide clock</label>
-          </div>
+          <div><label>Screen dim level — <b id="dimv" style="color:var(--cyan)">${p.screen_dim}%</b></label>
+            <input type="range" min="5" max="100" value="${p.screen_dim}" data-f="screen_dim"></div>
+          <div><label>Dim after (minutes)</label>
+            <input type="number" data-f="dim_after_min" value="${p.dim_after_min}" min="1" max="120" style="max-width:140px"></div>
         </div>
-        <div class="grid2" style="margin-top:14px">
-          <div><label>Clock color</label><input type="color" data-ss="clock_color" value="${p.clock_color}">
-               <label>Date color</label><input type="color" data-ss="date_color" value="${p.date_color}"></div>
-          <div><label>Date font size</label>
-            <select data-ss="date_size">
-              ${["small", "medium", "large"].map((s) => `<option value="${s}" ${p.date_size === s ? "selected" : ""}>${s}</option>`).join("")}
-            </select>
-            <label class="inline"><input type="checkbox" data-ss="date_bold" ${p.date_bold ? "checked" : ""}> bold date</label>
-            <label class="inline"><input type="checkbox" data-ss="date_hidden" ${p.date_hidden ? "checked" : ""}> hide date</label></div>
-        </div>
-        <h2 class="sec">Weather on the screensaver</h2>
-        <label class="inline"><input type="checkbox" data-ss="show_weather" ${p.show_weather ? "checked" : ""}> weather row</label>
-        <label class="inline"><input type="checkbox" data-ss="ss_outside_temp" ${p.ss_outside_temp ? "checked" : ""}> outside temperature</label>
-        <label class="inline"><input type="checkbox" data-ss="ss_room_temp" ${p.ss_room_temp ? "checked" : ""}> room temperature</label>
-        <label class="inline"><input type="checkbox" data-ss="ss_forecast" ${p.ss_forecast ? "checked" : ""}> 5-day forecast</label>
-        <label class="inline"><input type="checkbox" data-ss="ss_wind" ${p.ss_wind ? "checked" : ""}> wind</label>
-        <label class="inline"><input type="checkbox" data-ss="ss_rain" ${p.ss_rain ? "checked" : ""}> rain</label>
-        <label class="inline"><input type="checkbox" data-ss="ss_sunrise_sunset" ${p.ss_sunrise_sunset ? "checked" : ""}> sunrise / sunset</label>
-        <div class="grid2" style="margin-top:10px">
-          <div><label>Outside temp override (max 24)</label><input type="text" data-ss="outside_override" value="${p.outside_override || ""}" maxlength="24"></div>
-          <div><label>Room temp override (max 24)</label><input type="text" data-ss="room_override" value="${p.room_override || ""}" maxlength="24"></div>
-        </div>
-        <h2 class="sec">Screen</h2>
-        <label>Screen dim level — <b id="dimv" style="color:var(--cyan)">${p.screen_dim}%</b></label>
-        <input type="range" min="5" max="100" value="${p.screen_dim}" data-f="screen_dim">
-        <label>Dim after (minutes)</label>
-        <input type="number" data-f="dim_after_min" value="${p.dim_after_min}" min="1" max="120" style="max-width:140px">
+        <div class="meta" style="margin-top:12px">The screensaver — the mode, the clock, the date, the weather row, the overrides and the awake time — is customised in the Studio, together with the pages, the tiles and the physical buttons. There is one editor, not two.</div>
         <div class="btns" style="margin-top:16px"><button class="btn primary" id="display_save">Save display</button></div>`,
       hardware: `
         <div class="meta" style="line-height:1.9">
@@ -1092,11 +1900,25 @@ class NSPanelCoreApp extends HTMLElement {
         <div style="padding:18px">${panes[this._detailTab] || panes.settings}</div>
       </div>`;
   }
+  _loadPhotoNames() {
+    /* P526: the Studio's photo gallery — the uploaded backgrounds. Fetched
+     * once per open (the upload path refreshes it). */
+    if (Array.isArray(this._photoNames)) return this._photoNames;
+    this._photoNames = null;
+    if (this._hass && this._hass.fetchWithAuth) {
+      this._hass.fetchWithAuth("/api/nspanel_core/photos")
+        .then((r) => r.json())
+        .then((d) => { this._photoNames = d.names || []; this._paint(); })
+        .catch(() => { this._photoNames = []; });
+    } else this._photoNames = [];
+    return null;
+  }
   _view_studio() {
     if (!this._design) return `<div class="card"><div class="empty">Loading the design…</div></div>`;
+    this._loadPhotoNames();
     const pages = this._design.pages || [];
-    const page = pages[this._selPage];
-    const entities = this._entities();
+    const ssSel = this._ssSel === true;
+    const page = ssSel ? null : pages[this._selPage];
     const p = this._data.panels.find((x) => x.mac === this._designMac) ||
               { screensaver_mode: "clock", clock_color: "#c8cbce", clock_size: "large",
                 clock_bold: false, clock_hidden: false, date_color: "#8b93a1",
@@ -1107,13 +1929,16 @@ class NSPanelCoreApp extends HTMLElement {
                 outside_override: "", room_override: "",
                 button1_mode: "follow", button2_mode: "follow",
                 button1_entity: "", button2_entity: "", model: "eu" };
-    const modelPill = p.model ? `<span class="pill ${p.model === "eu" ? "new" : "amber"}">${p.model.toUpperCase()}</span>` : `<span class="pill">model?</span>`;
     const panelOpts = this._data.panels.filter((x) => !x.denied)
       .map((x) => `<option value="${x.mac}" ${x.mac === this._designMac ? "selected" : ""}>${x.name}</option>`).join("");
     const selTile = page && page.tiles[this._selTile];
     // the stage: the EXACT generator geometry (480x320, the 2x2 slots)
     const pageBg = page && page.bg ? page.bg : "#0f1921";
     const placements = page ? this._packTiles(page.tiles) : [];
+    // P542: the expanded canvas — one 480-wide window per 4 cards
+    const nWin = page && placements.length
+      ? placements[placements.length - 1].win + 1 : 1;
+    const canvasW = nWin * 480;
     const mode = this._studioMode || "customise";
     const tileHtml = (interactive) => {
       if (!page) return "";
@@ -1124,12 +1949,12 @@ class NSPanelCoreApp extends HTMLElement {
         const bg = tl.bg || "#141c26";
         const fg = tl.fg || "#c8cbce";
         const litBg = tl.bg ? this._lightenHex(tl.bg) : "";
-        const style = `left:${(pl.x / 480 * 100).toFixed(2)}%;top:${(pl.y / 320 * 100).toFixed(2)}%;` +
-                      `width:${(pl.wpx / 480 * 100).toFixed(2)}%;height:${(pl.hpx / 320 * 100).toFixed(2)}%;` +
+        const style = `left:${(pl.x / canvasW * 100).toFixed(2)}%;top:${(pl.y / 320 * 100).toFixed(2)}%;` +
+                      `width:${(pl.wpx / canvasW * 100).toFixed(2)}%;height:${(pl.hpx / 320 * 100).toFixed(2)}%;` +
                       `background:${stt.lit && litBg ? litBg : bg};color:${fg};`;
         out += `<div class="nsp-tile ${stt.lit ? "lit" : ""} ${ti === this._selTile && mode === "customise" ? "sel" : ""}"
                   style="${style}" data-seltile="${ti}" data-tileentity="${tl.entity_id}" data-tilekind="${tl.kind}"
-                  title="${tl.entity_id}${interactive ? " — press to toggle" : ""}">
+                  title="${tl.entity_id || "not bound yet — pick an entity in the search"}${interactive ? " — press to toggle" : ""}">
                   <div class="t">${(tl.label || "").toUpperCase().slice(0, 16)}</div>
                   <div class="v">${stt.v}</div>
                 </div>`;
@@ -1137,66 +1962,250 @@ class NSPanelCoreApp extends HTMLElement {
       return out;
     };
 
-    return `
-      ${this._top("Studio", "The design drives every pixel — nothing fixed.", `${modelPill} <span class="pill on">${mode === "customise" ? "customise" : "preview"}</span>`)}
-      <div class="card">
-        <div class="row">
-          <div class="row" style="gap:12px;flex:1;min-width:0">
-            <div class="mode-toggle">
-              <div class="mode-opt ${mode === "customise" ? "active" : ""}" data-mode="customise">Customise</div>
-              <div class="mode-opt ${mode === "preview" ? "active" : ""}" data-mode="preview">Preview</div>
-            </div>
-            <select id="studio_panel" style="width:auto;min-width:190px">${panelOpts}</select>
-          </div>
-          <div class="btns">
-            <button class="btn" id="design_save">Save design</button>
-            <button class="btn primary" id="studio_send">Send to panel</button>
-          </div>
-        </div>
-      </div>
+    const stage = `
       <div class="stage-wrap">
         <div class="stage-device ${p.model === "us" ? "stage-device--us" : ""}">
-          <div class="stage-face"></div>
-          <div class="stage-glare"></div>
-          ${page ? `
-          <div class="stage-screen" id="stage_screen">
-            <div class="stage-active" id="stage_active">
-              <div class="stage-pagebg" style="background:${pageBg}"></div>
-              <div class="stage-tiles">${tileHtml(mode === "preview")}</div>
-              ${mode === "customise" ? `<div class="stage-editoverlay"></div>` : ""}
+          <div class="stage-ring"></div>
+          <div class="stage-hl"></div>
+          <div class="stage-noise"></div>
+          <div class="stage-frame">
+            <div class="stage-mode">
+              <div class="stage-mode-opt ${mode === "customise" ? "active" : ""}" data-mode="customise">Customise</div>
+              <div class="stage-mode-opt ${mode === "preview" ? "active" : ""}" data-mode="preview">Preview</div>
             </div>
+            <div class="stage-glare"></div>
+            ${ssSel ? `
+            <div class="stage-screen" id="stage_screen">
+              <div class="ss-page" id="ss_page" style="${this._ssPageBg(p)}">${this._ssElementsHtml(p)}</div>
+            </div>` : page ? `
+            <div class="stage-screen" id="stage_screen">
+              <div class="stage-active" id="stage_active">
+                <div class="stage-pagebg" style="background:${pageBg}"></div>
+                <div class="stage-tiles">
+                  <div class="stage-canvas" style="width:${(canvasW / 480 * 100).toFixed(2)}%">
+                    ${tileHtml(mode === "preview")}
+                    ${Array.from({ length: nWin }, (_, k) =>
+                      `<div class="stage-winsec" style="left:${(k * 100 / nWin).toFixed(3)}%;width:${(100 / nWin).toFixed(3)}%"></div>`).join("")}
+                  </div>
+                </div>
+                ${mode === "customise" ? `<div class="stage-editoverlay"></div>` : ""}
+              </div>
+            </div>` : ""}
+            ${!ssSel && page && nWin > 1 ? `
+            <div class="stage-winnav">
+              <div class="stage-winarrow" data-winprev title="The previous cards">‹</div>
+              <div class="stage-winarrow" data-winnext title="The next cards">›</div>
+            </div>` : ""}
           </div>
-          ${p.model === "us" ? `<div class="stage-usnote">The US pages are portrait (272×480) — the portrait kit is the next step; the EU design is shown here until then.</div>` : ""}` : ""}
-          <div class="stage-btn stage-btn1" data-stagebtn="1" title="The physical button 1: ${p.button1_mode === "detached" ? ("detached → " + (p.button1_entity || "no entity")) : "follow relay 1"}"></div>
-          <div class="stage-btn stage-btn2" data-stagebtn="2" title="The physical button 2: ${p.button2_mode === "detached" ? ("detached → " + (p.button2_entity || "no entity")) : "follow relay 2"}"></div>
+          <div class="stage-bay"></div>
+          <div class="stage-strip"></div>
+          <div class="stage-btn stage-btn1 ${this._selBtn === 1 && mode === "customise" ? "selbtn" : ""}" data-stagebtn="1" title="The physical button 1: ${p.button1_mode === "detached" ? ("detached → " + (p.button1_entity || "no entity")) : "follow relay 1"}"></div>
+          <div class="stage-seam"></div>
+          <div class="stage-btn stage-btn2 ${this._selBtn === 2 && mode === "customise" ? "selbtn" : ""}" data-stagebtn="2" title="The physical button 2: ${p.button2_mode === "detached" ? ("detached → " + (p.button2_entity || "no entity")) : "follow relay 2"}"></div>
+          <div class="stage-linebot"></div>
+          <div class="stage-lip"></div>
         </div>
-        ${page && mode === "customise" ? `<div class="meta" style="text-align:center;margin-top:6px">This is the page exactly as it compiles — the background, the tiles, the colours. Click a tile to customise it.</div>` : ""}
-        ${page && mode === "preview" ? `<div class="meta" style="text-align:center;margin-top:6px">The press works exactly as after Send — the tiles toggle, the buttons work their configured function.</div>` : ""}
-      </div>
-      ${mode === "customise" ? `
-      <div class="studio" style="margin-top:12px">
-        <div class="card" style="padding:12px">
-          <div class="name" style="font-size:13px;margin-bottom:8px">Pages</div>
-          <div class="pages-list">
-            ${pages.map((pg, i) => `
-              <div class="pg ${i === this._selPage ? "active" : ""}" data-selpage="${i}">
-                <span class="n">${i + 1}</span> ${pg.title || pg.name}
-                <button class="btn ghost" style="margin-left:auto;padding:2px 6px" data-delpage="${i}">✕</button>
-              </div>`).join("")}
-            <div class="pg" style="border-style:dashed;justify-content:center;color:var(--muted)" id="page_add_btn">
-              + Add page
-            </div>
-          </div>
-          ${page ? `
+        ${ssSel ? `<div class="meta" style="text-align:center;margin-top:6px">Drag any element — the drop saves. Click one to style it. Send to panel compiles exactly this.</div>` :
+          page && mode === "customise" ? `<div class="meta" style="text-align:center;margin-top:6px">${nWin > 1
+            ? `The cards ${nWin * 4 - 3}–${Math.min(nWin * 4, page.tiles.length)} sit in window ${nWin} — drag the screen, scroll it, or swipe left on the panel.`
+            : "This is the page exactly as it compiles — the background, the tiles, the colours."} Click a tile to customise it.</div>` :
+          page && mode === "preview" ? `<div class="meta" style="text-align:center;margin-top:6px">The press works exactly as after Send — the tiles toggle, the buttons work their configured function.</div>` : ""}
+      </div>`;
+
+    const ssProps = () => {
+      const sel = this._ssSelEl && (this._SS_KIT[this._ssSelEl] ||
+        (this._design.ss_custom || []).some((i) => i.id === this._ssSelEl))
+        ? this._ssSelEl : "";
+      const pos = sel ? this._ssLayout(sel) : null;
+      const hidden = this._design.ss_hidden || {};
+      const photoOpts = [...new Set([
+        ...(this._design.pages || []).map((pg) => String(pg.photo || "")).filter(Boolean),
+        ...(this._photoNames || [])])];
+      const head = `<div class="name" style="font-size:13px;margin-bottom:2px">Screensaver</div>
+        <div class="meta" style="margin-bottom:8px">It takes over the panel when it idles. Everything here is yours: drag any element on the panel, then style the selected one below.</div>`;
+      const addRow = `
             <hr class="thin">
-            <label>Page background colour</label>
+            <div class="grid2">
+              <button class="btn" data-ssaddtext>+ Custom text</button>
+              <button class="btn" data-ssaddemoji>+ Emoji</button>
+            </div>
+            <div class="meta">Both land in the middle of the panel — drag them, resize with the corner handle, style them here. The emoji compiles as a colour picture.</div>`;
+      const customItem = (this._design.ss_custom || []).find((i) => i.id === sel);
+      if (sel && customItem) {
+        const it = customItem;
+        const isEmoji = it.kind === "emoji";
+        const EMOJIS = ["😀","😃","😄","😁","🙂","😉","😍","🤩","😎","🥳",
+                        "👍","👏","🙌","🔥","⭐","✨","❤️","💚","💙","💜",
+                        "🏠","🚗","💧","☀️","🌙","⚡","🍀","🎉","☕","🍕"];
+        let body = isEmoji ? `
+            <label>Emoji — tap one</label>
+            <div style="display:grid;grid-template-columns:repeat(6,1fr);gap:4px">
+              ${EMOJIS.map((e) => `<button class="btn ${e === it.emoji ? "primary" : ""}" data-ssemoji="${e}" style="font-size:16px;padding:4px 0">${e}</button>`).join("")}
+            </div>
+            <label>Paste any other</label>
+            <input type="text" data-ssemojiin value="${it.emoji || "😀"}" maxlength="8">` : `
+            <label>Text (max 24 characters on the panel)</label>
+            <input type="text" data-sstext value="${it.text || "Text"}" maxlength="24">
+            <label class="inline"><input type="checkbox" data-sscbold ${it.bold ? "checked" : ""}> bold</label>`;
+        const fontRowCustom = (it) => `
+            <label>Font style</label>
+            <select data-sscfont="${it.id}">
+              ${[["sans", "Sans"], ["display", "Display (tight)"], ["serif", "Serif"]]
+                .map(([v, n]) => `<option value="${v}" ${(it.family || "sans") === v ? "selected" : ""}>${n}</option>`).join("")}
+            </select>`;
+        body += `
+            <label>Size (px — any value 8..200, the font generates at Send)</label>
+            ${isEmoji ? "" : fontRowCustom(it)}
+            <input type="number" data-sssize="${it.id}" value="${it.px || 24}" min="8" max="200" step="1">
+            ${isEmoji ? "" : `<label>Colour</label>
+            <input type="color" data-sstcolor value="${it.color || "#c8cbce"}">
+            <label class="inline"><input type="checkbox" data-sscbold ${it.bold ? "checked" : ""}> bold</label>
+            <label>Text box colour</label>
+            <input type="color" data-ssboxc value="${it.box || "#0d1016"}">`}
+            <button class="btn danger" style="width:100%;margin-top:12px" data-ssdel="${it.id}">Remove</button>`;
+        return head + body;
+      }
+      if (!sel) return head + `
+            <div class="grid2">
+              <div>
+                <label>Mode</label>
+                <select data-ss="screensaver_mode">
+                  <option value="clock" ${p.screensaver_mode !== "blank" ? "selected" : ""}>On — clock + weather</option>
+                  <option value="blank" ${p.screensaver_mode === "blank" ? "selected" : ""}>Off — the screen goes dark</option>
+                </select>
+                <label>Awake time (seconds, 0 = never)</label>
+                <input type="number" data-ss="ss_timeout" value="${p.ss_timeout}" min="0" max="3600">
+                <label>Background colour</label>
+                <input type="color" data-ssbgc value="${(this._design.ss_bg && this._design.ss_bg.color) || "#0d1016"}" ${this._design.ss_bg && this._design.ss_bg.photo ? "disabled" : ""}>
+                <label>Background photo — tap to pick</label>
+                <div class="ss-bgp" style="display:flex;gap:8px;flex-wrap:wrap">
+                  <div class="ss-bgthumb ${!(this._design.ss_bg && this._design.ss_bg.photo) ? "picked" : ""}" data-ssbgp="" title="The colour above">
+                    <span style="font-size:10px">none</span>
+                  </div>
+                  ${photoOpts.map((n) => `<div class="ss-bgthumb ${(this._design.ss_bg && this._design.ss_bg.photo) === n ? "picked" : ""}" data-ssbgp="${n}" title="${n}">
+                    <img src="/nspanel_core_photos/${n}.jpg" alt="" draggable="false">
+                  </div>`).join("")}
+                </div>
+                <hr class="thin">
+                ${addRow}
+              </div>
+              <div>
+                <label>The elements</label>
+                <label class="inline"><input type="checkbox" data-ssvis="clock" ${p.clock_hidden ? "" : "checked"}> the clock</label>
+                <label class="inline"><input type="checkbox" data-ssvis="date" ${p.date_hidden ? "" : "checked"}> the date</label>
+                <label>The weather on the screensaver</label>
+                <label class="inline"><input type="checkbox" data-ssshow="wx" ${(p.show_weather && !hidden.wx) ? "checked" : ""}> the weather row</label>
+                <label class="inline"><input type="checkbox" data-ssshow="outtemp" ${(p.ss_outside_temp && !hidden.outtemp) ? "checked" : ""}> outside temperature</label>
+                <label class="inline"><input type="checkbox" data-ssshow="roomtemp" ${(p.ss_room_temp && !hidden.roomtemp) ? "checked" : ""}> room temperature</label>
+                <label class="inline"><input type="checkbox" data-ssshow="forecast0" ${(p.ss_forecast && !hidden.forecast0) ? "checked" : ""}> 5-day forecast</label>
+                <label class="inline"><input type="checkbox" data-ss="ss_wind" ${p.ss_wind ? "checked" : ""}> wind detail</label>
+                <label class="inline"><input type="checkbox" data-ss="ss_rain" ${p.ss_rain ? "checked" : ""}> rain detail</label>
+                <label class="inline"><input type="checkbox" data-ss="ss_sunrise_sunset" ${p.ss_sunrise_sunset ? "checked" : ""}> sunrise / sunset detail</label>
+                <label>Outside temp override (max 24)</label>
+                <input type="text" data-ss="outside_override" value="${p.outside_override || ""}" maxlength="24">
+                <label>Room temp override (max 24)</label>
+                <input type="text" data-ss="room_override" value="${p.room_override || ""}" maxlength="24">
+              </div>
+            </div>
+            <div class="btns" style="margin-top:14px">
+              <button class="btn" data-ssreset>Reset layout</button>
+              <button class="btn primary" id="ss_save">Save screensaver</button>
+            </div>`;
+      const k = this._SS_KIT[sel];
+      const showRow = (key, label, checked) =>
+        `<label class="inline"><input type="checkbox" data-ssshow="${key}" ${checked ? "checked" : ""}> ${label}</label>`;
+      let body = `<div class="meta" style="margin:8px 0">x ${pos.x} · y ${pos.y} — drag it on the panel; the drop saves.</div>`;
+      const sizeRow = (key, val) =>
+        `<label>Size (px — any value 8..200, the font generates at Send)</label>
+         <input type="number" data-sssize="${key}" value="${val}" min="8" max="200" step="1">`;
+      const fontRow = (key) => `
+            <label>Font style</label>
+            <select data-ssfont="${key}">
+              ${[["sans", "Sans"], ["display", "Display (tight)"], ["serif", "Serif"]]
+                .map(([v, n]) => `<option value="${v}" ${(this._design.ss_fonts || {})[key] === v ? "selected" : ""}>${n}</option>`).join("")}
+            </select>`;
+      const showHideRow = (key, checked) =>
+        `<label class="inline"><input type="checkbox" data-ssvis="${key}" ${checked ? "checked" : ""}> show this element</label>`;
+      if (sel === "clock" || sel === "date") {
+        const pre = sel === "clock" ? "clock" : "date";
+        const cur = (this._design.ss_sizes || {})[pre];
+        const defPx = pre === "clock" ? 64 : 24;
+        body += sizeRow(pre, cur || defPx) + fontRow(pre) + `
+            <label>Colour</label>
+            <input type="color" data-ss="${pre}_color" value="${p[pre + "_color"]}">
+            <label class="inline"><input type="checkbox" data-ss="${pre}_bold" ${p[pre + "_bold"] ? "checked" : ""}> bold</label>
+            ${showHideRow(pre, !(pre === "clock" ? p.clock_hidden : p.date_hidden))}`;
+      } else if (sel === "wx") {
+        const hid = this._design.ss_hidden || {};
+        body += fontRow("wx") + showHideRow("wx", !hid.wx);
+      } else if (sel === "outtemp" || sel === "roomtemp") {
+        const cur = (this._design.ss_sizes || {})[sel];
+        body += showRow(sel, "show", sel === "outtemp" ? !!p.ss_outside_temp : !!p.ss_room_temp) +
+            sizeRow(sel, cur || (sel === "outtemp" ? 64 : 24)) + fontRow(sel) + `
+            <label>Text colour</label>
+            <input type="color" data-sscolor="${sel}" value="${(this._design.ss_colors || {})[sel] || (sel === "outtemp" ? "#f0f4f8" : "#8b93a1")}">`;
+      } else {
+        const cur = (this._design.ss_sizes || {}).forecast;
+        body += showRow("forecast0", "show (the forecast rows)", !!p.ss_forecast) +
+            sizeRow("forecast", cur || 24) + fontRow("forecast") + `
+            <label>Text colour (both rows)</label>
+            <input type="color" data-sscolor="forecast" value="${(this._design.ss_colors || {}).forecast || "#39c8e8"}">`;
+      }
+      if (sel !== "wx") body += `
+            <label>Text box colour</label>
+            <input type="color" data-ssbox="${sel}" value="${(this._design.ss_boxes || {})[sel] || "#0d1016"}">
+            <div class="meta">Over a colour background, match the box to it for seamless text; over a photo, tune it.</div>`;
+      return head + body + `
+            <div class="btns" style="margin-top:14px">
+              <button class="btn" data-ssreset>Reset layout</button>
+              <button class="btn primary" id="ss_save">Save screensaver</button>
+            </div>`;
+    };
+
+    const photoOpts = (sel) => (this._photoNames || []).map((n) =>
+      `<option value="${n}" ${sel === n ? "selected" : ""}>${n}</option>`).join("");
+    const uploadRow = (name) => `
+            <label class="inline" style="margin-top:8px;display:inline-flex;align-items:center;gap:8px">
+              <input type="file" accept="image/*" data-photoup="${name}" style="max-width:230px">
+            </label>
+            <div class="meta">The upload crops to the panel's display (480×320).</div>`;
+    // P543: ADDING A CARD IS A BUTTON — the "+ Add card" button adds an
+    // unbound card to the page and selects it; the editor's ONE search
+    // (the top of the card editor) binds it. The page EXPANDS sideways:
+    // every 4 cards add a window the panel's swipe walks.
+    const addCardBtn = `
+            <button class="btn primary" style="width:100%;margin-top:14px" data-addcard>+ Add card</button>`;
+    // P537: the TWO views of the column —
+    // the TILE selected  -> the card customisation (the search on top)
+    // the EMPTY space   -> the GENERAL customisation: the page background
+    //                      (the colour + the PHOTO picker)
+    const generalProps = () => `
+            <div class="name" style="font-size:13px;margin-bottom:8px">Page background</div>
+            <label>Colour</label>
             <input type="color" value="${pageBg}" data-pagebg="${this._selPage}">
-            <div class="meta" style="margin-top:8px">Every pixel of this page is yours — the colour drives the compiled panel.</div>` : ""}
-        </div>
-        <div class="card" style="padding:12px">
-          <div class="name" style="font-size:13px;margin-bottom:2px">${selTile ? "Tile — " + (selTile.label || selTile.entity_id) : "The tiles"}</div>
-          <div class="meta" style="margin-bottom:8px">${selTile ? selTile.entity_id + " · " + selTile.kind : "Click a tile on the panel to customise it."}</div>
-          ${selTile ? `
+            <label style="margin-top:10px">Photo — tap to pick</label>
+            <div class="ss-bgp" style="display:flex;gap:8px;flex-wrap:wrap">
+              <div class="ss-bgthumb ${page.photo ? "" : "picked"}" data-pagephoto="" data-pagephotoidx="${this._selPage}" title="The colour above">
+                <span style="font-size:10px">none</span>
+              </div>
+              ${(this._photoNames || []).map((n) => `<div class="ss-bgthumb ${page.photo === n ? "picked" : ""}" data-pagephoto="${n}" data-pagephotoidx="${this._selPage}" title="${n}">
+                <img src="/nspanel_core_photos/${n}.jpg" alt="" draggable="false">
+              </div>`).join("")}
+            </div>
+            ${uploadRow((page.title || page.name || "page").toLowerCase())}
+            ${addCardBtn}`;
+    const tileProps = () => `
+            <div class="name" style="font-size:13px;margin-bottom:2px">Tile — ${selTile.label || selTile.entity_id}</div>
+            <div class="meta" style="margin-bottom:8px">${selTile.entity_id} · ${selTile.kind}</div>
+            <label>Search for entities — the card's type follows it</label>
+            <input type="text" data-tilesearch placeholder="Search for entities" value="${this._tileSearchQ || ""}">
+            <div class="entlist" style="margin-top:8px">
+              ${this._entities(this._tileSearchQ || "").map((e) => `
+                <div class="ent" data-tilebind="${e.entity_id}" title="Use this for the card">
+                  <span>${e.name}</span><span class="d">${e.domain}</span>
+                </div>`).join("")}
+              ${(this._tileSearchQ || "").trim() && this._entities(this._tileSearchQ).length === 0 ? `<div class="empty">No matching entities.</div>` : ""}
+            </div>
             <label>Label on the panel</label>
             <input type="text" value="${selTile.label}" data-tilelabel="${this._selTile}"
                    onchange="this.dispatchEvent(new CustomEvent('tilelabel', {bubbles: true, detail: {i: ${this._selTile}, value: this.value}}))">
@@ -1211,109 +2220,82 @@ class NSPanelCoreApp extends HTMLElement {
               <div><label>Tile colour</label><input type="color" value="${selTile.bg || "#141c26"}" data-tilebg="${this._selTile}"></div>
               <div><label>Text colour</label><input type="color" value="${selTile.fg || "#c8cbce"}" data-tilefg="${this._selTile}"></div>
             </div>
-            <button class="btn danger" style="width:100%;margin-top:12px" data-deltile="${this._selTile}">Remove tile</button>
-            <hr class="thin">` : ""}
-          <input type="text" id="entity_search" placeholder="Search your entities…" value="${this._entityQuery}">
-          <div class="entlist" style="margin-top:8px">
-            ${entities.map((e) => `
-              <div class="ent" data-addentity="${e.entity_id}" data-name="${e.name}" data-domain="${e.domain}">
-                <span>${e.name}</span><span class="d">${e.domain}</span>
-              </div>`).join("")}
-            ${entities.length === 0 ? `<div class="empty">No matching entities.</div>` : ""}
-          </div>
-        </div>
-      </div>
+            <div class="grid2" style="margin-top:12px;gap:8px">
+              <button class="btn primary" style="width:100%;margin:0" data-addcard>+ Add card</button>
+              <button class="btn danger" style="width:100%;margin:0" data-deltile="${this._selTile}">Remove card</button>
+            </div>`;
 
-      <h2 class="sec">Screensaver</h2>
-      <div class="card">
-        <div class="studio" style="grid-template-columns:300px 1fr">
-          <div class="ss-preview" style="aspect-ratio:1.5/1">
-            <div class="ss-clock" id="sspv_clock" style="color:${p.clock_color};font-size:${({ small: 20, medium: 26, large: 34, xlarge: 44 })[p.clock_size] || 34}px;${p.clock_bold ? "font-weight:700" : ""};${p.clock_hidden ? "display:none" : ""}">21:36</div>
-            <div class="ss-clock" id="sspv_date" style="color:${p.date_color};font-size:${({ small: 10, medium: 13, large: 17 })[p.date_size] || 13}px;${p.date_bold ? "font-weight:700" : ""};${p.date_hidden ? "display:none" : ""}">Tuesday 9 December</div>
-            <div class="ss-wx" id="sspv_wx">${this._ssWeatherRow(p)}</div>
-          </div>
-          <div>
-            <div class="grid2">
-              <div><label>Screensaver mode</label>
-                <select data-ss="screensaver_mode">
-                  ${["clock", "photo", "blank"].map((m) => `<option value="${m}" ${p.screensaver_mode === m ? "selected" : ""}>${m === "clock" ? "clock + weather" : m === "photo" ? "with background" : "off (blank)"}</option>`).join("")}
-                </select>
-                <label>Awake time (seconds, 0 = never)</label>
-                <input type="number" data-ss="ss_timeout" value="${p.ss_timeout}" min="0" max="3600"></div>
-              <div>
-                <label class="inline"><input type="checkbox" data-ss="show_weather" ${p.show_weather ? "checked" : ""}> weather row</label>
-                <label class="inline"><input type="checkbox" data-ss="ss_outside_temp" ${p.ss_outside_temp ? "checked" : ""}> outside temperature</label>
-                <label class="inline"><input type="checkbox" data-ss="ss_room_temp" ${p.ss_room_temp ? "checked" : ""}> room temperature</label>
-                <label class="inline"><input type="checkbox" data-ss="ss_forecast" ${p.ss_forecast ? "checked" : ""}> 5-day forecast</label>
-                <label class="inline"><input type="checkbox" data-ss="ss_wind" ${p.ss_wind ? "checked" : ""}> wind</label>
-                <label class="inline"><input type="checkbox" data-ss="ss_rain" ${p.ss_rain ? "checked" : ""}> rain</label>
-                <label class="inline"><input type="checkbox" data-ss="ss_sunrise_sunset" ${p.ss_sunrise_sunset ? "checked" : ""}> sunrise / sunset</label>
+    // P523c: the properties column adapts to the selection — the screensaver
+    // element, the page, the tile, or the physical button/relay picked on
+    // the panel itself
+    const btnProps = () => {
+      const n = this._selBtn;
+      const f = "button" + n;
+      const slug = String(p.name || p.mac).toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+      const relayId = "switch." + slug + "_relay_" + n;
+      const relay = this._hass.states[relayId] || this._hass.states["light." + slug + "_relay_" + n];
+      const relayTxt = relay ? `${relayId} · ${relay.state === "on" ? "on" : "off"}` : `${relayId} · not available yet`;
+      return `
+            <div class="name" style="font-size:13px;margin-bottom:2px">Button ${n} — the relay behind it</div>
+            <div class="meta" style="margin-bottom:8px">The physical button ${n === 1 ? "on the left" : "on the right"}, under the screen.</div>
+            <label>What the button does</label>
+            <select data-f="${f}_mode">
+              <option value="follow" ${p[f + "_mode"] === "follow" ? "selected" : ""}>Follow relay ${n} (the default)</option>
+              <option value="detached" ${p[f + "_mode"] === "detached" ? "selected" : ""}>Detached — control a Home Assistant entity instead</option>
+            </select>
+            ${p[f + "_mode"] === "detached" ? `
+              <label>Button ${n} toggles — search for entities</label>
+              <input type="text" data-btnsearch placeholder="Search for entities" value="${this._btnSearchQ || ""}">
+              <div class="entlist" style="margin-top:8px">
+                ${this._entities(this._btnSearchQ || "").map((e) => `
+                  <div class="ent" data-btnbind="${e.entity_id}" title="Use this for the button">
+                    <span>${e.name}</span><span class="d">${e.domain}</span>
+                  </div>`).join("")}
+                ${(this._btnSearchQ || "").trim() && this._entities(this._btnSearchQ).length === 0 ? `<div class="empty">No matching entities.</div>` : ""}
               </div>
-            </div>
-            <div class="grid2" style="margin-top:10px">
-              <div>
-                <label>Clock colour</label><input type="color" data-ss="clock_color" value="${p.clock_color}">
-                <label class="inline"><input type="checkbox" data-ss="clock_bold" ${p.clock_bold ? "checked" : ""}> bold</label>
-                <label class="inline"><input type="checkbox" data-ss="clock_hidden" ${p.clock_hidden ? "checked" : ""}> hide clock</label>
-                <label>Clock font size</label>
-                <select data-ss="clock_size">
-                  ${["small", "medium", "large", "xlarge"].map((s) => `<option value="${s}" ${p.clock_size === s ? "selected" : ""}>${s}</option>`).join("")}
-                </select></div>
-              <div>
-                <label>Date colour</label><input type="color" data-ss="date_color" value="${p.date_color}">
-                <label class="inline"><input type="checkbox" data-ss="date_bold" ${p.date_bold ? "checked" : ""}> bold</label>
-                <label class="inline"><input type="checkbox" data-ss="date_hidden" ${p.date_hidden ? "checked" : ""}> hide date</label>
-                <label>Date font size</label>
-                <select data-ss="date_size">
-                  ${["small", "medium", "large"].map((s) => `<option value="${s}" ${p.date_size === s ? "selected" : ""}>${s}</option>`).join("")}
-                </select></div>
-            </div>
-            <div class="grid2" style="margin-top:10px">
-              <div><label>Outside temp override (max 24)</label><input type="text" data-ss="outside_override" value="${p.outside_override || ""}" maxlength="24"></div>
-              <div><label>Room temp override (max 24)</label><input type="text" data-ss="room_override" value="${p.room_override || ""}" maxlength="24"></div>
-            </div>
+              <label>Relay ${n} position</label>
+              <select data-f="relay${n}_pos">
+                <option value="off" ${p[f + "_pos"] !== "on" ? "selected" : ""}>OFF — the relay stays off</option>
+                <option value="on" ${p[f + "_pos"] === "on" ? "selected" : ""}>ON — the relay stays on</option>
+              </select>
+              <div class="meta">The detached button never touches relay ${n}; the position you pick holds (at the boot too).</div>` : `
+              <div class="meta" style="margin-top:2px">relay ${n}: ${relayTxt}</div>`}
+            <div class="meta" style="margin-top:10px">Follow = the button works its own relay, like the hardware default. Detached = the button does NOT touch the relay; it toggles the entity you pick. The panel's own relay switches live in Home Assistant already — the app never binds a panel's relay to itself.</div>
             <div class="btns" style="margin-top:14px">
-              <button class="btn primary" id="ss_save">Save screensaver</button>
-            </div>
+              <button class="btn primary" id="hw_save">Save button</button>
+            </div>`;
+    };
+
+    const column = `
+          <div style="padding:4px 2px">
+          ${this._selBtn ? btnProps()
+            : ssSel ? ssProps()
+            : selTile ? tileProps()
+            : generalProps()}
+          </div>`;
+
+    return `
+      ${this._top("Studio", "", "")}
+      <div class="card">
+        <div class="row">
+          <select id="studio_panel" style="width:auto;min-width:190px">${panelOpts}</select>
+          <div class="view-switch" style="margin:0 auto">
+            <div class="view-opt ${ssSel ? "active" : ""}" data-viewmode="ss">☾ Screensaver</div>
+            <div class="view-opt ${!ssSel ? "active" : ""}" data-viewmode="dash">Dashboard</div>
+          </div>
+          <div class="btns">
+            <button class="btn" id="design_save">Save design</button>
+            <button class="btn primary" id="studio_send">Send to panel</button>
           </div>
         </div>
       </div>
-
-      <h2 class="sec">Physical buttons — this panel</h2>
-      <div class="card">
-        <div class="hwrow">
-          <div class="hwlabel"><div class="name" style="font-size:13.5px">Button 1</div>
-            <div class="meta">The left physical button behind the screen.</div></div>
-          <div class="hwfield">
-            <select data-f="button1_mode">
-              <option value="follow" ${p.button1_mode === "follow" ? "selected" : ""}>Follow relay 1 (the default)</option>
-              <option value="detached" ${p.button1_mode === "detached" ? "selected" : ""}>Detached — control a Home Assistant entity instead</option>
-            </select>
-            ${p.button1_mode === "detached" ? `<label style="margin-top:8px">Button 1 toggles</label>
-              <select data-f="button1_entity">${this._entityOptions(p.button1_entity, ["switch", "light", "fan", "scene", "script", "cover", "input_button"])}</select>` : ""}
-          </div>
-        </div>
-        <hr class="thin">
-        <div class="hwrow">
-          <div class="hwlabel"><div class="name" style="font-size:13.5px">Button 2</div>
-            <div class="meta">The right physical button behind the screen.</div></div>
-          <div class="hwfield">
-            <select data-f="button2_mode">
-              <option value="follow" ${p.button2_mode === "follow" ? "selected" : ""}>Follow relay 2 (the default)</option>
-              <option value="detached" ${p.button2_mode === "detached" ? "selected" : ""}>Detached — control a Home Assistant entity instead</option>
-            </select>
-            ${p.button2_mode === "detached" ? `<label style="margin-top:8px">Button 2 toggles</label>
-              <select data-f="button2_entity">${this._entityOptions(p.button2_entity, ["switch", "light", "fan", "scene", "script", "cover", "input_button"])}</select>` : ""}
-          </div>
-        </div>
-        <div class="meta" style="margin-top:10px">Follow = the button works its own relay, like the hardware default. Detached = the button does NOT touch the relay; it toggles the entity you pick. The panel's own relay switches live in Home Assistant already — the app never binds a panel's relay to itself.</div>
-        <div class="btns" style="margin-top:14px">
-          <button class="btn primary" id="hw_save">Save buttons</button>
-        </div>
+      ${mode === "customise" ? `
+      <div class="studio" style="margin-top:12px;align-items:start">
+        ${stage}
+        ${column}
       </div>` : `
-      <div class="card">
-        <div class="meta">This is what the panel will show after Send — the pages, the tiles, the colours and the presses, exactly as compiled. Switch to Customise to edit.</div>
-      </div>`}`;
+      ${stage}
+      <div class="meta" style="text-align:center;margin-top:4px">This is what the panel will show after Send — the pages, the screensaver, the tiles, the colours and the presses, exactly as compiled. Switch to Customise to edit.</div>`}`;
   }
   _lightenHex(hex, amount = 0.22) {
     const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || ""));
@@ -1331,7 +2313,7 @@ class NSPanelCoreApp extends HTMLElement {
       byRoom[p.room_id].push(p);
     }
     return `
-      ${this._top("Rooms", "The rooms organise the panels and the studio.", `${this._data.rooms.length} rooms`)}
+      ${this._top("Rooms", "", "")}
       <div class="card">
         ${this._data.rooms.length === 0 ? `<div class="empty" style="padding:14px 0">No rooms yet — create the first one below.</div>`
           : this._data.rooms.map((r) => {
@@ -1386,8 +2368,7 @@ class NSPanelCoreApp extends HTMLElement {
                 </div>
               </div>
             </div>`).join("")}
-        <div class="card"><div class="meta">The NSPanel Core integration itself updates through the Marketplace — there is no update button here by design.</div></div>`
-      : `<div class="card"><div class="empty">Checking the update channels…</div></div>`}`;
+` : `<div class="card"><div class="empty">Checking the update channels…</div></div>`}`;
   }
   _view_logs() {
     const evs = (this._data.events || []).slice().reverse();
@@ -1412,9 +2393,9 @@ class NSPanelCoreApp extends HTMLElement {
 customElements.define("nspanel-core-ui", NSPanelCoreApp);
 // the element created BEFORE the define ran (HA creates the panel element
 // when the frontend boots, the module loads after): render + boot it now.
-document.querySelectorAll("nspanel-core-ui").forEach((el) => {
-  el._renderShell();
-  el._rendered = true;
-  if (el._hass && !el._unsub) el._boot();
-  el._paint();
-});
+// P522c: the define is GUARDED — the module can be loaded twice in one page
+// (the panel's module URL changes with every app update; HA's scoped
+// registry re-runs it), and a plain define threw "already been used",
+// killing the reload and leaving the tab on the OLD build.
+if (!customElements.get("nspanel-core-ui"))
+  customElements.define("nspanel-core-ui", NSPanelCoreApp);

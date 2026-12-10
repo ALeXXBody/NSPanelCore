@@ -194,6 +194,10 @@ async def ws_save_design(hass, connection, msg):
     except ValueError as err:
         connection.send_error(msg["id"], "bad_design", str(err))
         return
+    except Exception as err:  # P527: the save errors surface to the user, not "unknown"
+        _LOGGER.exception("save_design failed for %s", msg["design"].get("mac"))
+        connection.send_error(msg["id"], "save_failed", str(err) or repr(err))
+        return
     connection.send_result(msg["id"], {"ok": True})
 
 

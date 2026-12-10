@@ -63,6 +63,11 @@ class Panel:
     button2_mode: str = "follow"
     button1_entity: str = ""         # the entity the DETACHED button toggles
     button2_entity: str = ""
+    # P551: the relay's forced position for the DETACHED buttons — the
+    # button never touches the relay, the position holds (the boot too).
+    # P552: binary — a relay has two positions, the default is OFF
+    relay1_pos: str = "off"          # on | off
+    relay2_pos: str = "off"
     ss_timeout: int = 15             # the screensaver activation, seconds; 0 = never
     # P508: the REAL screensaver editor (the 0.4.4 function set, the wire
     # contract from screensaver_parse.cpp): the clock/date styles
@@ -127,6 +132,9 @@ class Panel:
                 setattr(self, key, val)
                 applied.append(key)
             elif key in ("button1_mode", "button2_mode") and val in self._BUTTON_MODES:
+                self.__setattr__(key, val)
+                applied.append(key)
+            elif key in ("relay1_pos", "relay2_pos") and val in ("on", "off"):
                 self.__setattr__(key, val)
                 applied.append(key)
             elif key == "ss_timeout" and isinstance(val, int) and (val == 0 or 5 <= val <= 3600):
