@@ -163,7 +163,16 @@ class NSPanelCoreApp extends HTMLElement {
     });
   }
   _ws(msg) { return this.hass.callWS(msg); }
-  _refresh() { return this._ws({ type: "nspanel_core/get_state" }).then((s) => { this._data = s; this._paint(); }); }
+  _refresh() {
+    return this._ws({ type: "nspanel_core/get_state" }).then((s) => {
+      this._data = s;
+      // P554: the version renders from the backend (the manifest — the one
+      // source a release bumps), never hardcoded
+      const vb = this.querySelector(".ver b");
+      if (vb && s.app_version) vb.textContent = s.app_version;
+      this._paint();
+    });
+  }
 
   _nav(view) {
     this._view = view;
@@ -1097,7 +1106,7 @@ class NSPanelCoreApp extends HTMLElement {
       <div class="brandrow">
         <img src="/nspanel_core_static/logo.png" alt="" draggable="false">
         <b>NSPanel Core</b>
-        <span class="ver">v<b>1.1.0b1</b></span>
+        <span class="ver">v<b>?</b></span>
       </div>
       <div class="app-nav">
         <div class="app-nav-item" data-v="panels">Panels</div>
@@ -1127,6 +1136,11 @@ class NSPanelCoreApp extends HTMLElement {
     const focusSel = focusKey && ae.selectionStart !== undefined ?
       [ae.selectionStart, ae.selectionEnd] : null;
     if (!this._rendered) this._renderShell();
+    // P554: the version renders from the backend (the manifest) — the
+    // shell is static, so set it on every paint
+    const verB = this.querySelector(".ver b");
+    if (verB && this._data && this._data.app_version)
+      verB.textContent = this._data.app_version;
     this.querySelectorAll(".app-nav-item").forEach((x) => {
       x.classList.toggle("active", x.dataset.v === this._view ||
         (x.dataset.v === "panels" && this._view === "detail"));

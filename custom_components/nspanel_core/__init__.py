@@ -13,7 +13,9 @@ is enforced by a test in tests/test_p5xx_rewrite.py.
 """
 from __future__ import annotations
 
+import json
 import logging
+import os
 
 from homeassistant.core import HomeAssistant
 
@@ -36,7 +38,12 @@ async def async_setup_entry(hass: HomeAssistant, entry) -> bool:
 
     app = NSPanelCoreApp(hass)
     hass.data[DOMAIN]["app"] = app
-    hass.data[f"{DOMAIN}_version"] = "1.0.0"
+    # P554: the version lives in ONE place — the manifest (HA's canonical);
+    # every release bumps the manifest only
+    import json as _json
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                           "manifest.json"), encoding="utf-8") as _mf:
+        hass.data[f"{DOMAIN}_version"] = _json.load(_mf).get("version", "?")
 
     await async_setup_ws(hass)
     await async_register_panel(hass)
