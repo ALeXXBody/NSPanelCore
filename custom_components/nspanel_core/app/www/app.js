@@ -2092,7 +2092,7 @@ class NSPanelCoreApp extends HTMLElement {
                     <span style="font-size:10px">none</span>
                   </div>
                   ${photoOpts.map((n) => `<div class="ss-bgthumb ${(this._design.ss_bg && this._design.ss_bg.photo) === n ? "picked" : ""}" data-ssbgp="${esc(n)}" title="${esc(n)}">
-                    <img src="/api/nspanel_core/photos/${n}.jpg" alt="" draggable="false">
+                    <img src="/nspanel_core_photos_local/${n}.jpg" alt="" draggable="false">
                   </div>`).join("")}
                 </div>
                 <hr class="thin">
@@ -2198,7 +2198,7 @@ class NSPanelCoreApp extends HTMLElement {
                 <span style="font-size:10px">none</span>
               </div>
               ${(this._photoNames || []).map((n) => `<div class="ss-bgthumb ${page.photo === n ? "picked" : ""}" data-pagephoto="${esc(n)}" data-pagephotoidx="${this._selPage}" title="${esc(n)}">
-                <img src="/api/nspanel_core/photos/${n}.jpg" alt="" draggable="false">
+                <img src="/nspanel_core_photos_local/${n}.jpg" alt="" draggable="false">
               </div>`).join("")}
             </div>
             ${uploadRow((page.title || page.name || "page").toLowerCase())}

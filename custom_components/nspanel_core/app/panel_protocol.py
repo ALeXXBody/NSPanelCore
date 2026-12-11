@@ -392,5 +392,16 @@ async def async_register_protocol(hass: HomeAssistant) -> None:
     # P555: the gallery's image server — the thumbnails pointed at
     # /nspanel_core_photos/<name>.jpg which nothing served (404s)
     hass.http.register_view(PhotoImageView())
+    # P562: the thumbnails are <img> requests — they carry the browser's
+    # session cookie, never a bearer header, so the authed JSON view 401'd
+    # every thumbnail. The static path accepts the cookie auth.
+    try:
+        from homeassistant.components.http import StaticPathConfig
+        await hass.http.async_register_static_paths([
+            StaticPathConfig("/nspanel_core_photos_local",
+                             _photos_dir(hass), False)])
+        _LOGGER.info("The photos static path registered")
+    except Exception as _err:  # noqa: BLE001
+        _LOGGER.warning("The photos static path failed: %s", _err)
     _LOGGER.info("Cockpit panel protocol registered (%s endpoints)",
                  len(VIEWS))
