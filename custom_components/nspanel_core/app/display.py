@@ -631,6 +631,163 @@ def _place_tiles(tiles: list[dict]) -> list[tuple[int, int, int, int] | None]:
     return out
 
 
+def _popup_comps(gi: int, cap: dict, entity_id: str, friendly: str,
+                 photos_dir: str, corner: str, window_w: int = 480):
+    """P571 PHASE 2: THE POPUP (Rule 1) — the components for ONE complex
+    card, baked HIDDEN into its dash window: press the card -> the app
+    shows them IN PLACE (the firmware's vis command), the dashboard stays.
+    The names: pp{gi}* — never colliding with the dash's b1..b4/t1..t4.
+    Returns (components, controls, values, names)."""
+    pre = f"pp{gi}"
+    comps: list[str] = []
+    controls: dict[int, dict] = {}
+    values: dict[str, str] = {}
+    names: list[str] = []
+    kind = cap.get("kind")
+    label = _iso(str(friendly or entity_id))[:20].replace('"', "").replace("\\", "")
+
+    def hs(cid, x, y, w, h, action=None):
+        comps.append(_ctl_hotspot(cid, x, y, w, h))
+        if action:
+            controls[len(comps) - 1] = action
+
+    def tx(cid, txt, x, y, w, hgt, pco=_CTL_TEXT_CO):
+        comps.append(_ctl_text(cid, txt, x, y, w, hgt, pco=pco, bco=""))
+        values[cid] = cid
+
+    # the popup bg: the cyan border rect + the dark fill (the generated arts)
+    comps.append(_ctl_pic(f"{pre}bg2", _round_rect_png((430, 245), (57, 200, 232),
+                   corner, out_path=os.path.join(photos_dir, f"{pre}_bd.png"))[:-4], 25, 40, 430, 245))
+    comps.append(_ctl_pic(f"{pre}bg", _round_rect_png((422, 237), (15, 21, 32),
+                   corner, out_path=os.path.join(photos_dir, f"{pre}_bf.png"))[:-4], 29, 44, 422, 237))
+    names += [f"{pre}bg2", f"{pre}bg"]
+    # the name text + the ✕ close
+    tx(f"{pre}nm", label, 40, 52, 280, 30)
+    names.append(f"{pre}nm")
+    hs(f"{pre}x", 410, 48, 36, 32, {"__close": True})
+    names.append(f"{pre}x")
+    # the outside strip closes too
+    hs(f"{pre}out", 0, 0, 480, 36, {"__close": True})
+    names.append(f"{pre}out")
+
+    if kind == "light":
+        # the power: the dual-state art
+        comps.append(f'''[[component]]
+name = "{pre}pw"
+type = "dual-state-button"
+sendkey = 3
+txt = "POWER"
+txt_maxl = 10
+x = 40
+y = 92
+w = 170
+h = 76
+pic = "btn_off"
+pic2 = "btn_on"''')
+        controls[len(comps) - 1] = {"service": "light.toggle"}
+        values[f"{pre}pw"] = f"{pre}pw"
+        names.append(f"{pre}pw")
+        if cap.get("dim"):
+            comps.append(_ctl_pic(f"{pre}mnp", "btn_minus", 230, 96, 50, 50))
+            hs(f"{pre}mn", 230, 96, 50, 50, {"service": "light.turn_on",
+                "data": {"brightness_step_pct": -10}})
+            comps.append(_ctl_text(f"{pre}br", "", 290, 96, 60, 50))
+            values[f"{pre}br"] = f"{pre}br"
+            comps.append(_ctl_pic(f"{pre}plp", "btn_plus", 360, 96, 50, 50))
+            hs(f"{pre}pl", 360, 96, 50, 50, {"service": "light.turn_on",
+                "data": {"brightness_step_pct": 10}})
+            names += [f"{pre}mnp", f"{pre}mn", f"{pre}br", f"{pre}plp", f"{pre}pl"]
+        rowy = 200
+        swatches = list(_SWATCHES)
+        if not cap.get("rgb") and cap.get("ct"):
+            swatches = [("sw_warm", {"color_temp": 430}), ("sw_white", {"color_temp": 250})]
+        if cap.get("rgb") or cap.get("ct"):
+            sx = 40
+            for k, (pic, data) in enumerate(swatches):
+                if pic == "sw_warm" and not cap.get("ct"):
+                    data = {"rgb_color": [255, 184, 112]}
+                comps.append(_ctl_pic(f"{pre}s{k}p", pic, sx, rowy, 55, 55))
+                hs(f"{pre}s{k}", sx, rowy, 55, 55, {"service": "light.turn_on", "data": dict(data)})
+                names += [f"{pre}s{k}p", f"{pre}s{k}"]
+                sx += 62
+
+    elif kind == "climate":
+        comps.append(_ctl_pic(f"{pre}mnp", "btn_minus", 40, 92, 60, 60))
+        hs(f"{pre}mn", 40, 92, 60, 60, {"service": "climate.set_temperature",
+            "relative": "temp", "step": -float(cap.get("step") or 0.5),
+            "min": float(cap.get("min") or 7), "max": float(cap.get("max") or 35)})
+        comps.append(_ctl_text(f"{pre}tg", "", 120, 92, 200, 60))
+        values[f"{pre}tg"] = f"{pre}tg"
+        comps.append(_ctl_pic(f"{pre}plp", "btn_plus", 340, 92, 60, 60))
+        hs(f"{pre}pl", 340, 92, 60, 60, {"service": "climate.set_temperature",
+            "relative": "temp", "step": float(cap.get("step") or 0.5),
+            "min": float(cap.get("min") or 7), "max": float(cap.get("max") or 35)})
+        names += [f"{pre}mnp", f"{pre}mn", f"{pre}tg", f"{pre}plp", f"{pre}pl"]
+        mx = 40
+        for k, m in enumerate([x for x in (cap.get("modes") or []) if x != "off"][:3]):
+            comps.append(_ctl_pic(f"{pre}md{k}p", "btn_scenes", mx, 180, 100, 40))
+            comps.append(_ctl_text(f"{pre}md{k}", m.upper(), mx, 186, 100, 28))
+            hs(f"{pre}md{k}h", mx, 180, 100, 40, {"service": "climate.set_hvac_mode",
+                "data": {"hvac_mode": m}})
+            names += [f"{pre}md{k}p", f"{pre}md{k}", f"{pre}md{k}h"]
+            mx += 110
+        comps.append(_ctl_text(f"{pre}cu", "", 40, 60, 200, 26, pco=_CTL_DIM_CO))
+        values[f"{pre}cu"] = f"{pre}cu"
+
+    elif kind == "cover":
+        mx = 40
+        for k, (lbl, act) in enumerate((("OPEN", {"service": "cover.open_cover"}),
+                                        ("STOP", {"service": "cover.stop_cover"}),
+                                        ("CLOSE", {"service": "cover.close_cover"}))):
+            comps.append(_ctl_pic(f"{pre}cv{k}p", "btn_scenes", mx, 92, 120, 44))
+            comps.append(_ctl_text(f"{pre}cv{k}", lbl, mx, 100, 120, 30))
+            hs(f"{pre}cv{k}h", mx, 92, 120, 44, act)
+            names += [f"{pre}cv{k}p", f"{pre}cv{k}", f"{pre}cv{k}h"]
+            mx += 130
+        comps.append(_ctl_text(f"{pre}ps", "", 40, 150, 300, 34))
+        values[f"{pre}ps"] = f"{pre}ps"
+        if cap.get("position"):
+            comps.append(_ctl_pic(f"{pre}mnp", "btn_minus", 100, 196, 50, 50))
+            hs(f"{pre}mn", 100, 196, 50, 50, {"service": "cover.set_cover_position",
+                "relative": "position", "step": -10})
+            comps.append(_ctl_pic(f"{pre}plp", "btn_plus", 330, 196, 50, 50))
+            hs(f"{pre}pl", 330, 196, 50, 50, {"service": "cover.set_cover_position",
+                "relative": "position", "step": 10})
+            names += [f"{pre}mnp", f"{pre}mn", f"{pre}plp", f"{pre}pl"]
+
+    elif kind == "fan":
+        mx = 40
+        for k, (lbl, act) in enumerate((("OFF", {"service": "fan.turn_off"}),
+                                        ("50%", {"service": "fan.turn_on", "data": {"percentage": 50}}),
+                                        ("100%", {"service": "fan.turn_on", "data": {"percentage": 100}}))):
+            comps.append(_ctl_pic(f"{pre}fn{k}p", "btn_scenes", mx, 100, 120, 44))
+            comps.append(_ctl_text(f"{pre}fn{k}", lbl, mx, 108, 120, 30))
+            hs(f"{pre}fn{k}h", mx, 100, 120, 44, act)
+            names += [f"{pre}fn{k}p", f"{pre}fn{k}", f"{pre}fn{k}h"]
+            mx += 130
+        comps.append(_ctl_text(f"{pre}st", "", 40, 160, 300, 34))
+        values[f"{pre}st"] = f"{pre}st"
+
+    return comps, controls, values, names
+
+
+def _popup_registry(design: dict, capabilities: dict) -> dict:
+    """P571 PHASE 2: the popup registry — which windows get which popup
+    comps. Pure: the generator bakes from it and the touch map rebuilds
+    it, so they can never drift. Returns {(window_idx, gi): spec}."""
+    pages = design.get("pages", [])
+    if not pages or not capabilities:
+        return {}
+    out = {}
+    for wi, chunk in enumerate(window_chunks(pages[0].get("tiles", []) or [])):
+        for gi, tile in chunk:
+            cap = capabilities.get(gi)
+            if not cap:
+                continue
+            out[(wi, gi)] = {"gi": gi, "cap": cap, "entity_id": tile.get("entity_id", "")}
+    return out
+
+
 def window_chunks(tiles: list[dict]) -> list[list[tuple[int, dict]]]:
     """P549: the CARRY-AWARE windowing — the tiles flow into the windows of
     4 slots (the 2x2 grid each); a tile that does not fit the current
@@ -1347,8 +1504,8 @@ def generate_project(design: dict, photos: dict, kit: str, out: str,
     # indexes survive for the control-page routing
     windows = window_chunks(pages[0].get("tiles", []) or []) if pages else []
     names = [f"dash_{n + 1}" for n in range(len(windows))]
-    # P550: the control pages for the complex entities (the capabilities
-    # detected at Send) — appended after the dash windows
+    popup_reg = _popup_registry(design, capabilities) if capabilities else {}
+    popups = {}
     ctl_specs = control_specs(design, capabilities)
     page_bg_co = _hex_color(pages[0].get("bg"), "") if pages else ""
     bg_pic0 = "bg_plain"
@@ -1405,6 +1562,10 @@ def generate_project(design: dict, photos: dict, kit: str, out: str,
     marker = '    "scenes",'
     if marker in app_toml and (names or ctl_names):
         app_toml = app_toml.replace(marker, marker + "\n" + lines, 1)
+    for key, pop in popups.items():
+        for nm in pop["names"]:
+            if nm.endswith("bg2") or nm.endswith("bg"):
+                extra_pics.append(nm)
     dedup = []
     for pic in extra_pics:
         if pic and pic not in dedup:
@@ -1453,7 +1614,8 @@ pic = "{bg}"''']
                 tile = dict(tile)
                 tile["_pic"], tile["_pic_on"] = tile_pics[(wi, ti)]
             components.append(_tile_component(ti + 1, tile, x, y, wpx, hpx))
-        # the back hotspot (the last component: the predictable touch id)
+        # the back hotspot (the last of the DASH's components: the
+        # predictable touch id)
         components.append(f'''[[component]]
 name = "back"
 type = "hotspot"
@@ -1462,6 +1624,23 @@ x = 20
 y = 268
 w = 210
 h = 40''')
+        # P571 PHASE 2: THE POPUP (Rule 1) — the hidden popup sets for the
+        # window's complex cards, baked AFTER the back hotspot (the touch
+        # ids continue; the app shows/hides them with the vis commands)
+        if capabilities:
+            for (reg_wi, reg_gi), spec in sorted(popup_reg.items()):
+                if reg_wi != wi:
+                    continue
+                lgi = spec["gi"]
+                friendly = _iso(str(spec["cap"].get("name") or spec["entity_id"]))
+                pcomps, pcontrols, pvalues, pnames = _popup_comps(
+                    lgi, spec["cap"], spec["entity_id"], friendly,
+                    photos_dir, _hex_color(pages[0].get("bg"), "") or "#0d1016")
+                components += pcomps
+                popups[f"pp{lgi}"] = {"names": pnames, "controls": pcontrols,
+                                      "values": pvalues, "gi": lgi,
+                                      "entity_id": spec["entity_id"],
+                                      "capabilities": spec["cap"]}
         toml = "\n\n".join(components) + "\n"
         with open(os.path.join(out, "pages", f"{name}.page.toml"), "w") as f:
             f.write(toml)
