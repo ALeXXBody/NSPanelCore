@@ -69,6 +69,15 @@ async def async_subscribe_panels(hass, app_obj) -> None:
         await mqtt.async_publish(hass, msg.topic, reply, 0, False)
         _LOGGER.info("NSPanel Core: the register_accept sent to %s", ident)
 
+    def _special_md5(hass) -> str:
+        """The md5 of the 0.99.0 bridge build (the migration state marker)."""
+        try:
+            from .panel_protocol import _special_path, _md5_file
+            path = _special_path()
+            return _md5_file(path) if path else ""
+        except Exception:  # noqa: BLE001
+            return ""
+
     async def _maybe_migrate_ota(hass, app_obj, panel, reported_md5: str) -> None:
         """P557: push a Manager-firmware panel onto the migration firmware.
         The panel's own md5 (from its protobuf report) vs the served
@@ -131,6 +140,16 @@ async def async_subscribe_panels(hass, app_obj) -> None:
             if data.get("ip"):
                 panel.ip = str(data["ip"])
             app_obj.push_status(panel, data)
+            # P559: the 0.99.0 SPECIAL state is a bridge, not a home — a
+            # panel reporting the special's md5 moves to the normal build
+            # UNCONDITIONALLY (the md5 contract: never version-hooked, so
+            # 0.99.0 is never mistaken for newer). The other native panels
+            # keep the auto_update gating.
+            if panel.online and data.get("md5_firmware"):
+                reported = str(data["md5_firmware"])
+                special_md5 = _special_md5(hass)
+                if panel.auto_update or (special_md5 and reported == special_md5):
+                    await _maybe_migrate_ota(hass, app_obj, panel, reported)
             return
         # the legacy protobuf report
         try:
