@@ -632,7 +632,8 @@ def _place_tiles(tiles: list[dict]) -> list[tuple[int, int, int, int] | None]:
 
 
 def _popup_comps(gi: int, cap: dict, entity_id: str, friendly: str,
-                 photos_dir: str, corner: str, window_w: int = 480):
+                 photos_dir: str, corner: str, window_w: int = 480,
+                 materialize: bool = True):
     """P571 PHASE 2: THE POPUP (Rule 1) — the components for ONE complex
     card, baked HIDDEN into its dash window: press the card -> the app
     shows them IN PLACE (the firmware's vis command), the dashboard stays.
@@ -655,15 +656,24 @@ def _popup_comps(gi: int, cap: dict, entity_id: str, friendly: str,
         comps.append(_ctl_text(cid, txt, x, y, w, hgt, pco=pco, bco=""))
         values[cid] = cid
 
-    # the popup bg: the cyan border rect + the dark fill (the generated arts)
-    comps.append(_ctl_pic(f"{pre}bg2", _round_rect_png((430, 245), (57, 200, 232),
-                   corner, out_path=os.path.join(photos_dir, f"{pre}_bd.png"))[:-4], 25, 40, 430, 245))
-    comps.append(_ctl_pic(f"{pre}bg", _round_rect_png((422, 237), (15, 21, 32),
-                   corner, out_path=os.path.join(photos_dir, f"{pre}_bf.png"))[:-4], 29, 44, 422, 237))
+    # the popup bg: the cyan border rect + the dark fill (the generated
+    # arts; materialize=False = the map-builder pass — the same counts,
+    # names and controls, no PNG writes)
+    def _art(w_h, col, fname):
+        if not materialize:
+            return fname
+        return _round_rect_png(w_h, col, corner,
+                               out_path=os.path.join(photos_dir, fname))[:-4]
+    comps.append(_ctl_pic(f"{pre}bg2", _art((430, 245), (57, 200, 232),
+                   f"{pre}_bd.png"), 25, 40, 430, 245))
+    comps.append(_ctl_pic(f"{pre}bg", _art((422, 237), (15, 21, 32),
+                   f"{pre}_bf.png"), 29, 44, 422, 237))
     names += [f"{pre}bg2", f"{pre}bg"]
-    # the name text + the ✕ close
+    # the name text + the countdown beside the ✕ + the ✕ close
     tx(f"{pre}nm", label, 40, 52, 280, 30)
     names.append(f"{pre}nm")
+    tx(f"{pre}cd", "", 340, 52, 60, 30)
+    names.append(f"{pre}cd")
     hs(f"{pre}x", 410, 48, 36, 32, {"__close": True})
     names.append(f"{pre}x")
     # the outside strip closes too
@@ -769,6 +779,61 @@ pic2 = "btn_on"''')
         values[f"{pre}st"] = f"{pre}st"
 
     return comps, controls, values, names
+
+
+def popup_specs(design: dict, capabilities: dict) -> list[dict]:
+    """P571 PHASE 3: the popup specs for the touch map — the same
+    _popup_comps the bake runs (materialize=False: no PNG writes), the
+    same sorted order, so the component indices match the baked pages
+    exactly. Returns [{window, gi, pre, n_comps, controls, values,
+    names, entity_id, cap}] in bake order."""
+    pages = design.get("pages", []) or []
+    if not pages or not capabilities:
+        return []
+    out = []
+    for (wi, gi), spec in sorted(_popup_registry(design, capabilities).items()):
+        cap = spec["cap"]
+        friendly = _iso(str(cap.get("name") or spec["entity_id"]))
+        pcomps, pcontrols, pvalues, pnames = _popup_comps(
+            gi, cap, spec["entity_id"], friendly, None, "",
+            materialize=False)
+        out.append({"window": wi, "gi": gi, "pre": f"pp{gi}",
+                    "n_comps": len(pcomps), "controls": pcontrols,
+                    "values": pvalues, "names": pnames,
+                    "entity_id": spec["entity_id"], "cap": cap})
+    return out
+
+
+def popup_value_statements(gi: int, cap: dict, state) -> list[str]:
+    """P571 PHASE 3: the popup's live values as dash statements — the
+    pp{gi}-prefixed objects, ON the dashboard page while the popup is
+    open."""
+    pre = f"pp{gi}"
+    out = []
+    attrs = state.attributes if state else {}
+    st = (state.state if state else "unavailable") or "unavailable"
+    kind = cap.get("kind")
+    if kind == "light":
+        on = st == "on"
+        out.append(f"{pre}pw.val=" + ("1" if on else "0"))
+        bri = attrs.get("brightness")
+        label = "ON" if on else "OFF"
+        pct = f"{round(int(bri) * 100 / 255)}%" if bri is not None else ""
+        out.append(f'{pre}br.txt="{_dash_text(" · ".join(x for x in (label, pct) if x))}"')
+    elif kind == "climate":
+        cur = attrs.get("current_temperature")
+        tgt = attrs.get("temperature")
+        out.append(f'{pre}cu.txt="{_dash_text("NOW " + str(cur) + "°" if cur is not None else "NOW --°")}"')
+        out.append(f'{pre}tg.txt="{_dash_text(str(tgt) + "°" if tgt is not None else "--°")}"')
+    elif kind == "cover":
+        pos = attrs.get("current_position")
+        pos_s = f"{round(float(pos))}" if pos not in (None, "unknown", "unavailable") else "--"
+        out.append(f'{pre}ps.txt="{_dash_text("POSITION " + pos_s + "%")}"')
+    elif kind == "fan":
+        pct = attrs.get("percentage")
+        pct_s = f"{round(float(pct))}%" if pct not in (None, "unknown", "unavailable") else ("OFF" if st != "on" else "ON")
+        out.append(f'{pre}st.txt="{_dash_text(pct_s)}"')
+    return out
 
 
 def _popup_registry(design: dict, capabilities: dict) -> dict:
@@ -1506,7 +1571,8 @@ def generate_project(design: dict, photos: dict, kit: str, out: str,
     names = [f"dash_{n + 1}" for n in range(len(windows))]
     popup_reg = _popup_registry(design, capabilities) if capabilities else {}
     popups = {}
-    ctl_specs = control_specs(design, capabilities)
+    # P571: the ctl pages are GONE — Rule 1: the popup lives on the
+    # dashboard (the popup comps baked into the dash windows above)
     page_bg_co = _hex_color(pages[0].get("bg"), "") if pages else ""
     bg_pic0 = "bg_plain"
 
@@ -1543,24 +1609,11 @@ def generate_project(design: dict, photos: dict, kit: str, out: str,
     # P550: the CONTROL pages — one per complex entity, appended after the
     # dash windows in app.toml (the ids 7 + nWin + k); the touch map and
     # the values mirror what the panel shows
-    photo0 = str(pages[0].get("photo", "") or "") if pages else ""
-    ctl_bg = photo0 if photo0 in (photo_names or []) else (page_pics.get(0, "bg_plain"))
-    ctl_names = []
-    for spec in ctl_specs:
-        cname = spec["name"]
-        ctl_names.append(cname)
-        friendly = str(spec["cap"].get("name") or spec["entity_id"])
-        cpage = control_page(cname, spec["cap"], spec["entity_id"], friendly,
-                             bg_pic=ctl_bg, bg_co=page_bg_co or "#0d1016")
-        with open(os.path.join(out, "pages", cname + ".page.toml"), "w") as f:
-            f.write(cpage["toml"])
-        open(os.path.join(out, "pages", cname + ".nx"), "w").close()
-
     # the app.toml: the pages list + the picture registry
     app_toml = open(os.path.join(kit, "app.toml")).read()
-    lines = "\n".join(f'    "{n}",' for n in names + ctl_names)
+    lines = "\n".join(f'    "{n}",' for n in names)
     marker = '    "scenes",'
-    if marker in app_toml and (names or ctl_names):
+    if marker in app_toml and names:
         app_toml = app_toml.replace(marker, marker + "\n" + lines, 1)
     for key, pop in popups.items():
         for nm in pop["names"]:

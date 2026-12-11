@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from datetime import timedelta
 import logging
 import os
 import shutil
@@ -54,6 +55,9 @@ class DisplayService:
         self.delivered: dict[str, dict] = {}
         self.capabilities: dict[str, dict] = {}  # P550: mac -> {global tile idx: cap}
         self.panel_page: dict[str, int] = {}  # P555: mac -> the last touch's page id
+        # P571 PHASE 3: the open popup per panel + the countdown timers
+        self.open_popup: dict[str, dict] = {}
+        self._countdown_tasks: dict[str, object] = {}
         self._unsub_state = None
         # P570: the DELIVERY PERSISTS — the in-memory delivery died at every
         # restart (an update, a HA restart): the panels' touches, the control
@@ -243,26 +247,31 @@ class DisplayService:
                     comps += 2
             comps += 1  # the back hotspot
             the_map[name] = {"page_id": 7 + wi, "components": [],
-                             "tile_components": tile_components}
-        # P550: the control pages — the ids after the windows; the touch
-        # map = the component index -> the action; the values = the object
-        # names the statements address
-        n_win = len(windows)
-        photo0 = design.get("pages", [{}])[0].get("photo", "") if design.get("pages") else ""
-        bg0 = photo0 or "bg_plain"
-        page_bg_co = (design.get("pages", [{}])[0].get("bg") if design.get("pages") else "") or "#0d1016"
-        for k, spec in enumerate(display.control_specs(design, capabilities)):
-            cap = dict(spec["cap"])
-            friendly = str(cap.get("name") or spec["entity_id"])
-            cpage = display.control_page(spec["name"], cap, spec["entity_id"],
-                                         friendly, bg_pic=bg0, bg_co=page_bg_co)
-            the_map[spec["name"]] = {
-                "page_id": 7 + n_win + k,
-                "controls": {str(idx): a for idx, a in cpage["controls"].items()},
-                "values": cpage["values"],
+                             "tile_components": tile_components,
+                             "_next_comp": comps}
+        # P571 PHASE 3: the POPUPS (Rule 1) — they live ON the dash
+        # windows now: each window's map carries its popup sets with the
+        # component indices continuing after the back hotspot (the same
+        # bake order — popup_specs is the bake's own code, so no drift)
+        for spec in display.popup_specs(design, capabilities):
+            name = page_names[spec["window"]] if spec["window"] < len(page_names) else None
+            if not name or name not in the_map:
+                continue
+            start = the_map[name].get("_next_comp", 0)
+            the_map[name]["popups"] = the_map[name].get("popups") or {}
+            the_map[name]["popups"][spec["pre"]] = {
+                "comp_start": start,
+                "controls": {str(start + li): a
+                             for li, a in spec["controls"].items()},
+                "values": spec["values"],
+                "names": spec["names"],
+                "gi": spec["gi"],
                 "entity_id": spec["entity_id"],
-                "capabilities": cap,
+                "capabilities": dict(spec["cap"]),
             }
+            the_map[name]["_next_comp"] = start + spec["n_comps"]
+        for m in the_map.values():
+            m.pop("_next_comp", None)
         return the_map
 
     async def _publish_cmd(self, panel, payload: str) -> None:
@@ -315,19 +324,18 @@ class DisplayService:
                             self.hass.async_create_task(
                                 self._publish_cmd(panel, json.dumps(
                                     {"command": "dash", "payload": stmt})))
-                # the CONTROL page values — only while the panel sits on
-                # THAT control page (the values refresh at the open too)
-                if cur_name and cur_name.startswith("ctl_"):
-                    gi = next((g for g, t in enumerate(
-                        design.get("pages", [{}])[0].get("tiles", []))
-                        if t.get("entity_id") == entity_id), None)
-                    cap = self.capabilities.get(mac, {}).get(gi)
-                    ctl_of_cap = f"ctl_{gi + 1}" if gi is not None else None
-                    if cap and ctl_of_cap == cur_name:
-                        for stmt in display.ctl_value_statements(cap, new_state):
-                            self.hass.async_create_task(
-                                self._publish_cmd(panel, json.dumps(
-                                    {"command": "dash", "payload": stmt})))
+                # P571 PHASE 3: the POPUP's live values — while a popup
+                # is open and its entity changed, the values refresh in
+                # place (the open check gates the writes: nothing lands
+                # while the popup is closed — the objects are invisible)
+                info = self.open_popup.get(mac)
+                if info and info["entity_id"] == entity_id \
+                        and (page_ids.get(cur_page)) == info["window"]:
+                    for stmt in display.popup_value_statements(
+                            info["gi"], info["cap"], new_state):
+                        self.hass.async_create_task(
+                            self._publish_cmd(panel, json.dumps(
+                                {"command": "dash", "payload": stmt})))
 
         from homeassistant.helpers.event import async_track_state_change_event
         self._unsub_state = async_track_state_change_event(
@@ -421,6 +429,8 @@ class DisplayService:
         self.delivered.pop(mac, None)
         self.capabilities.pop(mac, None)
         self.panel_page.pop(mac, None)
+        self.open_popup.pop(mac, None)
+        self._cancel_countdown(mac)
         self._start_state_listener()
 
     @callback
@@ -472,6 +482,19 @@ class DisplayService:
             windows = display.window_chunks(tiles0)
             if wi >= len(windows):
                 return
+            # P571 PHASE 3: the POPUP's controls live on this page — a
+            # touch on any of them runs the mapped action (the ✕/the
+            # outside strip close, the rest act on the popup's entity)
+            for pop in (m.get("popups") or {}).values():
+                action = pop["controls"].get(str(component))
+                if not action:
+                    continue
+                if action.get("__close"):
+                    self._close_popup(panel, mac)
+                    return
+                self._run_control(panel, pop["entity_id"], action)
+                self._refresh_popup_values(panel, mac)
+                return
             # the component -> the tile
             for ti, (gi, tile) in enumerate(windows[wi]):
                 key = f"b{ti + 1}"
@@ -481,10 +504,11 @@ class DisplayService:
                 if not entity_id:
                     return
                 domain = entity_id.split(".")[0]
-                # P550: the complex entity -> the CONTROL PAGE on the panel
+                # P571 PHASE 3 (Rule 1): the complex entity -> the POPUP
+                # shows IN PLACE on the dashboard — no page navigation
                 cap = self.capabilities.get(mac, {}).get(gi)
                 if cap:
-                    self._open_control_page(panel, mac, name, entity_id, cap)
+                    self._open_popup(panel, mac, name, gi, cap, entity_id)
                     return
                 if domain in ("light", "switch", "fan", "input_boolean", "siren",
                               "humidifier", "water_heater", "valve", "remote",
@@ -545,23 +569,93 @@ class DisplayService:
         self.hass.async_create_task(self.hass.services.async_call(
             domain, svc, {"entity_id": entity_id, **data}, blocking=False))
 
-    def _open_control_page(self, panel, mac: str, source_window: str,
-                           entity_id: str, cap: dict) -> None:
-        """Navigate the panel to the card's control page, then push the
-        fresh values (the statements land AFTER the navigation, so they
-        apply to the new current page)."""
-        gi_caps = self.capabilities.get(mac, {})
-        gi = next((g for g, c in gi_caps.items() if c is cap), None)
-        ctl_name = f"ctl_{gi + 1}" if gi is not None else None
-        if not ctl_name:
+    # P571 PHASE 3: THE POPUP (Rule 1) — press the card -> the popup's
+    # baked components show IN PLACE on the dashboard (the firmware's vis
+    # commands), the fresh values land first, the 15s countdown runs
+    # beside the ✕ and closes it; the state listener refreshes the
+    # values while it is open. No page navigation anywhere.
+    def _open_popup(self, panel, mac: str, window_name: str, gi: int,
+                    cap: dict, entity_id: str) -> None:
+        the_map = self.maps.get(mac) or {}
+        pop = ((the_map.get(window_name) or {}).get("popups") or {}).get(f"pp{gi}")
+        if not pop:
             return
         state = self.hass.states.get(entity_id)
 
-        async def _nav():
+        async def _show():
+            # the values BEFORE the show (they land on the hidden objects,
+            # the vis reveals them already correct)
+            for stmt in display.popup_value_statements(gi, cap, state):
+                await self._publish_cmd(panel, json.dumps(
+                    {"command": "dash", "payload": stmt}))
+            for nm in pop["names"]:
+                await self._publish_cmd(panel, json.dumps(
+                    {"command": "dash", "payload": f"vis {nm},1"}))
+            self.open_popup[mac] = {"window": window_name, "pre": f"pp{gi}",
+                                    "gi": gi, "cap": dict(cap),
+                                    "entity_id": entity_id, "names": pop["names"]}
+            self._start_countdown(panel, mac)
+
+        self._cancel_countdown(mac)
+        self.hass.async_create_task(_show())
+
+    def _start_countdown(self, panel, mac: str, seconds: int = 15) -> None:
+        """The countdown beside the ✕: 15s ... 1s, then the popup closes
+        itself. One delayed callback per second, all cancellable."""
+        from homeassistant.helpers.event import async_call_later
+
+        def _tick(remaining: int):
+            if self.open_popup.get(mac, {}).get("pre") is None:
+                return  # closed early — the chain dies here
+
+            async def _pub():
+                pre = self.open_popup[mac]["pre"]
+                if remaining > 0:
+                    await self._publish_cmd(panel, json.dumps(
+                        {"command": "dash", "payload": f'{pre}cd.txt="{remaining}s"'}))
+                    self._countdown_tasks[mac] = async_call_later(
+                        self.hass, timedelta(seconds=1),
+                        lambda _now: _tick(remaining - 1))
+                else:
+                    await self._close_popup_async(panel, mac)
+
+            self.hass.async_create_task(_pub())
+
+        self._countdown_tasks[mac] = async_call_later(
+            self.hass, timedelta(seconds=1), lambda _now: _tick(seconds - 1))
+
+    def _cancel_countdown(self, mac: str) -> None:
+        task = self._countdown_tasks.pop(mac, None)
+        if task:
+            try:
+                task()
+            except Exception:  # noqa: BLE001
+                pass
+
+    def _close_popup(self, panel, mac: str) -> None:
+        self._cancel_countdown(mac)
+        self.hass.async_create_task(self._close_popup_async(panel, mac))
+
+    async def _close_popup_async(self, panel, mac: str) -> None:
+        self._cancel_countdown(mac)
+        info = self.open_popup.pop(mac, None)
+        if not info:
+            return
+        for nm in info["names"]:
             await self._publish_cmd(panel, json.dumps(
-                {"command": "dash", "payload": f"page {ctl_name}"}))
-            for stmt in display.ctl_value_statements(cap, state):
+                {"command": "dash", "payload": f"vis {nm},0"}))
+
+    def _refresh_popup_values(self, panel, mac: str) -> None:
+        """After a popup control acted — the fresh values land at once."""
+        info = self.open_popup.get(mac)
+        if not info:
+            return
+        state = self.hass.states.get(info["entity_id"])
+
+        async def _vals():
+            for stmt in display.popup_value_statements(
+                    info["gi"], info["cap"], state):
                 await self._publish_cmd(panel, json.dumps(
                     {"command": "dash", "payload": stmt}))
 
-        self.hass.async_create_task(_nav())
+        self.hass.async_create_task(_vals())
