@@ -329,10 +329,25 @@ class PhotoUploadView(HomeAssistantView):
         left = (img.width - target[0]) // 2
         top = (img.height - target[1]) // 2
         img = img.crop((left, top, left + target[0], top + target[1]))
-        name = _re.sub(r"[^a-z0-9_]+", "_",
-                       (name_field or "photo").lower()).strip("_")[:32] or "photo"
+        # P574: the name comes from the FILE (the user's own filename),
+        # not from the picker — the picker's fixed per-page name made every
+        # upload overwrite the one file ("i can upload only 1 picture",
+        # "the same picture for all the panels": every page titled Home
+        # referenced the single home.jpg). Uniquified on collision: a NEW
+        # file never destroys an existing picture.
+        raw_name = part_file.filename or ""
+        base = _re.sub(r"[^a-z0-9_]+", "_", raw_name.rsplit(".", 1)[0].lower()).strip("_")[:24]
+        if not base:
+            base = _re.sub(r"[^a-z0-9_]+", "_", (name_field or "photo").lower()).strip("_")[:24] or "photo"
         photos = _photos_dir(hass)
         os.makedirs(photos, exist_ok=True)
+        name, k = base, 1
+        while os.path.isfile(os.path.join(photos, name + ".jpg")):
+            k += 1
+            cand = f"{base}_{k}"[:32]
+            if not os.path.isfile(os.path.join(photos, cand + ".jpg")):
+                name = cand
+                break
         img.save(os.path.join(photos, name + ".jpg"), "JPEG", quality=88)
         _LOGGER.info("Studio photo uploaded: %s (%d bytes)", name, len(raw))
         return web.json_response({"ok": True, "name": name})

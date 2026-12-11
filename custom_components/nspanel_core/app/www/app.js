@@ -2016,11 +2016,11 @@ class NSPanelCoreApp extends HTMLElement {
     // the stage: the EXACT generator geometry (480x320, the 2x2 slots)
     let pageBg;
     if (page && page.photo) {
-      // P572: the dash preview renders the page's background PHOTO — the
-      // compile bakes it onto the panel; the stage never did (solid
-      // colour only). The colour underneath shows until the blob lands.
+      // P574: url() REQUIRED — the bare blob URL is invalid CSS and the
+      // stage rendered nothing ("the image still not showing in the
+      // panel"); the colour underneath shows until the blob lands.
       const pu = this._photoUrl(page.photo);
-      pageBg = pu ? `${pu} center/cover no-repeat` : (page.bg || "#0f1921");
+      pageBg = pu ? `url(${pu}) center/cover no-repeat` : (page.bg || "#0f1921");
     } else {
       pageBg = page && page.bg ? page.bg : "#0f1921";
     }
