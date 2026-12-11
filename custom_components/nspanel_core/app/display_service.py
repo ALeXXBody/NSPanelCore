@@ -55,6 +55,12 @@ class DisplayService:
         self.capabilities: dict[str, dict] = {}  # P550: mac -> {global tile idx: cap}
         self.panel_page: dict[str, int] = {}  # P555: mac -> the last touch's page id
         self._unsub_state = None
+        # P570: the DELIVERY PERSISTS — the in-memory delivery died at every
+        # restart (an update, a HA restart): the panels' touches, the control
+        # pages and the mirroring were dead until the user remembered Send
+        from homeassistant.helpers.storage import Store
+        from ..const import DOMAIN
+        self._delivery_store = Store(self.hass, 1, DOMAIN + "_delivery")
 
     # -- P550: the entity capabilities ------------------------------------
 
@@ -145,6 +151,19 @@ class DisplayService:
         self.page_ids[mac] = [m["page_id"] for m in self.maps[mac].values()
                               if "controls" not in m]
         self.delivered[mac] = design
+        # P570: the delivery persists — the restart restores it
+        import json as _j
+
+        async def _persist_delivery():
+            await self._delivery_store.async_save({"deliveries": {
+                m: {"design": dsn, "maps": mps, "page_ids": pids, "capabilities": cps}
+                for m, (dsn, mps, pids, cps) in {
+                    k: (v.get("design"), self.maps.get(k), self.page_ids.get(k),
+                        self.capabilities.get(k))
+                    for k, v in self.delivered.items()
+                }.items()
+            }})
+        self.hass.async_create_task(_persist_delivery())
 
         # the touch routing against the DELIVERED design
         self._start_state_listener()
@@ -365,6 +384,26 @@ class DisplayService:
         self._start_state_listener()
 
     # -- the touch routing: the panel presses -> the entity services ------
+
+    async def restore(self) -> None:
+        """P570: the delivery restores at the boot — the panels' touches,
+        the control pages and the mirroring survive every app restart
+        without the user remembering Send."""
+        try:
+            raw = await self._delivery_store.async_load()
+        except Exception:  # noqa: BLE001
+            raw = None
+        if not raw:
+            return
+        for mac, d in (raw.get("deliveries") or {}).items():
+            self.delivered[mac] = d.get("design")
+            self.maps[mac] = d.get("maps") or {}
+            self.page_ids[mac] = d.get("page_ids") or []
+            self.capabilities[mac] = d.get("capabilities") or {}
+        _LOGGER.info("The delivery restored for %s panel(s) — the touches "
+                     "and the mirroring are live without a new Send",
+                     len(self.delivered))
+        self._start_state_listener()
 
     def stop(self) -> None:
         """P555: the reload-safe unsubscribe (the leak doubled the mirroring)."""

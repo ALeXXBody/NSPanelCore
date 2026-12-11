@@ -83,6 +83,9 @@ class NSPanelCoreApp:
         await self.discovery.start()
         # P507: the relay bindings + the design mirrors live from the boot —
         # not only after a send or a settings change
+        # P570: the delivery restores first — the touches, the control pages
+        # and the mirroring survive every restart without a new Send
+        await self.display_service.restore()
         self.display_service._start_state_listener()
         # P551: the button modes + the relay positions push at the boot —
         # the panel knows its detached buttons before the first press
