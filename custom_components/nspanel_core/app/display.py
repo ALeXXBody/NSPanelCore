@@ -1383,6 +1383,106 @@ def _bake_screensaver(project: str, design: dict, engine_dir: str | None = None)
                 if n.startswith(("cur", "w", "fDay", "fMM"))],
                g, "bco")
 
+    # P577 (the user: "graphics in screensaver should have transparent
+    # background"): over a PHOTO the texts with NO explicit box colour go
+    # TRANSPARENT — sta 3, the Editor's "no background": the photo shows
+    # through behind every text. The explicit ss_boxes stay solid (the
+    # user's choice). Without a photo the boxes behave exactly as before.
+    if bg.get("photo"):
+        _sta_names: set[str] = set()
+        for g in SS_BOX_KEYS_P527:
+            if boxes.get(g):
+                continue
+            _sta_names.update(SS_BOX_GROUPS_P527.get(g, []))
+        for name in sorted(_sta_names):
+            b = by_name.get(name)
+            if not b or not any(ln.strip().startswith('type = "text"')
+                                for ln in b["lines"]):
+                continue
+            # sta 3 is REFUSED on the NX4832F035 (the Editor: "Out of
+            # range") — the Editor's crop trick instead: sta 0 = the part
+            # of the picture picc under the text = the photo's own pixels,
+            # indistinguishable from transparency
+            if any(ln.strip().startswith("sta") for ln in b["lines"]):
+                b["lines"] = ["sta = 0" if ln.strip().startswith("sta")
+                              else ln for ln in b["lines"]]
+            else:
+                b["lines"].append("sta = 0")
+            if not any(ln.strip().startswith("picc") for ln in b["lines"]):
+                b["lines"].append(f'picc = "{bg.get("photo")}"')
+
+        # P577: the weather glyph arts — the kit's are RGB with the dark
+        # background baked in (13,16,22); over a photo they would draw as
+        # dark squares. The F-series screen stores pictures RAW (no alpha:
+        # nxwright's screen_copy — the transparent pixels would blend
+        # against WHITE), so the honest fix bakes the PHOTO'S OWN PIXELS
+        # under each glyph: every picture comp gets a photo-backed art
+        # (wxb_<comp>) = the photo's crop at the comp's box + the kit art
+        # keyed over it. The firmware's glyph swap is VIS-only (it never
+        # writes pic=), so the per-comp names are safe. No alpha anywhere:
+        # the result is pixel-identical transparency on any screen.
+        photo_path = os.path.join(project, "pictures", str(bg.get("photo")) + ".jpg")
+        if os.path.isfile(photo_path):
+            from PIL import Image as _Img
+            photo = _Img.open(photo_path).convert("RGB")
+            _key = (13, 16, 22)
+
+            def _keyed(art):
+                """The kit art with its dark background keyed to alpha."""
+                im = art.convert("RGBA")
+                pxl = im.load()
+                for yy in range(im.height):
+                    for xx in range(im.width):
+                        r, gg, b, _a = pxl[xx, yy]
+                        d = max(abs(r - _key[0]), abs(gg - _key[1]),
+                                abs(b - _key[2]))
+                        if d <= 10:
+                            a2 = 0
+                        elif d >= 48:
+                            a2 = 255
+                        else:
+                            a2 = (d - 10) * 255 // 38
+                        pxl[xx, yy] = (r, gg, b, a2)
+                return im
+
+            new_pics = []
+            for b in blocks:
+                if not any(ln.strip().startswith('type = "picture"')
+                           for ln in b["lines"]):
+                    continue
+                nm = b.get("name", "")
+                if nm == "bg" or nm.startswith("cust"):
+                    continue  # the bg IS the photo; the customs own theirs
+                def _attr(key):
+                    for ln in b["lines"]:
+                        s = ln.strip()
+                        if s.startswith(key + " ="):
+                            v = s.split("=", 1)[1].strip().strip('"')
+                            return int(v) if v.lstrip("-").isdigit() else v
+                    return None
+                pic_name, x, y, w, h = (_attr("pic"), _attr("x"), _attr("y"),
+                                        _attr("w"), _attr("h"))
+                art_path = os.path.join(project, "pictures", str(pic_name) + ".png")
+                if not pic_name or not os.path.isfile(art_path) \
+                        or None in (x, y, w, h) or w <= 0 or h <= 0:
+                    continue
+                art = _Img.open(art_path)
+                if art.size != (w, h):
+                    art = art.resize((w, h))
+                crop = photo.crop((max(0, min(x, SS_PAGE_W - 1)),
+                                   max(0, min(y, SS_PAGE_H - 1)),
+                                   max(1, min(x + w, SS_PAGE_W)),
+                                   max(1, min(y + h, SS_PAGE_H)))).resize((w, h))
+                crop.paste(_keyed(art), (0, 0), _keyed(art))
+                out_name = f"wxb_{nm}"
+                crop.save(os.path.join(project, "pictures", out_name + ".png"), "PNG")
+                b["lines"] = [f'pic = "{out_name}"'
+                              if ln.strip().startswith("pic") else ln
+                              for ln in b["lines"]]
+                new_pics.append(out_name)
+            if new_pics:
+                _register_pictures(project, new_pics)
+
     # P526: the CUSTOM elements — the free text and the emoji (the user:
     # "from screensaver menu to be able to add custom text, customisable,
     # and emoji"). The text compiles with ITS OWN generated font (any px,
@@ -1403,21 +1503,46 @@ def _bake_screensaver(project: str, design: dict, engine_dir: str | None = None)
                                       "www", "emoji", "NotoColorEmoji.ttf")
             if os.path.isfile(efont_path):
                 try:
+                    # P577: with a photo and no explicit box the emoji
+                    # compiles over THE PHOTO'S OWN PIXELS (the crop at
+                    # the emoji's box) — no alpha: the F-series stores
+                    # pictures raw, the transparent pixels would blend
+                    # against white on it
+                    _transparent_box = bool(bg.get("photo") and
+                                            not _hex_color(item.get("box"), ""))
+                    photo_path = os.path.join(project, "pictures",
+                                              str(bg.get("photo")) + ".jpg")
                     box_col = _hex_color(item.get("box"), "") or                               (_hex_color(bg.get("color"), "") if not bg.get("photo") else "#0d1016")                               or "#0d1016"
                     strike = 109
                     efont = ImageFont.truetype(efont_path, strike)
-                    canvas = Image.new("RGB", (strike + 20, strike + 20), box_col)
-                    d = ImageDraw.Draw(canvas)
-                    d.text((canvas.width // 2, canvas.height // 2),
-                           str(item.get("emoji", "😀")), font=efont,
-                           embedded_color=True, anchor="mm")
-                    canvas = canvas.resize((px + 8, px + 8))
-                    fname = _solid_png(canvas.size, box_col,
-                                       os.path.join(project, "pictures", f"{name}.png"))
-                    # the emoji over it
-                    pic = Image.open(os.path.join(project, "pictures", fname))
-                    pic.paste(canvas, (0, 0))
-                    pic.save(os.path.join(project, "pictures", fname), "PNG")
+                    _side = px + 8
+                    if _transparent_box and os.path.isfile(photo_path):
+                        # the emoji font is a bitmap-strike font (only the
+                        # 109px strike) — draw on a transparent canvas at
+                        # 109, scale to the box, then paste over THE
+                        # PHOTO'S OWN PIXELS: no alpha in the result file,
+                        # the F-series shows it right
+                        ink = Image.new("RGBA", (strike + 20, strike + 20), (0, 0, 0, 0))
+                        d = ImageDraw.Draw(ink)
+                        d.text((ink.width // 2, ink.height // 2),
+                               str(item.get("emoji", "😀")), font=efont,
+                               embedded_color=True, anchor="mm")
+                        ink = ink.resize((_side, _side))
+                        canvas = Image.open(photo_path).convert("RGB").crop(
+                            (max(0, min(pos["x"], SS_PAGE_W - _side)),
+                             max(0, min(pos["y"], SS_PAGE_H - _side)),
+                             max(_side, min(pos["x"] + _side, SS_PAGE_W)),
+                             max(_side, min(pos["y"] + _side, SS_PAGE_H)))
+                        ).resize((_side, _side))
+                        canvas.paste(ink, (0, 0), ink)
+                    else:
+                        canvas = Image.new("RGB", (_side, _side), box_col)
+                        d = ImageDraw.Draw(canvas)
+                        d.text((canvas.width // 2, canvas.height // 2),
+                               str(item.get("emoji", "😀")), font=efont,
+                               embedded_color=True, anchor="mm")
+                    fname = name + ".png"
+                    canvas.save(os.path.join(project, "pictures", fname), "PNG")
                     blocks.append({"name": name, "lines": [
                         f'name = "{name}"', 'type = "picture"',
                         f'pic = "{fname[:-4]}"',
@@ -1449,14 +1574,24 @@ def _bake_screensaver(project: str, design: dict, engine_dir: str | None = None)
         bw = min(w, SS_PAGE_W)
         bh = ink_bot - ink_top + 1
         color = _hex_color(item.get("color"), "#c8cbce")
-        box_col = _hex_color(item.get("box"), "") or                   (_hex_color(bg.get("color"), "") if not bg.get("photo") else "") or "#0d1016"
+        # P577: with a photo and no explicit box the custom text goes
+        # TRANSPARENT (sta 3) — the photo shows through, like the kit texts
+        _transparent_box = bool(bg.get("photo") and
+                                not _hex_color(item.get("box"), ""))
+        box_col = _hex_color(item.get("box"), "") or                   (_hex_color(bg.get("color"), "") if not bg.get("photo") else "#0d1016")
         x = max(0, min(pos["x"], SS_PAGE_W - bw))
         y = max(0, min(pos["y"], SS_PAGE_H - bh))
-        blocks.append({"name": name, "lines": [
+        lines = [
             f'name = "{name}"', 'type = "text"', f'font = "{fname}"',
             f'x = {x}', f'y = {y + ink_top}', f'w = {bw}', f'h = {bh}',
             f'pco = "{color}"', f'bco = "{box_col}"',
-            'xcen = 0', f'txt = "{text.replace(chr(34), "")}"']})
+            'xcen = 0', f'txt = "{text.replace(chr(34), "")}"']
+        if _transparent_box:
+            # sta 3 is refused on the screen — the crop trick (sta 0 +
+            # picc = the photo)
+            lines.append('sta = 0')
+            lines.append(f'picc = "{bg.get("photo")}"')
+        blocks.append({"name": name, "lines": lines})
 
     # P522b: THE BOXES HUG THE TEXT — every text comp's w/h = the EXACT
     # drawn extents of its longest realistic string in its own compiled

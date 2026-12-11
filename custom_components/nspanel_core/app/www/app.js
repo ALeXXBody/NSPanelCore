@@ -450,7 +450,8 @@ class NSPanelCoreApp extends HTMLElement {
     const boxes = this._design.ss_boxes || {};
     const bg = this._design.ss_bg || {};
     const hidden = this._design.ss_hidden || {};
-    const boxCol = (g) => boxes[g] || (!bg.photo && bg.color) || "#0d1016";
+    const boxCol = (g) => boxes[g] || (!bg.photo && bg.color) ||
+      (bg.photo ? "transparent" : "#0d1016");
     const SZ = this._design.ss_sizes || {};
     const PX = { small: 24, medium: 32, large: 48, xlarge: 64 };
     const DPX = { small: 24, medium: 32, large: 48 };
@@ -511,7 +512,7 @@ class NSPanelCoreApp extends HTMLElement {
         out.push(el(g, `<span class="ss-txt">${esc(it.text || "Text")}</span>`, {
           px: it.px || 24,
           css: `color:${it.color || "#c8cbce"};` +
-               `background:${it.box || (!bg.photo && bg.color) || "#0d1016"};` +
+               `background:${it.box || (!bg.photo && bg.color) || (bg.photo ? "transparent" : "#0d1016")};` +
                `font-weight:${it.bold ? 700 : 400};`,
           hidden: false }));
       }
