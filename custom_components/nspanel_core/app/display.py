@@ -1388,7 +1388,12 @@ def _bake_screensaver(project: str, design: dict, engine_dir: str | None = None)
     # TRANSPARENT — sta 3, the Editor's "no background": the photo shows
     # through behind every text. The explicit ss_boxes stay solid (the
     # user's choice). Without a photo the boxes behave exactly as before.
-    if bg.get("photo"):
+    # P578: the gate — the photo must have LANDED in the project (a stale
+    # design photo name — the live box's "images" — never copied: the
+    # ungated picc killed the compile: "no picture is named images")
+    _ss_photo_landed = bool(bg.get("photo")) and os.path.isfile(
+        os.path.join(project, "pictures", str(bg.get("photo")) + ".jpg"))
+    if _ss_photo_landed:
         _sta_names: set[str] = set()
         for g in SS_BOX_KEYS_P527:
             if boxes.get(g):

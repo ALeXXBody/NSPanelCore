@@ -691,6 +691,16 @@ class NSPanelCoreApp extends HTMLElement {
       ? `url(${ssPu}) center/cover no-repeat`
       : (ssBg.color || "#0d1016");
     const p = this._data.panels.find((x) => x.mac === this._designMac) || {};
+    // P578: these fields live on the PANEL record (the firmware's
+    // screensaver payload consumes them) — the in-memory writes alone
+    // were LOST at the next refresh and the editor REVERTED the user's
+    // changes ("changing text size, colour and bold and click save it
+    // reverts"). The debounced set_panel persists them.
+    const pf = {};
+    const pset = (f) => {
+      const v = val(f);
+      if (v !== undefined) { p[f] = v; pf[f] = v; }
+    };
     const val = (f) => {
       let el = this.querySelector(`[data-ss="${f}"]`);
       if (!el) {
@@ -700,18 +710,25 @@ class NSPanelCoreApp extends HTMLElement {
         if (elKey) el = this.querySelector(`[data-ssshow="${elKey}"]`);
       }
       return el ? (el.type === "checkbox" ? el.checked : el.value) : undefined; };
-    if (val("clock_color") !== undefined) p.clock_color = val("clock_color");
-    if (val("clock_size")) p.clock_size = val("clock_size");
-    if (val("clock_bold") !== undefined) p.clock_bold = val("clock_bold");
-    if (val("clock_hidden") !== undefined) p.clock_hidden = val("clock_hidden");
-    if (val("date_color") !== undefined) p.date_color = val("date_color");
-    if (val("date_size")) p.date_size = val("date_size");
-    if (val("date_bold") !== undefined) p.date_bold = val("date_bold");
-    if (val("date_hidden") !== undefined) p.date_hidden = val("date_hidden");
-    if (val("show_weather") !== undefined) p.show_weather = val("show_weather");
-    if (val("ss_outside_temp") !== undefined) p.ss_outside_temp = val("ss_outside_temp");
-    if (val("ss_room_temp") !== undefined) p.ss_room_temp = val("ss_room_temp");
-    if (val("ss_forecast") !== undefined) p.ss_forecast = val("ss_forecast");
+    pset("clock_color");
+    pset("clock_size");
+    pset("clock_bold");
+    pset("clock_hidden");
+    pset("date_color");
+    pset("date_size");
+    pset("date_bold");
+    pset("date_hidden");
+    pset("show_weather");
+    pset("ss_outside_temp");
+    pset("ss_room_temp");
+    pset("ss_forecast");
+    if (Object.keys(pf).length && this._designMac) {
+      clearTimeout(this._pfTimer);
+      this._pfTimer = setTimeout(() => {
+        if (this._view === "studio" && this._designMac)
+          this._savePanelFields(this._designMac, pf, true);
+      }, 900);
+    }
     const bgc = this.querySelector("[data-ssbgc]");
     if (bgc) { this._design.ss_bg = this._design.ss_bg || {};
       if (!this._design.ss_bg.photo) this._design.ss_bg.color = bgc.value; }
