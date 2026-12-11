@@ -2264,7 +2264,7 @@ class NSPanelCoreApp extends HTMLElement {
             ${p[f + "_mode"] === "detached" ? `
               ${p[f + "_entity"] ? `<div class="meta" style="margin-bottom:6px;color:var(--txt2)">Bound: ${esc((this._hass.states[p[f + "_entity"]] || {}).attributes?.friendly_name || p[f + "_entity"])}</div>` : ""}
               <label>Button ${n} toggles — search for entities</label>
-              <input type="text" data-btnsearch placeholder="Search for entities" value="${esc(this._btnSearchQ || "")}">
+              <input type="text" data-btnsearch placeholder="Search for entities" value="${esc(this._btnSearchQ || (this._hass.states[p[f + "_entity"]] || {}).attributes?.friendly_name || p[f + "_entity"] || "")}">
               <div class="entlist" style="margin-top:8px">
                 ${this._entities(this._btnSearchQ || "").map((e) => `
                   <div class="ent" data-btnbind="${e.entity_id}" title="Use this for the button">
