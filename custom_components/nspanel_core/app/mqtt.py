@@ -225,8 +225,12 @@ async def async_subscribe_panels(hass, app_obj) -> None:
                                      data.get("component", -1),
                                      data.get("event", -1))
 
-    unsub_touch = await mqtt.async_subscribe(
-        hass, "nspanel/+/touch", _on_touch, 0)
+    unsub_touch = None
+    try:
+        unsub_touch = await mqtt.async_subscribe(
+            hass, "nspanel/+/touch", _on_touch, 0)
+    except HomeAssistantError as _err:  # noqa: BLE001 — the broker dropped mid-boot
+        _LOGGER.warning("NSPanel Core: the touch subscription failed: %s", _err)
 
     async def _on_button(msg):
         """P507: the physical button event {"button":N,"event":"press"} —
@@ -266,11 +270,15 @@ async def async_subscribe_panels(hass, app_obj) -> None:
         hass.async_create_task(hass.services.async_call(
             domain, service, {"entity_id": entity_id}, blocking=False))
 
-    unsub_button = await mqtt.async_subscribe(hass, "nspanel/+/button", _on_button, 0)
-    app_obj.unsubs.extend([unsub_button])
-    # P513: the relay entities (the 0.4.4 manager's function) at the boot
-    await async_publish_discovery_all(hass, app_obj)
-    app_obj.unsubs.extend([unsub_status, unsub_log, unsub_cmd, unsub_touch])
+    unsub_button = None
+    try:
+        unsub_button = await mqtt.async_subscribe(hass, "nspanel/+/button", _on_button, 0)
+        # P513: the relay entities (the 0.4.4 manager's function) at the boot
+        await async_publish_discovery_all(hass, app_obj)
+    except HomeAssistantError as _err:  # noqa: BLE001 — the broker dropped mid-boot
+        _LOGGER.warning("NSPanel Core: the broker dropped during the setup — "
+                        "the panel flows wait for the next restart: %s", _err)
+    app_obj.unsubs.extend([u for u in (unsub_status, unsub_log, unsub_cmd, unsub_touch, unsub_button) if u])
 
 
 async def publish_panel_entities(hass, panel, remove: bool = False) -> None:

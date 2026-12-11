@@ -257,7 +257,11 @@ class AppStore:
         for orr in data.get("rooms", []):
             self.config.rooms.append(Room(id=int(orr.get("id", 0)),
                                           name=str(orr.get("name", ""))))
-        used = [p.id for p in self.config.panels] + [r.id for r in self.config.rooms]
+        used = [r.id for r in self.config.rooms]
+        # P560: the rewrite's Panel has NO numeric id (the mac is the
+        # identity) — the old-manager panels carried one and this computed
+        # [p.id ...] and CRASHED, killing async_start: a 0.4.4 user's app
+        # was dead on arrival, nothing registered
         self.config.next_id = (max(used) + 1) if used else 1
         await self.async_save()
         _LOGGER.info("Migrated %s panels and %s rooms from the old app",
