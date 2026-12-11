@@ -1327,9 +1327,11 @@ class NSPanelCoreApp extends HTMLElement {
       el.addEventListener("click", () => {
         this._selTile = parseInt(el.dataset.seltile, 10);
         this._selBtn = 0; this._tileSearchQ = "";
-        // P514: the press = the panel's touch in BOTH modes; the Customise
-        // also opens the tile's editor
-        if (el.dataset.tileentity) this._tilePress(el.dataset.tileentity);
+        // P579 (the user): the interaction is PREVIEW-ONLY — in Customise
+        // the press must NOT control the entity (it did: P514's "both
+        // modes"); the Customise press just opens the tile's editor
+        if (this._studioMode === "preview" && el.dataset.tileentity)
+          this._tilePress(el.dataset.tileentity);
         this._paint();
       });
     });
