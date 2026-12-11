@@ -3,6 +3,10 @@ def test_the_044_migration_carries_the_panels(tmp_path, monkeypatch):
     used to crash on Panel.id (the rewrite's Panel has no numeric id) and
     the app was dead on arrival: nothing registered."""
     import asyncio
+    import sys
+    from pathlib import Path as _P
+    REPO = _P(__file__).resolve().parent.parent
+    sys.path.insert(0, str(REPO / "custom_components"))
     from nspanel_core.app.store import AppStore
     from nspanel_core.app.hub import NSPanelCoreApp, AppConfig
 
@@ -30,8 +34,12 @@ def test_the_044_migration_carries_the_panels(tmp_path, monkeypatch):
     monkeypatch.setattr(storage, "Store", FakeStore)
 
     class FakeHass:
+        data = {}
         class config:
-            pass
+            config_dir = "."  # the store paths resolve under it
+            @staticmethod
+            def path(*parts):
+                return "/".join(parts)
         @staticmethod
         def async_create_task(coro):
             coro.close()
