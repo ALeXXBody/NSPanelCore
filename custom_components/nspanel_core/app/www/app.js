@@ -2259,6 +2259,7 @@ class NSPanelCoreApp extends HTMLElement {
               <option value="detached" ${p[f + "_mode"] === "detached" ? "selected" : ""}>Detached — control a Home Assistant entity instead</option>
             </select>
             ${p[f + "_mode"] === "detached" ? `
+              ${p[f + "_entity"] ? `<div class="meta" style="margin-bottom:6px;color:var(--txt2)">Bound: ${esc((this._hass.states[p[f + "_entity"]] || {}).attributes?.friendly_name || p[f + "_entity"])}</div>` : ""}
               <label>Button ${n} toggles — search for entities</label>
               <input type="text" data-btnsearch placeholder="Search for entities" value="${esc(this._btnSearchQ || "")}">
               <div class="entlist" style="margin-top:8px">
