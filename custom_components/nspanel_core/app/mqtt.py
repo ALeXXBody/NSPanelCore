@@ -201,12 +201,21 @@ async def async_subscribe_panels(hass, app_obj) -> None:
             return
         domain = entity_id.split(".")[0]
         # P511: the press = TOGGLE (the 0.4.4 semantics)
-        if domain in ("light", "switch", "fan"):
+        # P566: the wider toggleable set — the user's input_boolean et al
+        if domain in ("light", "switch", "fan", "input_boolean", "siren",
+                      "humidifier", "water_heater", "valve", "remote"):
             service = "toggle"
         elif domain in ("scene", "script"):
             service = "turn_on"
         elif domain == "input_button":
             service = "press"
+        elif domain == "media_player":
+            service = "toggle"
+        elif domain == "lock":
+            st2 = hass.states.get(entity_id)
+            service = "unlock" if st2 and st2.state == "locked" else "lock"
+        elif domain == "vacuum":
+            service = "toggle"
         elif domain == "cover":
             st = hass.states.get(entity_id)
             service = "close_cover" if st and st.state == "open" else "open_cover"

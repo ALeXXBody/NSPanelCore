@@ -447,11 +447,19 @@ class DisplayService:
                 if cap:
                     self._open_control_page(panel, mac, name, entity_id, cap)
                     return
-                if domain in ("light", "switch", "fan"):
+                if domain in ("light", "switch", "fan", "input_boolean", "siren",
+                              "humidifier", "water_heater", "valve", "remote",
+                              "media_player", "vacuum"):
                     # P511: the press = TOGGLE (the 0.4.4 semantics — the
                     # state-read-then-set raced the rapid presses)
                     self.hass.async_create_task(self.hass.services.async_call(
                         domain, "toggle", {"entity_id": entity_id}, blocking=False))
+                    return
+                if domain == "lock":
+                    st2 = self.hass.states.get(entity_id)
+                    service = "unlock" if st2 and st2.state == "locked" else "lock"
+                    self.hass.async_create_task(self.hass.services.async_call(
+                        domain, service, {"entity_id": entity_id}, blocking=False))
                     return
                 if domain in ("scene", "script"):
                     self.hass.async_create_task(self.hass.services.async_call(

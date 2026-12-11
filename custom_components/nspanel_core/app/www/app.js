@@ -294,7 +294,13 @@ class NSPanelCoreApp extends HTMLElement {
     if (!q) return out;
     for (const eid in states) {
       const domain = eid.split(".")[0];
-      if (!["light", "switch", "climate", "cover", "scene", "script", "sensor", "fan"].includes(domain)) continue;
+      // P566: the bindable domains — the user's entities were filtered to
+      // eight domains (an input_boolean/media_player/lock never appeared in
+      // the search); the panel can toggle or show anything with a state
+      if (!["light", "switch", "climate", "cover", "scene", "script", "sensor", "fan",
+            "input_boolean", "media_player", "lock", "remote", "humidifier",
+            "water_heater", "siren", "valve", "vacuum", "binary_sensor",
+            "input_number", "number", "counter", "text", "datetime"].includes(domain)) continue;
       const st = states[eid];
       const name = st.attributes && st.attributes.friendly_name ? st.attributes.friendly_name : eid;
       if (!eid.toLowerCase().includes(q) && !name.toLowerCase().includes(q)) continue;
