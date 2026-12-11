@@ -677,6 +677,18 @@ class NSPanelCoreApp extends HTMLElement {
     // keep focus); the geometry only changes via the drag
     const page = this.querySelector("#ss_page");
     if (!page) return;
+    // P575: THE PICK CLOBBER — the block below read the FIRST
+    // [data-ssbgp] element's .value and wrote it back into the design.
+    // With the P531 thumbnails the first element is the "none" DIV whose
+    // .value is undefined: the user's pick (set by the click handler)
+    // was WIPED on every preview update and the picture never appeared.
+    // The thumbnails' handler owns the assignment; this function only
+    // mirrors the CURRENT design into the preview.
+    const ssBg = this._design.ss_bg || {};
+    const ssPu = ssBg.photo ? this._photoUrl(ssBg.photo) : "";
+    page.style.background = ssPu
+      ? `url(${ssPu}) center/cover no-repeat`
+      : (ssBg.color || "#0d1016");
     const p = this._data.panels.find((x) => x.mac === this._designMac) || {};
     const val = (f) => {
       let el = this.querySelector(`[data-ss="${f}"]`);
@@ -702,12 +714,7 @@ class NSPanelCoreApp extends HTMLElement {
     const bgc = this.querySelector("[data-ssbgc]");
     if (bgc) { this._design.ss_bg = this._design.ss_bg || {};
       if (!this._design.ss_bg.photo) this._design.ss_bg.color = bgc.value; }
-    const bgp = this.querySelector("[data-ssbgp]");
-    if (bgp) { this._design.ss_bg = this._design.ss_bg || {};
-      this._design.ss_bg.photo = bgp.value;
-      if (bgp.value) this._design.ss_bg.color = ""; }
-    page.style.background = (this._design.ss_bg && this._design.ss_bg.photo)
-      ? "#0d1016" : ((this._design.ss_bg && this._design.ss_bg.color) || "#0d1016");
+    // (the bg read/write moved above — P575: the pick clobber)
     // re-render the elements (styles + visibility), keeping the geometry
     const selEl = this._ssSelEl;
     page.innerHTML = this._ssElementsHtml(p);
