@@ -1,21 +1,21 @@
 {
-    "version": "0.2.14",
-    "notes": "Firmware 0.2.14 - the 5 forecast rows and the weather detail comps (the wind, the precipitation, the sunrise/sunset) render from the weather feed. Carries 0.2.12/0.2.13.",
+    "version": "0.2.15",
+    "notes": "Firmware 0.2.15 \u2014 carries the `vis` command (the popup show/hide in place: Rule 1, the card press opens the popup ON the dashboard). Carries 0.2.14.",
     "files": {
         "firmware/sonoff/firmware.bin": {
-            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.14/native-firmware-0.2.14.bin",
-            "md5": "bd240d30681593790572e956b383661d"
+            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.15/native-firmware-0.2.15.bin",
+            "md5": "6231c5c9357dd3b95a69dfbacaa4fa95"
         },
         "firmware/sonoff/data_file.bin": {
-            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.14/data_file.bin",
+            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.15/data_file.bin",
             "md5": "84d04c9d6cc8ef35bf825d51a5277699"
         },
         "firmware/custom/firmware.bin": {
-            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.14/native-firmware-0.2.14.bin",
-            "md5": "bd240d30681593790572e956b383661d"
+            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.15/native-firmware-0.2.15.bin",
+            "md5": "6231c5c9357dd3b95a69dfbacaa4fa95"
         },
         "firmware/custom/data_file.bin": {
-            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.14/data_file.bin",
+            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.15/data_file.bin",
             "md5": "84d04c9d6cc8ef35bf825d51a5277699"
         },
         "tft/gui.tft": {
