@@ -162,7 +162,10 @@ class DisplayService:
             await self._delivery_store.async_save({"deliveries": {
                 m: {"design": dsn, "maps": mps, "page_ids": pids, "capabilities": cps}
                 for m, (dsn, mps, pids, cps) in {
-                    k: (v.get("design"), self.maps.get(k), self.page_ids.get(k),
+                    # P572b: v IS the design (delivered[mac] = design) —
+                    # v.get("design") wrote null and every boot restore
+                    # after a restart left the presses dead
+                    k: (v, self.maps.get(k), self.page_ids.get(k),
                         self.capabilities.get(k))
                     for k, v in self.delivered.items()
                 }.items()
@@ -407,7 +410,12 @@ class DisplayService:
             self.delivered[mac] = d.get("design")
             self.maps[mac] = d.get("maps") or {}
             self.page_ids[mac] = d.get("page_ids") or []
-            self.capabilities[mac] = d.get("capabilities") or {}
+            # P572b: the JSON store round-trip stringifies the int keys
+            # (gi) — the restored caps missed every lookup and the popup
+            # never opened after a restart; normalize back to int
+            self.capabilities[mac] = {
+                int(k): v for k, v in (d.get("capabilities") or {}).items()
+                if str(k).lstrip("-").isdigit()}
         _LOGGER.info("The delivery restored for %s panel(s) — the touches "
                      "and the mirroring are live without a new Send",
                      len(self.delivered))
@@ -561,7 +569,10 @@ class DisplayService:
                     else (float(action["min"]) + float(action["max"])) / 2
                 new = max(float(action["min"]), min(float(action["max"]),
                                                     cur + float(action["step"])))
-                data["target_temperature"] = round(new, 1)
+                # P572b: the SERVICE field is `temperature` — the old
+                # target_temperature key made HA reject every call
+                # ("at least one of ['temperature', ...] is required")
+                data["temperature"] = round(new, 1)
             elif action["relative"] == "position":
                 cur = attrs.get("current_position")
                 cur = float(cur) if cur not in (None, "unknown", "unavailable") else 0
@@ -601,28 +612,29 @@ class DisplayService:
 
     def _start_countdown(self, panel, mac: str, seconds: int = 15) -> None:
         """The countdown beside the ✕: 15s ... 1s, then the popup closes
-        itself. One delayed callback per second, all cancellable."""
+        itself. One delayed callback per second, all cancellable. The
+        callback is ASYNC — HA runs it on the loop (a sync callback
+        there is a thread-safety violation: P572b's RuntimeError)."""
+        from functools import partial
         from homeassistant.helpers.event import async_call_later
 
-        def _tick(remaining: int):
-            if self.open_popup.get(mac, {}).get("pre") is None:
+        async def _tick(remaining: int, _now=None):
+            info = self.open_popup.get(mac)
+            if not info:
                 return  # closed early — the chain dies here
-
-            async def _pub():
-                pre = self.open_popup[mac]["pre"]
-                if remaining > 0:
-                    await self._publish_cmd(panel, json.dumps(
-                        {"command": "dash", "payload": f'{pre}cd.txt="{remaining}s"'}))
-                    self._countdown_tasks[mac] = async_call_later(
-                        self.hass, timedelta(seconds=1),
-                        lambda _now: _tick(remaining - 1))
-                else:
-                    await self._close_popup_async(panel, mac)
-
-            self.hass.async_create_task(_pub())
+            pre = info["pre"]
+            if remaining > 0:
+                await self._publish_cmd(panel, json.dumps(
+                    {"command": "dash",
+                     "payload": f'{pre}cd.txt="{remaining}s"'}))
+                self._countdown_tasks[mac] = async_call_later(
+                    self.hass, timedelta(seconds=1),
+                    partial(_tick, remaining - 1))
+            else:
+                await self._close_popup_async(panel, mac)
 
         self._countdown_tasks[mac] = async_call_later(
-            self.hass, timedelta(seconds=1), lambda _now: _tick(seconds - 1))
+            self.hass, timedelta(seconds=1), partial(_tick, seconds - 1))
 
     def _cancel_countdown(self, mac: str) -> None:
         task = self._countdown_tasks.pop(mac, None)

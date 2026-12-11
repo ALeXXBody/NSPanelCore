@@ -56,6 +56,9 @@ class NSPanelCoreApp:
         # P501: the per-panel live state (the hardware telemetry) + the logs
         self.status_data: dict[str, dict] = {}
         self.logs: dict[str, list] = {}
+        # P572: the engine's published-latest probe (the cached 30-min
+        # result; the REQUIRED comparison below is local, never probed)
+        self._engine_probe: dict = {"at": 0, "latest": "", "busy": False}
         # P505: the display service (the compile/send/mirror/touch) — the
         # designs loaded FIRST, then the service (the delivered map)
         from .display_service import DisplayService
@@ -250,8 +253,57 @@ class NSPanelCoreApp:
             "discovered": list(self.discovery.found.values()),
             "rooms": [r.to_dict() for r in self.config.rooms],
             "app_version": self.hass.data.get(f"{DOMAIN}_version", ""),
+            "engine_status": self.engine_status(),
             "events": list(getattr(self, "events", [])),
         }
+
+    def engine_status(self) -> dict:
+        """P572: the engine's own versioning honoured — the app NEVER
+        overwrites or auto-updates the runtime engine. It compares the
+        INSTALLED version against the app's minimum (required=True — the
+        app is built and tested against it, it breaks without it) and
+        against the published latest (available=True — soft). The Studio
+        shows the persistent notice; the button stays explicit on the
+        Updates page."""
+        from .updates import (MIN_ENGINE_VERSION, engine_version,
+                              version_key)
+        disk = engine_version(self.hass)
+        kd, km = version_key(disk), version_key(MIN_ENGINE_VERSION)
+        required = bool(kd is None or (km is not None and kd < km))
+        self._maybe_probe_engine()
+        latest = str(self._engine_probe.get("latest", ""))
+        kl, kd2 = version_key(latest), version_key(disk)
+        available = bool(kl and kd2 and kl != kd2)
+        return {"disk": disk, "min": MIN_ENGINE_VERSION, "required": required,
+                "latest": latest, "available": available}
+
+    def _maybe_probe_engine(self) -> None:
+        """The published-latest probe: cached 30 min, run on an executor
+        thread, NEVER blocking the snapshot (the urlopen in the loop
+        stalled HA — P555's lesson). When it lands the app pushes the
+        event and the UI repaints with the notice."""
+        import time as _t
+        p = self._engine_probe
+        if p.get("busy") or _t.time() - p.get("at", 0) < 1800:
+            return
+        p["busy"] = True
+
+        def _probe():
+            try:
+                from .updates import latest_engine_version
+                p["latest"] = latest_engine_version()
+            except Exception:  # noqa: BLE001 — offline: the cache stays
+                pass
+            p["at"] = _t.time()
+            p["busy"] = False
+            self.hass.loop.call_soon_threadsafe(
+                self.emit, {"kind": "engine_probe",
+                            "latest": p.get("latest", "")})
+
+        try:
+            self.hass.async_add_executor_job(_probe)
+        except Exception:  # noqa: BLE001
+            p["busy"] = False
 
     def subscribe_events(self, forward) -> callable:
         """The UI subscribes once; the pushes flow as the event messages."""

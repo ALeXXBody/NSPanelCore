@@ -109,6 +109,14 @@ class NSPanelCoreApp extends HTMLElement {
     } else if (m.kind === "panels_changed" || m.kind === "rooms_changed") {
       this._refresh();
       return;
+    } else if (m.kind === "engine_probe") {
+      /* P572: the published-latest probe landed (the 30-min cache) — the
+       * notice's available state goes live; the next _paintSafe renders it */
+      if (this._data && this._data.engine_status) {
+        this._data.engine_status.latest = m.latest || "";
+        this._data.engine_status.available =
+          !!m.latest && m.latest !== this._data.engine_status.disk;
+      }
     }
     this._paintSafe();
   }
@@ -424,7 +432,13 @@ class NSPanelCoreApp extends HTMLElement {
   }
   _ssPageBg(p) {
     const bg = this._design.ss_bg || {};
-    if (bg.photo) return "background:#0d1016";
+    if (bg.photo) {
+      // P572: the preview renders the photo — the compile always baked it
+      // onto the panel, the browser preview painted flat dark instead
+      const u = this._photoUrl(bg.photo);
+      return u ? `background-image:url(${u});background-size:cover;background-position:center;`
+               : "background:#0d1016";
+    }
     return "background:" + (bg.color || "#0d1016");
   }
   _ssElementsHtml(p) {
@@ -1804,6 +1818,7 @@ class NSPanelCoreApp extends HTMLElement {
     return `
       ${this._top("Panels", "The detail, the settings, the hardware — per panel.",
         `${accepted.filter((p) => p.online).length} / ${accepted.length} online`)}
+      ${this._engineNotice()}
       <div class="stats" style="grid-template-columns:repeat(2, 1fr)">
         <div class="stat"><div class="v c-green">${accepted.filter((p) => p.online).length} / ${accepted.length}</div><div class="k">panels online</div></div>
         <div class="stat"><div class="v">${this._data.rooms.length}</div><div class="k">rooms</div></div>
@@ -1931,9 +1946,57 @@ class NSPanelCoreApp extends HTMLElement {
     } else this._photoNames = [];
     return null;
   }
+  _photoUrl(name) {
+    /* P572: EVERY photo load goes through the AUTHED API route — the
+     * cookie-carrying static path (/nspanel_core_photos_local) 404s on
+     * some installs (the registration failed at boot), so the
+     * thumbnails and the previews never rendered there. fetchWithAuth ->
+     * blob -> object URL, cached per name; the repaint lands when the
+     * blob resolves. Zero static-path dependency. */
+    if (!name || !this._hass || !this._hass.fetchWithAuth) return "";
+    this._photoUrls = this._photoUrls || {};
+    if (this._photoUrls[name]) return this._photoUrls[name];
+    this._photoPending = this._photoPending || {};
+    if (this._photoPending[name]) return "";
+    this._photoPending[name] = true;
+    this._hass.fetchWithAuth(`/api/nspanel_core/photos/${encodeURIComponent(name)}`)
+      .then((r) => r.ok ? r.blob() : Promise.reject(new Error("http " + r.status)))
+      .then((b) => {
+        this._photoUrls[name] = URL.createObjectURL(b);
+        delete this._photoPending[name];
+        this._paintSafe();
+      })
+      .catch(() => { delete this._photoPending[name]; });
+    return "";
+  }
+  _engineNotice() {
+    /* P572: THE ENGINE IS INDEPENDENT — the persistent notice: the
+     * REQUIRED banner (the installed engine is older than the app's
+     * minimum — the app breaks without it) or the AVAILABLE banner
+     * (a newer engine is published). The update itself stays an
+     * explicit action on the Updates page. */
+    const es = this._data && this._data.engine_status;
+    if (!es) return "";
+    if (es.required) return `
+      <div class="card" style="border:1px solid #e5484d;background:#2a1416;margin-bottom:14px">
+        <div class="row"><div>
+          <div class="name">The engine update is required</div>
+          <div class="meta">The installed engine ${esc(es.disk || "is missing")} is older than what this app build needs (${esc(es.min)}). The compile will fail until it is updated — Updates → The panel engine.</div>
+        </div></div>
+      </div>`;
+    if (es.available) return `
+      <div class="card" style="border:1px solid var(--cyan);background:#101a20;margin-bottom:14px">
+        <div class="row"><div>
+          <div class="name">A new engine version is available</div>
+          <div class="meta">Installed: ${esc(es.disk)} · Published: ${esc(es.latest)}. The app works as is — the update is your choice, Updates → The panel engine.</div>
+        </div></div>
+      </div>`;
+    return "";
+  }
   _view_studio() {
     if (!this._design) return `<div class="card"><div class="empty">Loading the design…</div></div>`;
     this._loadPhotoNames();
+    const engineNote = this._engineNotice();
     const pages = this._design.pages || [];
     const ssSel = this._ssSel === true;
     const page = ssSel ? null : pages[this._selPage];
@@ -1951,7 +2014,16 @@ class NSPanelCoreApp extends HTMLElement {
       .map((x) => `<option value="${x.mac}" ${x.mac === this._designMac ? "selected" : ""}>${esc(x.name)}</option>`).join("");
     const selTile = page && page.tiles[this._selTile];
     // the stage: the EXACT generator geometry (480x320, the 2x2 slots)
-    const pageBg = page && page.bg ? page.bg : "#0f1921";
+    let pageBg;
+    if (page && page.photo) {
+      // P572: the dash preview renders the page's background PHOTO — the
+      // compile bakes it onto the panel; the stage never did (solid
+      // colour only). The colour underneath shows until the blob lands.
+      const pu = this._photoUrl(page.photo);
+      pageBg = pu ? `${pu} center/cover no-repeat` : (page.bg || "#0f1921");
+    } else {
+      pageBg = page && page.bg ? page.bg : "#0f1921";
+    }
     const placements = page ? this._packTiles(page.tiles) : [];
     // P542: the expanded canvas — one 480-wide window per 4 cards
     const nWin = page && placements.length
@@ -2101,7 +2173,7 @@ class NSPanelCoreApp extends HTMLElement {
                     <span style="font-size:10px">none</span>
                   </div>
                   ${photoOpts.map((n) => `<div class="ss-bgthumb ${(this._design.ss_bg && this._design.ss_bg.photo) === n ? "picked" : ""}" data-ssbgp="${esc(n)}" title="${esc(n)}">
-                    <img src="/nspanel_core_photos_local/${n}.jpg" alt="" draggable="false">
+                    <img src="${this._photoUrl(n)}" alt="" draggable="false">
                   </div>`).join("")}
                 </div>
                 <hr class="thin">
@@ -2200,14 +2272,14 @@ class NSPanelCoreApp extends HTMLElement {
     const generalProps = () => `
             <div class="name" style="font-size:13px;margin-bottom:8px">Page background</div>
             <label>Colour</label>
-            <input type="color" value="${pageBg}" data-pagebg="${this._selPage}">
+            <input type="color" value="${page && page.bg ? page.bg : "#0f1921"}" data-pagebg="${this._selPage}">
             <label style="margin-top:10px">Photo — tap to pick</label>
             <div class="ss-bgp" style="display:flex;gap:8px;flex-wrap:wrap">
               <div class="ss-bgthumb ${page.photo ? "" : "picked"}" data-pagephoto="" data-pagephotoidx="${this._selPage}" title="The colour above">
                 <span style="font-size:10px">none</span>
               </div>
               ${(this._photoNames || []).map((n) => `<div class="ss-bgthumb ${page.photo === n ? "picked" : ""}" data-pagephoto="${esc(n)}" data-pagephotoidx="${this._selPage}" title="${esc(n)}">
-                <img src="/nspanel_core_photos_local/${n}.jpg" alt="" draggable="false">
+                <img src="${this._photoUrl(n)}" alt="" draggable="false">
               </div>`).join("")}
             </div>
             ${uploadRow((page.title || page.name || "page").toLowerCase())}
@@ -2314,7 +2386,8 @@ class NSPanelCoreApp extends HTMLElement {
         ${column}
       </div>` : `
       ${stage}
-      <div class="meta" style="text-align:center;margin-top:4px">This is what the panel will show after Send — the pages, the screensaver, the tiles, the colours and the presses, exactly as compiled. Switch to Customise to edit.</div>`}`;
+      <div class="meta" style="text-align:center;margin-top:4px">This is what the panel will show after Send — the pages, the screensaver, the tiles, the colours and the presses, exactly as compiled. Switch to Customise to edit.</div>`}
+      ${engineNote}`;
   }
   _lightenHex(hex, amount = 0.22) {
     const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || ""));
@@ -2371,6 +2444,7 @@ class NSPanelCoreApp extends HTMLElement {
       </div>`;
     return `
       ${this._top("Updates", "The engine, the graphics and the panel firmware — explicit actions only.", "")}
+      ${this._engineNotice()}
       ${u ? `
         ${ch("The panel engine", "The compiler, the HMI kit, the stock graphics — updated by the app in one atomic swap. No restart.", u.engine.disk, u.engine.latest, u.engine.update_available)}
         <h2 class="sec">Panel firmware</h2>

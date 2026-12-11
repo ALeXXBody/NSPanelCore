@@ -24,6 +24,25 @@ _ENGINE_ASSET = ("https://github.com/ALeXXBody/NSPanelCore/"
 _ENGINE_MANIFEST = ("https://github.com/ALeXXBody/NSPanelCore/"
                     "releases/latest/download/engine-manifest.json")
 
+# P572: THE ENGINE IS INDEPENDENT — the app declares the minimum engine
+# version it is BUILT AND TESTED against. Bumped ONLY when an app change
+# genuinely requires newer engine parts (a silent assumption otherwise
+# broke the compile for users on older engines: "no firmware was found").
+# The Studio shows the notice; the update stays an explicit action on the
+# Updates page. The engine keeps its own versioning and release channel.
+MIN_ENGINE_VERSION = "1.0.0b5"
+
+
+def version_key(v: str):
+    """'1.0.0b3' -> (1, 0, 0, 3); the final '1.0.0' sorts AFTER any beta
+    of itself (beta 999). None for the unparseable (treated as missing)."""
+    import re
+    m = re.match(r"^v?(\d+)\.(\d+)\.(\d+)(?:b(\d+))?$", str(v or "").strip())
+    if not m:
+        return None
+    a, b, c, beta = m.groups()
+    return (int(a), int(b), int(c), int(beta) if beta else 999)
+
 
 def _bust(url: str) -> str:
     """N6: the CDN cache-bust — the re-released assets under the same URL

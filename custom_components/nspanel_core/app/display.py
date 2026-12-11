@@ -653,7 +653,10 @@ def _popup_comps(gi: int, cap: dict, entity_id: str, friendly: str,
             controls[len(comps) - 1] = action
 
     def tx(cid, txt, x, y, w, hgt, pco=_CTL_TEXT_CO):
-        comps.append(_ctl_text(cid, txt, x, y, w, hgt, pco=pco, bco=""))
+        # P572b: bco = the popup's own fill (15,21,32) — an empty bco is a
+        # compile error ("bco must be a colour") and the text must blend
+        # into the popup, not sit on a dark box
+        comps.append(_ctl_text(cid, txt, x, y, w, hgt, pco=pco, bco="#0f1520"))
         values[cid] = cid
 
     # the popup bg: the cyan border rect + the dark fill (the generated
@@ -1615,20 +1618,10 @@ def generate_project(design: dict, photos: dict, kit: str, out: str,
     marker = '    "scenes",'
     if marker in app_toml and names:
         app_toml = app_toml.replace(marker, marker + "\n" + lines, 1)
-    for key, pop in popups.items():
-        for nm in pop["names"]:
-            if nm.endswith("bg2") or nm.endswith("bg"):
-                extra_pics.append(nm)
-    dedup = []
-    for pic in extra_pics:
-        if pic and pic not in dedup:
-            dedup.append(pic)
-    if dedup:
-        pic_lines = "\n".join(f'    "{p}",' for p in dedup)
-        m = '    "wx_snow",'
-        if m in app_toml:
-            app_toml = app_toml.replace(m, m + "\n" + pic_lines, 1)
-    open(os.path.join(out, "app.toml"), "w").write(app_toml)
+    # P572b: the picture registry lands AFTER the dash-pages loop below —
+    # the popups' arts are discovered THERE (the premature write saw an
+    # empty popups dict and registered nothing: "no picture is named
+    # pp1_bd" at compile)
 
     # the dash pages: the generated tomls (the SAME geometry the studio
     # preview renders: the packer's placements per WINDOW)
@@ -1690,14 +1683,36 @@ h = 40''')
                     lgi, spec["cap"], spec["entity_id"], friendly,
                     photos_dir, _hex_color(pages[0].get("bg"), "") or "#0d1016")
                 components += pcomps
+                # P572b: the registry needs the ART file names — ONLY the
+                # generated ones (pp{gi}_bd/pp{gi}_bf); the kit's stock
+                # art (btn_minus, btn_scenes...) is already registered and
+                # a re-entry is a compile error ("are the same name")
+                arts = [m.group(1) for c in pcomps
+                        for m in [re.search(r'pic = "([^"]+)"', c)] if m
+                        and m.group(1).startswith(f"pp{lgi}_")]
                 popups[f"pp{lgi}"] = {"names": pnames, "controls": pcontrols,
                                       "values": pvalues, "gi": lgi,
                                       "entity_id": spec["entity_id"],
-                                      "capabilities": spec["cap"]}
+                                      "capabilities": spec["cap"],
+                                      "arts": arts}
         toml = "\n\n".join(components) + "\n"
         with open(os.path.join(out, "pages", f"{name}.page.toml"), "w") as f:
             f.write(toml)
         open(os.path.join(out, "pages", f"{name}.nx"), "w").close()
+
+    # the picture registry + the app.toml write (AFTER the popups)
+    for pop in popups.values():
+        extra_pics.extend(pop.get("arts", []))
+    dedup = []
+    for pic in extra_pics:
+        if pic and pic not in dedup:
+            dedup.append(pic)
+    if dedup:
+        pic_lines = "\n".join(f'    "{p}",' for p in dedup)
+        m = '    "wx_snow",'
+        if m in app_toml:
+            app_toml = app_toml.replace(m, m + "\n" + pic_lines, 1)
+    open(os.path.join(out, "app.toml"), "w").write(app_toml)
 
     # P522: the free screensaver — the layout, the colours, the boxes and
     # the background bake into the kit's screensaver page (the last step:
