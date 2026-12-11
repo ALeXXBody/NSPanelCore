@@ -1401,7 +1401,10 @@ class NSPanelCoreApp extends HTMLElement {
       b.addEventListener("click", () => {
         const n = this._selBtn;
         if (!n || !this._designMac) return;
-        this._btnSearchQ = "";
+        // P568: after the pick the BOX SHOWS the entity's name — clearing
+        // it to empty read as "the selection didn't work"
+        const st = this._hass.states[b.dataset.btnbind];
+        this._btnSearchQ = (st?.attributes?.friendly_name) || b.dataset.btnbind;
         this._savePanelFields(this._designMac,
           {["button" + n + "_entity"]: b.dataset.btnbind}, true);
         this._paint();
