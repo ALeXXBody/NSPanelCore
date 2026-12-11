@@ -69,48 +69,6 @@ async def async_subscribe_panels(hass, app_obj) -> None:
         await mqtt.async_publish(hass, msg.topic, reply, 0, False)
         _LOGGER.info("NSPanel Core: the register_accept sent to %s", ident)
 
-    def _special_md5(hass) -> str:
-        """The md5 of the 0.99.0 bridge build (the migration state marker)."""
-        try:
-            from .panel_protocol import _special_path, _md5_file
-            path = _special_path()
-            return _md5_file(path) if path else ""
-        except Exception:  # noqa: BLE001
-            return ""
-
-    async def _maybe_migrate_ota(hass, app_obj, panel, reported_md5: str) -> None:
-        """P557: push a Manager-firmware panel onto the migration firmware.
-        The panel's own md5 (from its protobuf report) vs the served
-        build's md5; the 30-min cooldown per panel, and the 3-strike
-        anti-reboot-loop brake: three consecutive triggers without a
-        changed md5 latch the auto-trigger off until a manual one."""
-        import time as _t
-        from .panel_protocol import _fw_path, _md5_file
-        model = panel.model if panel.model in ("sonoff", "custom") else "sonoff"
-        path = _fw_path(model, "firmware.bin")
-        served = _md5_file(path) if path else ""
-        if not served or reported_md5 == served:
-            return
-        now = _t.monotonic()
-        st = getattr(app_obj, "migrate_ota", None)
-        if st is None:
-            st = app_obj.migrate_ota = {"cool": {}, "streak": {}, "latched": set()}
-        key = panel.mac
-        if key in st["latched"]:
-            return
-        if now - st["cool"].get(key, 0) < 1800:
-            return
-        st["cool"][key] = now
-        from .mqtt import async_send_command
-        try:
-            await async_send_command(hass, panel, "firmware_update")
-            st["attempt"] = st.get("attempt", {})
-            st["attempt"][key] = (reported_md5, served)
-            _LOGGER.info("The migration OTA triggered for %s (%s -> %s)",
-                         panel.name, reported_md5[:8], served[:8])
-        except Exception:  # noqa: BLE001 — no broker: the next report retries
-            pass
-
     async def _on_status_report(msg):
         """P506: nspanel/<hostname>/status_report — TWO wire formats, both
         accepted (the old manager's contract, restored for a smooth
@@ -145,16 +103,6 @@ async def async_subscribe_panels(hass, app_obj) -> None:
             # UNCONDITIONALLY (the md5 contract: never version-hooked, so
             # 0.99.0 is never mistaken for newer). The other native panels
             # keep the auto_update gating.
-            if panel.online and data.get("md5_firmware"):
-                reported = str(data["md5_firmware"])
-                # P559: the bridge state marker is the VERSION LINE itself —
-                # the special line's version stays 0.99.x by design, and the
-                # field carries whatever 0.99.x build the panel runs (there
-                # have been several). The OTA decision stays md5-hooked.
-                bridge = panel.version.startswith("0.99")
-                special_md5 = _special_md5(hass)
-                if panel.auto_update or bridge or (special_md5 and reported == special_md5):
-                    await _maybe_migrate_ota(hass, app_obj, panel, reported)
             return
         # the legacy protobuf report
         try:
@@ -183,12 +131,9 @@ async def async_subscribe_panels(hass, app_obj) -> None:
                   "ip": ip,
                   "warnings": preport.get("warnings", [])}
         app_obj.push_status(panel, report)
-        # P557: the MIGRATION — a Manager-firmware panel's ONLY path
-        # forward is the migration firmware: it migrates UNCONDITIONALLY
-        # (the 30-min cooldown and the 3-strike brake carried from the old
-        # manager; the already-native panels keep the auto_update gating)
-        if panel.online and preport.get("md5_firmware"):
-            await _maybe_migrate_ota(hass, app_obj, panel, str(preport["md5_firmware"]))
+        # P564: NO pushes — the panels SELF-UPDATE by polling the
+        # checksum endpoints (both the native and the Manager-firmware
+        # firmware lines poll and flash on their own)
 
     async def _on_log(msg):
         parts = msg.topic.split("/")

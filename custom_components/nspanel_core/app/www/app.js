@@ -1871,8 +1871,6 @@ class NSPanelCoreApp extends HTMLElement {
         </div>
         <div class="btns" style="margin-top:16px">
           <button class="btn primary" id="panel_save">Save</button>
-          <button class="btn" data-cmd="${esc(p.mac)}" data-command="firmware_update"
-                  data-confirm="Flash the current firmware to this panel?">Update firmware</button>
           <button class="btn ghost" data-cmd="${esc(p.mac)}" data-command="reboot"
                   data-confirm="Reboot this panel?">Reboot</button>
           <button class="btn danger" data-delpanel="${esc(p.mac)}">Delete panel</button>
@@ -2375,7 +2373,6 @@ class NSPanelCoreApp extends HTMLElement {
                 <div class="meta">${x.mac} · ${x.version ? "v" + x.version : "no version reported"} · ${x.auto_update ? "auto-update ON" : "manual"}</div></div>
                 <div class="btns">
                   <button class="btn" data-open="${x.mac}">Open</button>
-                  ${x.auto_update ? "" : `<button class="btn" data-cmd="${x.mac}" data-command="firmware_update" data-confirm="Flash the current firmware to ${esc(x.name)}?">Update firmware</button>`}
                 </div>
               </div>
             </div>`).join("")}
