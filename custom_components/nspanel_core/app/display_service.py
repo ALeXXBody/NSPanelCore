@@ -123,6 +123,16 @@ class DisplayService:
         if not os.path.isdir(kit):
             return {"ok": False, "error": "the panel engine is not installed "
                                           "(update it from the Updates page)"}
+        # P582: the compile toolchain must exist in the runtime engine — a
+        # partial install (the manifest says current, the files are gone)
+        # produced only "Unknown error"; name the missing part
+        eng = display.engine_dir(self.hass)
+        for need in ("nxwright/__main__.py", "nxwright_firmware/firmware"):
+            if not os.path.exists(os.path.join(eng, need)):
+                return {"ok": False, "error": (
+                    f"the engine is incomplete: {need} is missing — "
+                    "Updates → The panel engine → Update (it re-installs "
+                    "and repairs)")}
 
         # the photos: the design pages' photo names -> the uploaded files
         # (P522: the screensaver's background photo rides the same gallery)

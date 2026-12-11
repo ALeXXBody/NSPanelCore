@@ -78,8 +78,17 @@ def update_engine(hass) -> dict:
     if not latest:
         return {"ok": False, "error": "the latest engine version is not published"}
     current = engine_version(hass)
-    if current == latest:
+    # P582: the repair path — a partial install (the manifest says current,
+    # the files are missing) is RE-INSTALLED, not waved off: the toolchain
+    # must be whole or every Send fails
+    incomplete = any(not os.path.exists(os.path.join(engine_dir(hass), need))
+                     for need in ("nxwright/__main__.py",
+                                  "nxwright_firmware/firmware"))
+    if current == latest and not incomplete:
         return {"ok": True, "version": current, "note": "already current"}
+    if current == latest and incomplete:
+        _LOGGER.warning("the engine says %s but the toolchain is incomplete "
+                        "— re-installing (the repair)", current)
 
     target = engine_dir(hass)
     staging = target + ".staging"

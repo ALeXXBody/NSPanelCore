@@ -310,11 +310,20 @@ async def ws_studio_send(hass, connection, msg):
         return
     if not _admin(connection, msg):
         return
-    result = await app_obj.send_to_panel(msg["mac"])
+    try:
+        result = await app_obj.send_to_panel(msg["mac"])
+    except Exception as err:  # noqa: BLE001 — P582: the REAL error to the
+        # UI (the "Unknown error" hid every diagnosis for three releases)
+        import traceback as _tb
+        _LOGGER.exception("the studio_send failed for %s", msg["mac"])
+        connection.send_error(msg["id"], "send_failed",
+                              f"{err} | {_tb.format_exc()[-500:]}")
+        return
     if result.get("ok"):
         connection.send_result(msg["id"], result)
     else:
-        connection.send_error(msg["id"], "send_failed", result.get("error", "unknown"))
+        connection.send_error(msg["id"], "send_failed",
+                              result.get("error", "unknown"))
 
 
 @websocket_api.websocket_command({
