@@ -20,10 +20,10 @@ def test_the_044_migration_carries_the_panels(tmp_path, monkeypatch):
             "is_us_panel": False}],
         "rooms": [], "next_id": 2}}
 
-    import homeassistant.helpers.storage as storage
+    import nspanel_core.app.store as store_mod
     saved = {}
 
-    class FakeStore(storage.Store):
+    class FakeStore:
         def __init__(self, *a, **k):
             pass
         async def async_load(self):
@@ -31,7 +31,10 @@ def test_the_044_migration_carries_the_panels(tmp_path, monkeypatch):
         async def async_save(self, data):
             saved["written"] = data
 
-    monkeypatch.setattr(storage, "Store", FakeStore)
+    # P560: the patch goes on the STORE'S OWN binding (store.py imported the
+    # storage module's Store at its top — patching the storage module does
+    # not reach the already-imported reference)
+    monkeypatch.setattr(store_mod, "Store", FakeStore)
 
     class FakeHass:
         data = {}

@@ -226,6 +226,14 @@ class AppStore:
     async def async_load(self) -> None:
         raw = await self._store.async_load()
         if raw:
+            # P560: the 0.4.4 file carries the panels under "data" (the HA
+            # Store's wrap) — the old wrapped format migrates IN PLACE.
+            # The old check read raw.get("panels") directly: an empty
+            # config, the migration skipped, the 0.4.4 users' panels gone.
+            data = raw.get("data") if isinstance(raw.get("data"), dict) else raw
+            if isinstance(data.get("panels"), list) and not isinstance(raw.get("panels"), list):
+                await self._migrate_from_dict(data)
+                return
             self.config.panels = [Panel.from_dict(x) for x in raw.get("panels", [])]
             self.config.rooms = [Room(**x) for x in raw.get("rooms", [])]
             self.config.next_id = int(raw.get("next_id", 1))
@@ -238,7 +246,11 @@ class AppStore:
         old_raw = await Store(self.hass, 1, OLD_STORAGE_KEY).async_load()
         if not old_raw:
             return
-        data = old_raw.get("data", old_raw)
+        await self._migrate_from_dict(old_raw.get("data", old_raw))
+
+    async def _migrate_from_dict(self, data: dict) -> None:
+        """P560: the migration from either source — the old store file or
+        the 0.4.4 file's wrapped "data" block read in async_load."""
         old_panels = data.get("panels", [])
         for op in old_panels:
             self.config.panels.append(Panel(
