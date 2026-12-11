@@ -94,7 +94,7 @@ async def async_subscribe_panels(hass, app_obj) -> None:
         st["cool"][key] = now
         from .mqtt import async_send_command
         try:
-            await async_send_command(hass, panel.mac, "firmware_update")
+            await async_send_command(hass, panel, "firmware_update")
             st["attempt"] = st.get("attempt", {})
             st["attempt"][key] = (reported_md5, served)
             _LOGGER.info("The migration OTA triggered for %s (%s -> %s)",
@@ -293,9 +293,14 @@ async def async_send_raw(hass, topic: str, payload: str) -> None:
     await mqtt.async_publish(hass, topic, payload, 0, False)
 
 
-async def async_send_command(hass, mac: str, command: str) -> None:
-    """An explicit user action — the only path that publishes to a panel."""
-    topic = TOPIC_PANEL_COMMAND.format(mac=mac)
+async def async_send_command(hass, panel, command: str) -> None:
+    """An explicit user action — the only path that publishes to a panel.
+    P558: the topic = nspanel/<hostname VERBATIM>/command — the same
+    contract the panels subscribe with (the mac topic missed every panel
+    whose mac differs from its hostname: the firmware-update and reboot
+    buttons did nothing for them)."""
+    hostname = getattr(panel, "hostname", "") or panel.mac
+    topic = f"nspanel/{hostname}/command"
     payload = command if command.startswith("{") else json.dumps(
         {"command": command})
     await mqtt.async_publish(hass, topic, payload, 0, False)

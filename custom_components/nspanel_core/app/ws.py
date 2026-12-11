@@ -84,7 +84,7 @@ async def ws_send_command(hass, connection, msg):
     if panel is None or not panel.accepted:
         connection.send_error(msg["id"], "unknown_panel", "panel not accepted")
         return
-    await async_send_command(hass, panel.mac, msg["command"])
+    await async_send_command(hass, panel, msg["command"])
     connection.send_result(msg["id"], {"ok": True})
 
 
@@ -337,8 +337,9 @@ async def ws_update_engine(hass, connection, msg):
 
 HANDLERS = (ws_get_state, ws_subscribe, ws_send_command, ws_accept_panel,
             ws_deny_panel, ws_set_panel, ws_add_room, ws_update_engine,
-            ws_get_design, ws_save_design, ws_update_status,
-            ws_delete_room, ws_delete_panel, ws_studio_send)
+            ws_get_panel_detail, ws_get_design, ws_save_design,
+            ws_update_status, ws_delete_room, ws_delete_panel,
+            ws_studio_send)
 
 
 async def async_setup_ws(hass: HomeAssistant) -> None:
