@@ -2274,8 +2274,8 @@ class NSPanelCoreApp extends HTMLElement {
               </div>
               <label>Relay ${n} position</label>
               <select data-f="relay${n}_pos">
-                <option value="off" ${p[f + "_pos"] !== "on" ? "selected" : ""}>OFF — the relay stays off</option>
-                <option value="on" ${p[f + "_pos"] === "on" ? "selected" : ""}>ON — the relay stays on</option>
+                <option value="off" ${p["relay" + n + "_pos"] !== "on" ? "selected" : ""}>OFF — the relay stays off</option>
+                <option value="on" ${p["relay" + n + "_pos"] === "on" ? "selected" : ""}>ON — the relay stays on</option>
               </select>
               <div class="meta">The detached button never touches relay ${n}; the position you pick holds (at the boot too).</div>` : `
               <div class="meta" style="margin-top:2px">relay ${n}: ${relayTxt}</div>`}
