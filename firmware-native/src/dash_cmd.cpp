@@ -85,6 +85,21 @@ int nsp_dash_parse(const std::string &payload, std::string &stmt) {
         return 0;
     }
 
+    /* form 1b: vis <name>,<0|1> — the component visibility (the popup:
+     * press the card -> the app shows the popup's components IN PLACE on
+     * the dashboard, no page navigation; the close hides them) */
+    if (raw.rfind("vis ", 0) == 0) {
+        std::string rest = raw.substr(4);
+        size_t comma = rest.find(',');
+        if (comma == std::string::npos) return -1;
+        std::string name = rest.substr(0, comma);
+        std::string onoff = rest.substr(comma + 1);
+        if (!name_ok(name, 14)) return -1;
+        if (onoff != "0" && onoff != "1") return -1;
+        stmt = "vis " + name + "," + onoff;
+        return 0;
+    }
+
     /* form 2: <obj>.<attr>=<value> */
     size_t dot = raw.find('.');
     size_t eq = raw.find('=', dot == std::string::npos ? 0 : dot);
