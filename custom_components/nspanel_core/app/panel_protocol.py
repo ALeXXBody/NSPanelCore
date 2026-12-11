@@ -302,9 +302,14 @@ class PhotoUploadView(HomeAssistantView):
                 name_field = (await part.text()).strip()
             elif part.name == "file":
                 part_file = part
+                raw_file = await part_file.read(decode=False)
         if part_file is None:
             return web.json_response({"error": "no file"}, status=400)
-        raw = await part_file.read(decode=False)
+        # P562: read the part WHILE its stream is live — the aiohttp
+        # multipart discards unread data once reader.next() advances past
+        # the part; reading after the loop delivered 0 bytes and every
+        # upload failed with "not a readable image"
+        raw = raw_file
         if len(raw) > 15 * 1024 * 1024:
             return web.json_response({"error": "too large (max 15 MB)"}, status=400)
         try:
@@ -362,6 +367,11 @@ class PhotoImageView(HomeAssistantView):
         hass: HomeAssistant = request.app["hass"]
         name = str(kwargs.get("name", ""))
         import re as _re
+        # P562: the browser requests the file WITH the extension — the view
+        # used to reject "kitchen.jpg" (the dot not in the charset) and
+        # every thumbnail 404'd/400'd
+        if name.endswith(".jpg"):
+            name = name[:-4]
         if not _re.match(r"^[a-z0-9_]{1,40}$", name):
             return web.json_response({"error": "bad name"}, status=400)
         photos = _photos_dir(hass)

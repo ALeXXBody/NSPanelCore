@@ -1446,7 +1446,9 @@ class NSPanelCoreApp extends HTMLElement {
           ? { id, kind: "text", text: "Text", x: 190, y: 140, px: 24,
               color: "#c8cbce", bold: false, box: "" }
           : { id, kind: "emoji", emoji: "😀", x: 210, y: 160, px: 48 });
-        this._ssSelEl = id; this._paint();
+        // P562: the ADD PERSISTS — the added elements vanished on the
+        // reload (the user: "add and remove, EVERYTHING")
+        this._ssSelEl = id; this._saveDesign(); this._paint();
       });
     });
     root.querySelectorAll("[data-sstext]").forEach((inp) => {
