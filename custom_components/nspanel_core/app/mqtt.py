@@ -243,11 +243,21 @@ async def publish_panel_entities(hass, panel, remove: bool = False) -> None:
         "manufacturer": "Sonoff",
         "model": f"NSPanel ({panel.model.upper()})" if panel.model in ("eu", "us") else "NSPanel",
     }
+    # P564: the unique_id MUST match the 0.4.4 manager's (the topic-safe
+    # mac, the colons stripped) — a different unique_id orphaned the old
+    # entities and broke every automation pointing at them on update
+    def _topic_safe(value: str) -> str:
+        import re as _re
+        s = (value or "").strip().lower().replace(":", "").replace("-", "")
+        s = _re.sub(r"[^a-z0-9_]", "_", s)
+        s = _re.sub(r"_+", "_", s).strip("_")
+        return s
+    safe_mac = _topic_safe(panel.mac)
     for n in (1, 2):
         domain = "light" if getattr(panel, f"relay{n}_is_light", False) else "switch"
         config = {
             "name": f"Relay {n}",
-            "unique_id": f"nspanel_core_{host}_relay{n}",
+            "unique_id": f"nspanel_core_{safe_mac}_relay{n}",
             "command_topic": f"nspanel/{host}/r{n}_cmd",
             "state_topic": f"nspanel/{host}/r{n}_state",
             "payload_on": "1",
