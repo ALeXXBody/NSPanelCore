@@ -63,5 +63,5 @@ def test_the_044_migration_carries_the_panels(tmp_path, monkeypatch):
     assert kitchen.accepted is True
     assert kitchen.fw_md5 == "706a9e9d71321aa1c682216b91f9c136"
     assert "written" in saved
-    migrated = saved["written"]["data"]["data"] if "data" in saved["written"].get("data", {}) else saved["written"]
-    assert migrated["data"]["panels"][0]["mac"] == "e465b849a100"
+    migrated = saved["written"].get("data", saved["written"])
+    assert migrated["panels"][0]["mac"] == "e465b849a100"
