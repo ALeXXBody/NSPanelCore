@@ -147,8 +147,13 @@ async def async_subscribe_panels(hass, app_obj) -> None:
             # keep the auto_update gating.
             if panel.online and data.get("md5_firmware"):
                 reported = str(data["md5_firmware"])
+                # P559: the bridge state marker is the VERSION LINE itself —
+                # the special line's version stays 0.99.x by design, and the
+                # field carries whatever 0.99.x build the panel runs (there
+                # have been several). The OTA decision stays md5-hooked.
+                bridge = panel.version.startswith("0.99")
                 special_md5 = _special_md5(hass)
-                if panel.auto_update or (special_md5 and reported == special_md5):
+                if panel.auto_update or bridge or (special_md5 and reported == special_md5):
                     await _maybe_migrate_ota(hass, app_obj, panel, reported)
             return
         # the legacy protobuf report
