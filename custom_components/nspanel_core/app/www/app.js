@@ -165,6 +165,16 @@ class NSPanelCoreApp extends HTMLElement {
     const eid = e.data.entity_id;
     const st = e.data.new_state;
     if (!st) return;
+    // P584: the POPUP's live values — the open popup's entity changed:
+    // the same statements the server pushes, in place
+    if (this._sPopup && this._sPopup.entity === eid) {
+      const v = this._studioPopupValues();
+      const br = this.querySelector("#pp_br"); if (br && v.br) br.textContent = v.br;
+      const cu = this.querySelector("#pp_cu"); if (cu && v.cu) cu.textContent = v.cu;
+      const tg = this.querySelector("#pp_tg"); if (tg && v.tg) tg.textContent = v.tg;
+      const ps = this.querySelector("#pp_ps"); if (ps && v.ps) ps.textContent = v.ps;
+      const fs = this.querySelector("#pp_st"); if (fs && v.st) fs.textContent = v.st;
+    }
     this.querySelectorAll(`[data-tileentity="${eid}"]`).forEach((el) => {
       const kind = el.dataset.tilekind;
       let v, lit = false;
@@ -387,6 +397,186 @@ class NSPanelCoreApp extends HTMLElement {
       return { v: (s + unit).slice(0, 8), lit: false };
     }
     return { v: s === "on" ? "ON" : "—", lit: s === "on" };
+  }
+  _tileCaps(entityId) {
+    /* P584: THE STUDIO IS 1:1 WITH THE PANEL — the panel press on a
+     * complex card opens the POPUP; the Studio's Preview press must do
+     * the SAME, with the same controls, the same countdown. The caps read
+     * from the SAME fields the server's detector reads (hass.states). */
+    const st = this._hass.states[entityId];
+    if (!st) return null;
+    const dom = entityId.split(".")[0];
+    const a = st.attributes || {};
+    if (dom === "light") {
+      const modes = a.supported_color_modes || [];
+      const rgb = modes.some((m) => ["rgb", "rgbw", "rgbww", "xy", "hs"].includes(m));
+      const ct = modes.includes("color_temp");
+      const dim = modes.some((m) => ["brightness", "rgb", "rgbw", "rgbww", "xy", "hs", "color_temp"].includes(m));
+      return (rgb || ct || dim) ? {kind: "light", rgb, ct, dim} : null;
+    }
+    if (dom === "climate") return {kind: "climate",
+      modes: (a.hvac_modes || []).filter((m) => m !== "off").slice(0, 3),
+      min: a.min_temp || 7, max: a.max_temp || 35,
+      step: a.target_temperature_step || 0.5};
+    if (dom === "cover") return {kind: "cover",
+      position: !!(a.supported_features & 4)};
+    if (dom === "fan") return {kind: "fan"};
+    return null;
+  }
+  _studioPopupOpen(gi, entity) {
+    const caps = this._tileCaps(entity);
+    if (!caps) return false;
+    const placements = this._packTiles(this._design.pages[0].tiles);
+    const win = placements[gi] ? placements[gi].win : 0;
+    clearTimeout(this._sPopupTimer);
+    this._sPopup = {gi, entity, win, caps, left: 15};
+    this._sPopupTimer = setInterval(() => {
+      if (!this._sPopup) { clearInterval(this._sPopupTimer); return; }
+      this._sPopup.left -= 1;
+      if (this._sPopup.left <= 0) { this._studioPopupClose(); return; }
+      const cd = this.querySelector("#pp_cd");
+      if (cd) cd.textContent = this._sPopup.left + "s";
+    }, 1000);
+    this._paint();
+    return true;
+  }
+  _studioPopupClose() {
+    clearInterval(this._sPopupTimer);
+    this._sPopup = null;
+    this._paint();
+  }
+  _studioPopupValues() {
+    /* the SAME statements the server pushes — the values live */
+    const sp = this._sPopup;
+    if (!sp) return {};
+    const st = this._hass.states[sp.entity];
+    if (!st) return {};
+    const a = st.attributes || {};
+    const s = st.state;
+    const kind = sp.caps.kind;
+    if (kind === "light") {
+      const bri = a.brightness;
+      return {pw: s === "on" ? "1" : "0",
+              br: (s === "on" ? "ON" : "OFF") + (bri ? " · " + Math.round(bri * 100 / 255) + "%" : "")};
+    }
+    if (kind === "climate")
+      return {cu: a.current_temperature != null ? "NOW " + a.current_temperature + "°" : "NOW --°",
+              tg: a.temperature != null ? a.temperature + "°" : "--°"};
+    if (kind === "cover") {
+      const pos = a.current_position;
+      return {ps: "POSITION " + (pos != null ? Math.round(pos) : "--") + "%"};
+    }
+    if (kind === "fan") {
+      const p = a.percentage;
+      return {st: p != null ? Math.round(p) + "%" : (s === "on" ? "ON" : "OFF")};
+    }
+    return {};
+  }
+  _studioPopupRun(action) {
+    /* the SAME control semantics the panel routes (_run_control) */
+    const sp = this._sPopup;
+    if (!sp) return;
+    const eid = sp.entity;
+    const call = (domain, service, data) =>
+      this._hass.callService(domain, service, Object.assign({entity_id: eid}, data || {}));
+    const num = (v, d) => (v == null || ["unknown", "unavailable"].includes(v) ? d : parseFloat(v));
+    const kind = sp.caps.kind;
+    if (action === "toggle") return call(kind, "toggle");
+    if (action === "bri-") return call("light", "turn_on", {brightness_step_pct: -10});
+    if (action === "bri+") return call("light", "turn_on", {brightness_step_pct: 10});
+    if (action.startsWith("sw")) {
+      const SW = [{rgb_color: [255, 64, 64]}, {rgb_color: [64, 220, 96]},
+                  {rgb_color: [64, 132, 255]}, {rgb_color: [176, 64, 255]},
+                  {rgb_color: [255, 255, 255]}];
+      const i = parseInt(action.slice(2), 10);
+      if (i === 5) return sp.caps.ct ? call("light", "turn_on", {color_temp: 430})
+                                     : call("light", "turn_on", {rgb_color: [255, 184, 112]});
+      return call("light", "turn_on", SW[i] || SW[4]);
+    }
+    if (action === "temp-" || action === "temp+") {
+      const st = this._hass.states[eid];
+      const cur = num((st.attributes || {}).temperature,
+                      (sp.caps.min + sp.caps.max) / 2);
+      const nu = Math.max(sp.caps.min, Math.min(sp.caps.max,
+                     cur + (action === "temp+" ? sp.caps.step : -sp.caps.step)));
+      return call("climate", "set_temperature", {temperature: Math.round(nu * 10) / 10});
+    }
+    if (action.startsWith("mode:")) return call("climate", "set_hvac_mode", {hvac_mode: action.slice(5)});
+    if (action === "cov_open") return call("cover", "open_cover");
+    if (action === "cov_stop") return call("cover", "stop_cover");
+    if (action === "cov_close") return call("cover", "close_cover");
+    if (action === "cpos-") {
+      const st = this._hass.states[eid];
+      return call("cover", "set_cover_position",
+        {position: Math.max(0, Math.round(num((st.attributes || {}).current_position, 0) - 10))});
+    }
+    if (action === "cpos+") {
+      const st = this._hass.states[eid];
+      return call("cover", "set_cover_position",
+        {position: Math.min(100, Math.round(num((st.attributes || {}).current_position, 0) + 10))});
+    }
+    if (action === "fan_off") return call("fan", "turn_off");
+    if (action === "fan50") return call("fan", "turn_on", {percentage: 50});
+    if (action === "fan100") return call("fan", "turn_on", {percentage: 100});
+  }
+  _studioPopupHtml() {
+    /* the popup's DOM — the SAME layout the compile bakes into the dash
+     * window (the coordinates from _popup_comps), over the tile's window */
+    const sp = this._sPopup;
+    if (!sp) return "";
+    const cap = sp.caps;
+    const nWin = Math.max(1, this._packTiles(this._design.pages[0].tiles)
+      .slice(-1)[0].win + 1);
+    const px = (x, w) => `${((sp.win * 480 + x) / (nWin * 480) * 100).toFixed(3)}%`;
+    const stt = this._studioPopupValues();
+    const friendly = ((this._hass.states[sp.entity] || {}).attributes || {}).friendly_name || sp.entity;
+    const btn = (key, x, y, w, h, cls, label) =>
+      `<div class="ppb ${cls || ""}" data-ppa="${key}" style="left:${px(x, w)};top:${(y / 320 * 100).toFixed(3)}%;width:${(w / (nWin * 480) * 100).toFixed(3)}%;height:${(h / 320 * 100).toFixed(3)}%">${label || ""}</div>`;
+    let body = "";
+    if (cap.kind === "light") {
+      body += btn("toggle", 40, 92, 170, 76, "pp-power", "POWER");
+      if (cap.dim) {
+        body += btn("bri-", 230, 96, 50, 50, "pp-sq", "−");
+        body += `<div class="ppb pp-val" style="left:${px(290, 60)};top:${(96 / 320 * 100).toFixed(3)}%;width:${(60 / (nWin * 480) * 100).toFixed(3)}%;height:${(50 / 320 * 100).toFixed(3)}%" id="pp_br">${esc(stt.br || "")}</div>`;
+        body += btn("bri+", 360, 96, 50, 50, "pp-sq", "+");
+      }
+      for (let i = 0; i < 6; i++) {
+        const cols = ["#ff4040", "#40dc60", "#4084ff", "#b040ff", "#ffffff", "#ffb870"];
+        body += btn("sw" + i, 40 + i * 62, 200, 55, 55,
+                    "pp-sw" + (cap.rgb || cap.ct || i < 5 ? "" : " hide"),
+                    "", cols[i]);
+      }
+    } else if (cap.kind === "climate") {
+      body += `<div class="ppb pp-val" style="left:${px(40, 200)};top:${(60 / 320 * 100).toFixed(3)}%;width:${(200 / (nWin * 480) * 100).toFixed(3)}%" id="pp_cu">${esc(stt.cu || "")}</div>`;
+      body += btn("temp-", 40, 92, 60, 60, "pp-sq", "−");
+      body += `<div class="ppb pp-val pp-big" style="left:${px(120, 200)};top:${(92 / 320 * 100).toFixed(3)}%;width:${(200 / (nWin * 480) * 100).toFixed(3)}%;height:${(60 / 320 * 100).toFixed(3)}%" id="pp_tg">${esc(stt.tg || "")}</div>`;
+      body += btn("temp+", 340, 92, 60, 60, "pp-sq", "+");
+      (cap.modes || []).forEach((m, k) => {
+        body += btn("mode:" + m, 40 + k * 110, 180, 100, 40, "pp-mode", m.toUpperCase());
+      });
+    } else if (cap.kind === "cover") {
+      body += btn("cov_open", 40, 92, 120, 44, "pp-sq", "OPEN");
+      body += btn("cov_stop", 170, 92, 120, 44, "pp-sq", "STOP");
+      body += btn("cov_close", 300, 92, 120, 44, "pp-sq", "CLOSE");
+      body += `<div class="ppb pp-val" style="left:${px(40, 300)};top:${(150 / 320 * 100).toFixed(3)}%" id="pp_ps">${esc(stt.ps || "")}</div>`;
+      if (cap.position) {
+        body += btn("cpos-", 100, 196, 50, 50, "pp-sq", "−");
+        body += btn("cpos+", 330, 196, 50, 50, "pp-sq", "+");
+      }
+    } else if (cap.kind === "fan") {
+      body += btn("fan_off", 40, 100, 120, 44, "pp-sq", "OFF");
+      body += btn("fan50", 170, 100, 120, 44, "pp-sq", "50%");
+      body += btn("fan100", 300, 100, 120, 44, "pp-sq", "100%");
+      body += `<div class="ppb pp-val" style="left:${px(40, 300)};top:${(160 / 320 * 100).toFixed(3)}%" id="pp_st">${esc(stt.st || "")}</div>`;
+    }
+    return `
+      <div class="nsp-popup" style="left:${px(25, 430)};top:${(40 / 320 * 100).toFixed(3)}%;width:${(430 / (nWin * 480) * 100).toFixed(3)}%;height:${(245 / 320 * 100).toFixed(3)}%">
+        <div class="pp-name">${esc(friendly)}</div>
+        <div class="pp-cd" id="pp_cd">${sp.left}s</div>
+        <div class="pp-x" data-ppa="close">✕</div>
+        ${body}
+      </div>
+      <div class="pp-out" data-ppa="close" style="left:0;top:0;width:100%;height:${(40 / 320 * 100).toFixed(3)}%"></div>`;
   }
   _tilePress(entityId) {
     // P511: the 1:1 press — the same routing the panel's touch does
@@ -999,6 +1189,30 @@ class NSPanelCoreApp extends HTMLElement {
         nspanel-core-ui .stage-screen { position: absolute; left: 6.238%; top: 8.955%;
           width: 87.712%; height: 80.1%; overflow: hidden; background: #030407; border-radius: 2px; }
         nspanel-core-ui .stage-active { position: absolute; inset: 0; overflow: hidden; }
+        /* P584: the STUDIO POPUP — the same look the compile bakes: the
+         * cyan border, the dark fill, the controls in the baked places */
+        nspanel-core-ui .nsp-popup { position: absolute; border-radius: 18px;
+          background: #0f1520; border: 2px solid #39c8e8; z-index: 20;
+          box-sizing: border-box; }
+        nspanel-core-ui .pp-name { position: absolute; left: 6.9%; top: 4.5%;
+          font-size: 2em; color: #e6e9ee; }
+        nspanel-core-ui .pp-cd { position: absolute; right: 14%; top: 4.5%;
+          font-size: 1.6em; color: var(--cyan, #39c8e8); }
+        nspanel-core-ui .pp-x { position: absolute; right: 2%; top: 3%;
+          font-size: 2.4em; color: #e6e9ee; cursor: pointer; padding: 0 6px; }
+        nspanel-core-ui .pp-x:hover { color: #fff; }
+        nspanel-core-ui .pp-out { position: absolute; z-index: 19; cursor: pointer; }
+        nspanel-core-ui .ppb { position: absolute; box-sizing: border-box;
+          display: grid; place-items: center; cursor: pointer;
+          border-radius: 10px; background: #1a2230; color: #c8cbce;
+          font-size: 1.6em; text-align: center; }
+        nspanel-core-ui .ppb:hover { background: #243044; }
+        nspanel-core-ui .pp-power { background: #26303e; }
+        nspanel-core-ui .pp-sw { border-radius: 50%; }
+        nspanel-core-ui .pp-mode { font-size: 1.2em; letter-spacing: .5px; }
+        nspanel-core-ui .pp-val { background: transparent; cursor: default; }
+        nspanel-core-ui .pp-val:hover { background: transparent; }
+        nspanel-core-ui .pp-big { font-size: 2.6em; color: #ffb870; }
         nspanel-core-ui .stage-pagebg { position: absolute; inset: 0; }
         nspanel-core-ui .stage-tiles { position: absolute; inset: 0; overflow-x: auto; overflow-y: hidden;
           scrollbar-width: none; }
@@ -1330,9 +1544,22 @@ class NSPanelCoreApp extends HTMLElement {
         // P579 (the user): the interaction is PREVIEW-ONLY — in Customise
         // the press must NOT control the entity (it did: P514's "both
         // modes"); the Customise press just opens the tile's editor
-        if (this._studioMode === "preview" && el.dataset.tileentity)
-          this._tilePress(el.dataset.tileentity);
+        if (this._studioMode === "preview" && el.dataset.tileentity) {
+          // P584 (the user: THE STUDIO IS 1:1 WITH THE PANEL): the panel
+          // press on a complex card opens the POPUP — the Studio's
+          // Preview does the SAME, with the same controls and countdown
+          if (!this._studioPopupOpen(this._selTile, el.dataset.tileentity))
+            this._tilePress(el.dataset.tileentity);
+        }
         this._paint();
+      });
+    });
+    // the popup's controls + the ✕/the outside strip
+    root.querySelectorAll("[data-ppa]").forEach((el) => {
+      el.addEventListener("click", () => {
+        const a = el.dataset.ppa;
+        if (a === "close") return this._studioPopupClose();
+        this._studioPopupRun(a);
       });
     });
     // the Customise / Preview modes
@@ -2103,6 +2330,7 @@ class NSPanelCoreApp extends HTMLElement {
                     ${tileHtml(mode === "preview")}
                     ${Array.from({ length: nWin }, (_, k) =>
                       `<div class="stage-winsec" style="left:${(k * 100 / nWin).toFixed(3)}%;width:${(100 / nWin).toFixed(3)}%"></div>`).join("")}
+                    ${mode === "preview" ? this._studioPopupHtml() : ""}
                   </div>
                 </div>
                 ${mode === "customise" ? `<div class="stage-editoverlay"></div>` : ""}
