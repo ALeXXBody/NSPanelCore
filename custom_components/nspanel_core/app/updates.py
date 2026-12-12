@@ -110,24 +110,10 @@ def update_engine(hass) -> dict:
     staging = target + ".staging"
     tmp_zip = tempfile.NamedTemporaryFile(suffix=".zip", delete=False)
     try:
-        # P587b: the VERSIONED asset name — a fresh URL every version
-        # (the P557b lesson: the same-URL clobbers get stuck in the CDN).
-        # The asset lives on the APP's release tag (the releases combine
-        # the app + the engine) — the tag = the INSTALLED app's version
-        # (HACS installs the tagged zip: the version == the tag).
-        import json as _json
-        app_manifest = os.path.join(os.path.dirname(
-            os.path.dirname(os.path.abspath(__file__))), "manifest.json")
-        app_ver = "1.0.0"
-        try:
-            with open(app_manifest) as f:
-                app_ver = str(_json.load(f).get("version", "1.0.0"))
-        except OSError:
-            pass
-        asset = _bust("https://github.com/ALeXXBody/NSPanelCore/"
-                      f"releases/download/v{app_ver}/"
-                      f"nspanel_core_engine_{latest}.zip")
-        with urllib.request.urlopen(asset, timeout=300) as resp, \
+        # P588: the download = the repo's own raw URL (the evergreen
+        # channel). NOTE: GitHub's asset endpoint 404s on query strings —
+        # the raw URL's content changes with the commit, no bust needed.
+        with urllib.request.urlopen(_ENGINE_ASSET, timeout=300) as resp, \
                 open(tmp_zip.name, "wb") as f:
             shutil.copyfileobj(resp, f, 1024 * 1024)
 
