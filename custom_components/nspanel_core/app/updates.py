@@ -33,19 +33,23 @@ _ENGINE_MANIFEST = ("https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/"
 # genuinely requires newer engine parts (a silent assumption otherwise
 # broke the compile for users on older engines: "no firmware was found").
 # The Studio shows the notice; the update stays an explicit action on the
-# Updates page. The engine keeps its own versioning and release channel.
-MIN_ENGINE_VERSION = "1.0.0b7"
+# Updates page. THE ENGINE'S OWN LADDER (the user: "separate them; app
+# remains in beta as v1.0.0 beta10 and engine goes as v1.0"): the engine
+# counts 1.0, 1.1, 2.0... — independent of the app's beta train.
+MIN_ENGINE_VERSION = "1.0"
 
 
 def version_key(v: str):
-    """'1.0.0b3' -> (1, 0, 0, 3); the final '1.0.0' sorts AFTER any beta
-    of itself (beta 999). None for the unparseable (treated as missing)."""
+    """The engine's versions: '1.0' -> (1, 0, 0, 999); the app's legacy
+    '1.0.0b3' -> (1, 0, 0, 3); the final sorts AFTER any beta of itself.
+    None for the unparseable (treated as missing)."""
     import re
-    m = re.match(r"^v?(\d+)\.(\d+)\.(\d+)(?:b(\d+))?$", str(v or "").strip())
+    m = re.match(r"^v?(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:b(\d+))?$",
+                 str(v or "").strip())
     if not m:
         return None
     a, b, c, beta = m.groups()
-    return (int(a), int(b), int(c), int(beta) if beta else 999)
+    return (int(a), int(b or 0), int(c or 0), int(beta) if beta else 999)
 
 
 def _bust(url: str) -> str:
