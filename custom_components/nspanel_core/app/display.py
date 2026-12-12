@@ -672,11 +672,11 @@ def _popup_comps(gi: int, cap: dict, entity_id: str, friendly: str,
     comps.append(_ctl_pic(f"{pre}bg", _art((422, 237), (15, 21, 32),
                    f"{pre}_bf.png"), 29, 44, 422, 237))
     names += [f"{pre}bg2", f"{pre}bg"]
-    # the name text + the countdown beside the ✕ + the ✕ close
+    # the name text + the ✕ close — P586 (the user: "remove the countdown
+    # from there (again, useless text!!!!!)"): the countdown TEXT is gone;
+    # the popup still closes itself after 15s (behaviour, not text)
     tx(f"{pre}nm", label, 40, 52, 280, 30)
     names.append(f"{pre}nm")
-    tx(f"{pre}cd", "", 340, 52, 60, 30)
-    names.append(f"{pre}cd")
     hs(f"{pre}x", 410, 48, 36, 32, {"__close": True})
     names.append(f"{pre}x")
     # the outside strip closes too

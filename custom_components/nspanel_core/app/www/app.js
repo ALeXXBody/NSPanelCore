@@ -428,15 +428,13 @@ class NSPanelCoreApp extends HTMLElement {
     if (!caps) return false;
     const placements = this._packTiles(this._design.pages[0].tiles);
     const win = placements[gi] ? placements[gi].win : 0;
+    // P586 (the user: the countdown text is useless — removed): the
+    // popup still closes ITSELF after 15s, silently
     clearTimeout(this._sPopupTimer);
-    this._sPopup = {gi, entity, win, caps, left: 15};
-    this._sPopupTimer = setInterval(() => {
-      if (!this._sPopup) { clearInterval(this._sPopupTimer); return; }
-      this._sPopup.left -= 1;
-      if (this._sPopup.left <= 0) { this._studioPopupClose(); return; }
-      const cd = this.querySelector("#pp_cd");
-      if (cd) cd.textContent = this._sPopup.left + "s";
-    }, 1000);
+    this._sPopup = {gi, entity, win, caps};
+    this._sPopupTimer = setTimeout(() => {
+      if (this._sPopup && this._sPopup.gi === gi) this._studioPopupClose();
+    }, 15000);
     this._paint();
     return true;
   }
@@ -530,6 +528,7 @@ class NSPanelCoreApp extends HTMLElement {
     const px = (x, w) => `${((sp.win * 480 + x) / (nWin * 480) * 100).toFixed(3)}%`;
     const stt = this._studioPopupValues();
     const friendly = ((this._hass.states[sp.entity] || {}).attributes || {}).friendly_name || sp.entity;
+    // P586: no countdown element — the ✕ alone
     const btn = (key, x, y, w, h, cls, label) =>
       `<div class="ppb ${cls || ""}" data-ppa="${key}" style="left:${px(x, w)};top:${(y / 320 * 100).toFixed(3)}%;width:${(w / (nWin * 480) * 100).toFixed(3)}%;height:${(h / 320 * 100).toFixed(3)}%">${label || ""}</div>`;
     let body = "";
@@ -572,7 +571,6 @@ class NSPanelCoreApp extends HTMLElement {
     return `
       <div class="nsp-popup" style="left:${px(25, 430)};top:${(40 / 320 * 100).toFixed(3)}%;width:${(430 / (nWin * 480) * 100).toFixed(3)}%;height:${(245 / 320 * 100).toFixed(3)}%">
         <div class="pp-name">${esc(friendly)}</div>
-        <div class="pp-cd" id="pp_cd">${sp.left}s</div>
         <div class="pp-x" data-ppa="close">✕</div>
         ${body}
       </div>
@@ -1196,8 +1194,6 @@ class NSPanelCoreApp extends HTMLElement {
           box-sizing: border-box; }
         nspanel-core-ui .pp-name { position: absolute; left: 6.9%; top: 4.5%;
           font-size: 2em; color: #e6e9ee; }
-        nspanel-core-ui .pp-cd { position: absolute; right: 14%; top: 4.5%;
-          font-size: 1.6em; color: var(--cyan, #39c8e8); }
         nspanel-core-ui .pp-x { position: absolute; right: 2%; top: 3%;
           font-size: 2.4em; color: #e6e9ee; cursor: pointer; padding: 0 6px; }
         nspanel-core-ui .pp-x:hover { color: #fff; }

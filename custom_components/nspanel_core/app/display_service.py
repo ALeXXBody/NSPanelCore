@@ -621,30 +621,17 @@ class DisplayService:
         self.hass.async_create_task(_show())
 
     def _start_countdown(self, panel, mac: str, seconds: int = 15) -> None:
-        """The countdown beside the ✕: 15s ... 1s, then the popup closes
-        itself. One delayed callback per second, all cancellable. The
-        callback is ASYNC — HA runs it on the loop (a sync callback
-        there is a thread-safety violation: P572b's RuntimeError)."""
-        from functools import partial
+        """P586 (the user: the countdown text is useless — removed): the
+        popup still closes ITSELF after 15s, silently — one delayed
+        callback, cancellable, no writes to any text."""
         from homeassistant.helpers.event import async_call_later
 
-        async def _tick(remaining: int, _now=None):
-            info = self.open_popup.get(mac)
-            if not info:
-                return  # closed early — the chain dies here
-            pre = info["pre"]
-            if remaining > 0:
-                await self._publish_cmd(panel, json.dumps(
-                    {"command": "dash",
-                     "payload": f'{pre}cd.txt="{remaining}s"'}))
-                self._countdown_tasks[mac] = async_call_later(
-                    self.hass, timedelta(seconds=1),
-                    partial(_tick, remaining - 1))
-            else:
+        async def _close(_now=None):
+            if self.open_popup.get(mac):
                 await self._close_popup_async(panel, mac)
 
         self._countdown_tasks[mac] = async_call_later(
-            self.hass, timedelta(seconds=1), partial(_tick, seconds - 1))
+            self.hass, timedelta(seconds=seconds), _close)
 
     def _cancel_countdown(self, mac: str) -> None:
         task = self._countdown_tasks.pop(mac, None)
