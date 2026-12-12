@@ -19,10 +19,14 @@ import zipfile
 
 _LOGGER = logging.getLogger(__name__)
 
-_ENGINE_ASSET = ("https://github.com/ALeXXBody/NSPanelCore/"
-                 "releases/latest/download/nspanel_core_engine.zip")
-_ENGINE_MANIFEST = ("https://github.com/ALeXXBody/NSPanelCore/"
-                    "releases/latest/download/engine-manifest.json")
+# P588: THE ENGINE IS INDEPENDENT — its channel is the REPO itself (the
+# firmware's own pattern: the evergreen raw URLs): the manifest and the
+# bundle live in the repo tree, updated by a commit. No release assets,
+# no CDN traps, no coupling to the app's releases.
+_ENGINE_ASSET = ("https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/"
+                 "main/dist/nspanel_core_engine.zip")
+_ENGINE_MANIFEST = ("https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/"
+                    "main/engine/manifest.json")
 
 # P572: THE ENGINE IS INDEPENDENT — the app declares the minimum engine
 # version it is BUILT AND TESTED against. Bumped ONLY when an app change
@@ -102,7 +106,24 @@ def update_engine(hass) -> dict:
     staging = target + ".staging"
     tmp_zip = tempfile.NamedTemporaryFile(suffix=".zip", delete=False)
     try:
-        with urllib.request.urlopen(_bust(_ENGINE_ASSET), timeout=300) as resp, \
+        # P587b: the VERSIONED asset name — a fresh URL every version
+        # (the P557b lesson: the same-URL clobbers get stuck in the CDN).
+        # The asset lives on the APP's release tag (the releases combine
+        # the app + the engine) — the tag = the INSTALLED app's version
+        # (HACS installs the tagged zip: the version == the tag).
+        import json as _json
+        app_manifest = os.path.join(os.path.dirname(
+            os.path.dirname(os.path.abspath(__file__))), "manifest.json")
+        app_ver = "1.0.0"
+        try:
+            with open(app_manifest) as f:
+                app_ver = str(_json.load(f).get("version", "1.0.0"))
+        except OSError:
+            pass
+        asset = _bust("https://github.com/ALeXXBody/NSPanelCore/"
+                      f"releases/download/v{app_ver}/"
+                      f"nspanel_core_engine_{latest}.zip")
+        with urllib.request.urlopen(asset, timeout=300) as resp, \
                 open(tmp_zip.name, "wb") as f:
             shutil.copyfileobj(resp, f, 1024 * 1024)
 
@@ -128,8 +149,7 @@ def update_engine(hass) -> dict:
         # rejected fresh bundles against a stale manifest)
         ks, km = version_key(staged), version_key(MIN_ENGINE_VERSION)
         if ks is None or km is None or ks < km:
-            raise RuntimeError(f"the bundle {staged} is older than this "
-                               f"app's minimum {MIN_ENGINE_VERSION}")
+            raise RuntimeError(f"the bundle {staged} is older than the app's minimum {MIN_ENGINE_VERSION}")
         if not os.path.isfile(os.path.join(staging, "nxwright", "__main__.py")):
             raise RuntimeError("the engine bundle is incomplete (no nxwright)")
 

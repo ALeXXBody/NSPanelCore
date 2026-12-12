@@ -282,9 +282,16 @@ async def ws_update_status(hass, connection, msg):
         import urllib.request
         channels = app_obj.update_channels()
         base = "https://github.com/ALeXXBody/NSPanelCore/releases/latest/download/"
-        for name, asset in (("app", "app-manifest.json"), ("engine", "engine-manifest.json")):
+        # P588: the engine's probe = the repo's own raw manifest (the
+        # independent channel), the app's stays on the releases
+        for name, asset in (("app", "app-manifest.json"),
+                            ("engine", "../../main/engine/manifest.json")):
             try:
-                with urllib.request.urlopen(f"{base}{asset}?v={int(_t.time())}", timeout=15) as resp:
+                _url = (f"{base}{asset}?v={int(_t.time())}"
+                        if not asset.startswith("../") else
+                        f"https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/"
+                        f"main/engine/manifest.json?v={int(_t.time())}")
+                with urllib.request.urlopen(_url, timeout=15) as resp:
                     latest = str(json.loads(resp.read().decode()).get("version", ""))
                 channels[name]["latest"] = latest
                 channels[name]["update_available"] = latest != channels[name]["disk"]

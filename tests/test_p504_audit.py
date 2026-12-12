@@ -52,7 +52,7 @@ def test_b5_the_engine_update_is_wired_end_to_end():
     hub = (REPO / "custom_components" / "nspanel_core" / "app" /
            "updates.py").read_text()
     assert "def update_engine" in hub
-    assert "the bundle version mismatch" in hub  # the validation gate
+    assert "is older than the app's minimum" in hub  # P587b: the validation gate
     js = (REPO / "custom_components" / "nspanel_core" / "app" /
           "www/app.js").read_text()
     assert "update_engine" in js  # the button wired
