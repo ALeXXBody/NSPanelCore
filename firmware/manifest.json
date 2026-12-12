@@ -1,21 +1,21 @@
 {
-    "version": "0.2.19",
-    "notes": "Firmware 0.2.19 \u2014 the update-page progress bar REMOVED (the progress bar lives in the app's live preview, where it was asked for). Carries 0.2.18.",
+    "version": "0.2.17",
+    "notes": "Firmware 0.2.17 \u2014 the vis command, the OTA/TFT race fixed, the evergreen firmware channel (the panels fetch the manifest + the bin from the repo's raw URLs, independent of the app), the update-page bar removed (the progress bar lives in the app's live preview). Carries 0.2.14.",
     "files": {
         "firmware/sonoff/firmware.bin": {
-            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.19/native-firmware-0.2.19.bin",
-            "md5": "db533a286f32105311d46b5a3f3d153c"
+            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.17/native-firmware-0.2.17.bin",
+            "md5": "824f7bb53bdc4f898d648768f3c4f5da"
         },
         "firmware/sonoff/data_file.bin": {
-            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.19/data_file.bin",
+            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.17/data_file.bin",
             "md5": "84d04c9d6cc8ef35bf825d51a5277699"
         },
         "firmware/custom/firmware.bin": {
-            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.19/native-firmware-0.2.19.bin",
-            "md5": "db533a286f32105311d46b5a3f3d153c"
+            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.17/native-firmware-0.2.17.bin",
+            "md5": "824f7bb53bdc4f898d648768f3c4f5da"
         },
         "firmware/custom/data_file.bin": {
-            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.19/data_file.bin",
+            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.17/data_file.bin",
             "md5": "84d04c9d6cc8ef35bf825d51a5277699"
         },
         "tft/gui.tft": {
