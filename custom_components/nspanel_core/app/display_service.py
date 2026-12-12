@@ -189,7 +189,10 @@ class DisplayService:
         import json as _json
         await self._publish_cmd(
             panel, _json.dumps({"command": "dash_map",
-                                "pages": self.page_ids[mac]}))
+                                "pages": self.page_ids[mac],
+                                # P587: the UPDATE page's id (the last page)
+                                # — the panel renders the OTA progress on it
+                                "update_page": 7 + len(page_names)}))
         await self._publish_cmd(panel, _json.dumps({"command": "tft_update"}))
         _LOGGER.info("The dashboard sent to %s: %s pages, the tft_update "
                      "published", panel.name, len(page_names))

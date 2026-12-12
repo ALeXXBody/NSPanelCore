@@ -287,6 +287,26 @@ void nsp_mqtt_handle_command(const std::string &payload) {
         }
     } else if (cmd_field == "dash_map") {
         if (nsp_dash_map_apply(payload)) {
+            /* P587: the UPDATE page's id rides the map — the OTA renders
+             * the progress bar on it */
+            size_t up = payload.find("\"update_page\"");
+            if (up != std::string::npos) {
+                size_t colon = payload.find(':', up);
+                if (colon != std::string::npos) {
+                    int v = -1, digits = 0;
+                    for (size_t i = colon + 1; i < payload.size() && digits <= 3; i++) {
+                        char c = payload[i];
+                        if (c >= '0' && c <= '9') { v = (v < 0 ? 0 : v) * 10 + (c - '0'); digits++; }
+                        else if (digits) break;
+                        else if (c != ' ') break;
+                    }
+                    extern void nsp_ota_set_update_page(int page);
+                    nsp_ota_set_update_page(v);
+                    char l[64];
+                    snprintf(l, sizeof(l), "dash_map: update page %d", v);
+                    nsp_mqtt_publish_log(l);
+                }
+            }
             nsp_mqtt_publish_log("dash: page map adopted");
         } else {
             nsp_mqtt_publish_log("dash_map: rejected payload");
