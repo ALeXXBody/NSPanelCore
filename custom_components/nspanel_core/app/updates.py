@@ -30,7 +30,7 @@ _ENGINE_MANIFEST = ("https://github.com/ALeXXBody/NSPanelCore/"
 # broke the compile for users on older engines: "no firmware was found").
 # The Studio shows the notice; the update stays an explicit action on the
 # Updates page. The engine keeps its own versioning and release channel.
-MIN_ENGINE_VERSION = "1.0.0b5"
+MIN_ENGINE_VERSION = "1.0.0b7"
 
 
 def version_key(v: str):
@@ -84,11 +84,19 @@ def update_engine(hass) -> dict:
     incomplete = any(not os.path.exists(os.path.join(engine_dir(hass), need))
                      for need in ("nxwright/__main__.py",
                                   "nxwright_firmware/firmware"))
-    if current == latest and not incomplete:
+    # P587: the app's MINIMUM is the real gate — an engine OLDER than what
+    # this app build needs (the kit's pages the compile expects, the
+    # toolchain) re-installs even when the published manifest lags (the
+    # CDN may serve a stale "latest")
+    stale_engine = (version_key(current) is not None and
+                    version_key(MIN_ENGINE_VERSION) is not None and
+                    version_key(current) < version_key(MIN_ENGINE_VERSION))
+    if current == latest and not (incomplete or stale_engine):
         return {"ok": True, "version": current, "note": "already current"}
-    if current == latest and incomplete:
-        _LOGGER.warning("the engine says %s but the toolchain is incomplete "
-                        "— re-installing (the repair)", current)
+    if current == latest and (incomplete or stale_engine):
+        _LOGGER.warning("the engine says %s but it is incomplete or older "
+                        "than the app's minimum %s — re-installing (the "
+                        "repair)", current, MIN_ENGINE_VERSION)
 
     target = engine_dir(hass)
     staging = target + ".staging"
@@ -115,8 +123,13 @@ def update_engine(hass) -> dict:
         # a truncated/corrupt bundle NEVER swaps in
         with open(os.path.join(staging, "manifest.json")) as f:
             staged = str(json.load(f).get("version", ""))
-        if staged != latest:
-            raise RuntimeError(f"the bundle version mismatch: {staged} != {latest}")
+        # P587: the bundle must be AT LEAST the app's minimum (the CDN's
+        # "latest" may lag behind what was just uploaded — the == check
+        # rejected fresh bundles against a stale manifest)
+        ks, km = version_key(staged), version_key(MIN_ENGINE_VERSION)
+        if ks is None or km is None or ks < km:
+            raise RuntimeError(f"the bundle {staged} is older than this "
+                               f"app's minimum {MIN_ENGINE_VERSION}")
         if not os.path.isfile(os.path.join(staging, "nxwright", "__main__.py")):
             raise RuntimeError("the engine bundle is incomplete (no nxwright)")
 
