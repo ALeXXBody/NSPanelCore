@@ -45,6 +45,14 @@ static int64_t s_last_progress_us = 0;
 
 int nsp_ota_progress(void) { return s_progress; }
 
+/* P588b: THE RACE — the OTA task's bar render (the page switch, the
+ * val/pct writes) interleaving into the TFT block stream corrupted the
+ * flash (the user's panels: the garbled screensaver, the white tiles —
+ * the P361 failure class: the display writes during the stream). The
+ * TFT task owns the display for its whole lifetime; the OTA task SKIPS
+ * its cycle while that flag is set. */
+static volatile bool s_tft_streaming = false;
+
 /* P587: the panel's UPDATE page — the real progress bar on the display.
  * The app pushes the page's id in the dash_map ("update_page"); the OTA
  * switches to it when a download actually starts and drives the bar
@@ -273,6 +281,13 @@ static void nsp_twdt_resume_after_stream(void) {
 }
 
 static void nsp_ota_fw_task(void *) {
+    if (s_tft_streaming) {
+        /* P588b: the TFT is streaming — the display's writes would
+         * corrupt the block stream; this cycle skips (the next poll
+         * picks the checksum up) */
+        nsp_mqtt_publish_log("OTA: skipped — the TFT is streaming");
+        vTaskDelete(nullptr); return;
+    }
     s_progress = 0;
     s_last_progress_us = esp_timer_get_time();
     nsp_mqtt_publish_log("OTA: task started");
@@ -455,6 +470,7 @@ static void nsp_tft_hex_log(const char *tag, const uint8_t *b, int n) {
 }
 
 static void nsp_tft_task(void *) {
+    s_tft_streaming = true;   // P588b: the OTA task must stay off the wire
     nsp_twdt_suspend_for_flash();  // P321c: the stream outruns the watchdog
     /* P352: the panel identifies itself on every TFT fetch — the manager's
      * per-panel serving slot (P279) only engages when the requester is
@@ -969,6 +985,7 @@ static void nsp_tft_task(void *) {
     nsp_twdt_resume_after_stream();  // P321c
     s_state = OTA_IDLE;
     nsp_twdt_resume_after_stream();  // P361 (audit H2)
+    s_tft_streaming = false;  // P588b: the wire is free
     vTaskDelete(nullptr);
 }
 
