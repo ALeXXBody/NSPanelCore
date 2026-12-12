@@ -45,43 +45,12 @@ static int64_t s_last_progress_us = 0;
 
 int nsp_ota_progress(void) { return s_progress; }
 
-/* P588b: THE RACE — the OTA task's bar render (the page switch, the
- * val/pct writes) interleaving into the TFT block stream corrupted the
- * flash (the user's panels: the garbled screensaver, the white tiles —
- * the P361 failure class: the display writes during the stream). The
- * TFT task owns the display for its whole lifetime; the OTA task SKIPS
- * its cycle while that flag is set. */
+/* P588b: THE RACE — the display writes during the TFT block stream
+ * corrupt the flash (the P361 class). The TFT task owns the display for
+ * its whole lifetime; the OTA task SKIPS its cycle while that flag is
+ * set. P590: the progress bar belongs to the APP'S LIVE PREVIEW (the
+ * user's correction) — the firmware renders none. */
 static volatile bool s_tft_streaming = false;
-
-/* P587: the panel's UPDATE page — the real progress bar on the display.
- * The app pushes the page's id in the dash_map ("update_page"); the OTA
- * switches to it when a download actually starts and drives the bar
- * (update.j0.val) + the percent text (update.pct.txt) from the stream. */
-static int s_update_page = -1;          // -1: the app hasn't told us (no bar)
-static int s_bar_last = -1;             // the throttle: the pushed percent
-
-void nsp_ota_set_update_page(int page) { s_update_page = page; }
-int nsp_ota_update_page(void) { return s_update_page; }
-
-extern void nsp_display_send_command(const char *cmd);
-static void nsp_ota_bar_render(bool start) {
-    if (s_update_page < 0) return;
-    char cmd[48];
-    if (start) {
-        snprintf(cmd, sizeof(cmd), "page %d", s_update_page);
-        nsp_display_send_command(cmd);
-        s_bar_last = -1;
-    }
-    int pct = s_progress;
-    if (pct < 0) pct = 0;
-    if (pct > 100) pct = 100;
-    if (s_bar_last >= 0 && pct - s_bar_last < 4 && pct < 100) return;
-    s_bar_last = pct;
-    snprintf(cmd, sizeof(cmd), "update.j0.val=%d", pct);
-    nsp_display_send_command(cmd);
-    snprintf(cmd, sizeof(cmd), "update.pct.txt=\"%d%%\"", pct);
-    nsp_display_send_command(cmd);
-}
 
 /* P361: the OTA state name for the status report — the manager's UI
  * progress bar consumes it ("updating_fw"/"updating_fs"/"" idle). */
@@ -229,12 +198,10 @@ typedef struct { esp_ota_handle_t handle; bool ok; size_t done; size_t total; } 
 static bool fw_sink(void *vctx, const uint8_t *data, size_t len) {
     fw_sink_ctx *c = (fw_sink_ctx *)vctx;
     if (esp_ota_write(c->handle, data, len) != ESP_OK) { c->ok = false; return false; }
-    /* P587: the download progress — the bar on the panel's display */
     if (c->total > 0) {
         c->done += len;
         int pct = (int)((100ULL * c->done) / c->total);
         if (pct > s_progress) s_progress = pct;  // monotonic
-        nsp_ota_bar_render(false);
     }
     return true;
 }
@@ -245,7 +212,6 @@ static bool fs_sink(void *vctx, const uint8_t *data, size_t len) {
     if (esp_partition_write(c->fs, c->off, data, len) != ESP_OK) { c->ok = false; return false; }
     c->off += len;
     s_progress = (int)((100ULL * c->off) / c->fs->size);  // monotonic vs partition size
-    nsp_ota_bar_render(false);  // P587: the bar on the panel
     return true;
 }
 
@@ -382,7 +348,6 @@ static void nsp_ota_fw_task(void *) {
             nsp_mqtt_publish_log("OTA: downloading firmware (streaming)");
             s_last_progress_us = esp_timer_get_time();
             s_progress = 0;
-            nsp_ota_bar_render(true);   // P587: the panel's progress bar
             fw_sink_ctx ctx = { handle, true, 0, 0 };
             size_t total = nsp_http_stream(evg_url.c_str(),
                                            fw_sink, &ctx, &ctx.total);
@@ -422,7 +387,6 @@ static void nsp_ota_fw_task(void *) {
     // Firmware was already current: the fs update may proceed under THIS fw.
     s_state = OTA_FS;
     s_progress = 0;
-    nsp_ota_bar_render(true);   // P587: the bar for the data-file phase too
     s_last_progress_us = esp_timer_get_time();
     std::string fs_checksum;
     for (int i = 0; i < 60 && fs_checksum.empty(); i++) {
@@ -443,7 +407,6 @@ static void nsp_ota_fw_task(void *) {
     }
     bool wrote = false;
     if (g_cfg.md5_data_file.compare(0, 32, fs_checksum, 0, 32) != 0) {
-        nsp_ota_bar_render(true);
         if (nsp_write_fs_partition(fs_checksum)) {
             g_cfg.md5_data_file = fs_checksum.substr(0, 32);
             nsp_config_save();

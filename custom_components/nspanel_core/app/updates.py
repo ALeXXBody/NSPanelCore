@@ -36,7 +36,7 @@ _ENGINE_MANIFEST = ("https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/"
 # Updates page. THE ENGINE'S OWN LADDER (the user: "separate them; app
 # remains in beta as v1.0.0 beta10 and engine goes as v1.0"): the engine
 # counts 1.0, 1.1, 2.0... — independent of the app's beta train.
-MIN_ENGINE_VERSION = "1.0"
+MIN_ENGINE_VERSION = "1.1"
 
 
 def version_key(v: str):

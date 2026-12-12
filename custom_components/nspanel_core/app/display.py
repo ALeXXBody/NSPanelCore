@@ -1757,11 +1757,8 @@ def generate_project(design: dict, photos: dict, kit: str, out: str,
     lines = "\n".join(f'    "{n}",' for n in names)
     marker = '    "scenes",'
     if marker in app_toml and names:
-        # P587: the UPDATE page appended LAST (after the dash pages) — the
-        # kit's pages/update.page.toml rides the copytree; the panel
-        # renders the OTA progress on it (the firmware's update_page id =
-        # 7 + the dash windows, pushed in the dash_map)
-        lines += "\n    \"update\","
+        # P590: the update page is GONE (the progress bar lives in the
+        # Studio's live preview, not on the panel)
         app_toml = app_toml.replace(marker, marker + "\n" + lines, 1)
     # P572b: the picture registry lands AFTER the dash-pages loop below —
     # the popups' arts are discovered THERE (the premature write saw an

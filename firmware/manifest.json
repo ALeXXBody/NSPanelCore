@@ -1,21 +1,21 @@
 {
-    "version": "0.2.18",
-    "notes": "Firmware 0.2.18 \u2014 THE FIRMWARE'S OWN CHANNEL: the panels fetch the manifest + the bin straight from the repo's raw URLs (independent of the app's releases; the app's endpoints = the legacy fallback). Carries 0.2.17.",
+    "version": "0.2.19",
+    "notes": "Firmware 0.2.19 \u2014 the update-page progress bar REMOVED (the progress bar lives in the app's live preview, where it was asked for). Carries 0.2.18.",
     "files": {
         "firmware/sonoff/firmware.bin": {
-            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.18/native-firmware-0.2.18.bin",
-            "md5": "fc4bd7113b8a6259766c609314237ba6"
+            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.19/native-firmware-0.2.19.bin",
+            "md5": "db533a286f32105311d46b5a3f3d153c"
         },
         "firmware/sonoff/data_file.bin": {
-            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.18/data_file.bin",
+            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.19/data_file.bin",
             "md5": "84d04c9d6cc8ef35bf825d51a5277699"
         },
         "firmware/custom/firmware.bin": {
-            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.18/native-firmware-0.2.18.bin",
-            "md5": "fc4bd7113b8a6259766c609314237ba6"
+            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.19/native-firmware-0.2.19.bin",
+            "md5": "db533a286f32105311d46b5a3f3d153c"
         },
         "firmware/custom/data_file.bin": {
-            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.18/data_file.bin",
+            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.19/data_file.bin",
             "md5": "84d04c9d6cc8ef35bf825d51a5277699"
         },
         "tft/gui.tft": {

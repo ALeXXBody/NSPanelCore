@@ -99,6 +99,29 @@ class NSPanelCoreApp extends HTMLElement {
       const p = this._data.panels.find((x) => x.mac === m.mac);
       if (p) { p.online = true; p.version = m.data.version || p.version; }
       if (this._detailMac === m.mac && this._detail) this._detail.telemetry = m.data;
+      // P590: THE PROGRESS BAR IN THE LIVE PREVIEW — the panel's real
+      // transfer progress (the state + the percent) drives the overlay
+      // over the stage, in place (no repaint — the typing survives)
+      if (m.data && typeof m.data.state === "string" &&
+          m.data.state.startsWith("updating")) {
+        if (this._view === "studio" && this._designMac === m.mac) {
+          this._sendOverlay = {mac: m.mac, stage: "panel",
+                               state: m.data.state,
+                               progress: m.data.progress || 0};
+          const ov = this.querySelector(".stage-updating");
+          if (ov) {
+            const fill = ov.querySelector(".su-fill");
+            const pct = ov.querySelector(".su-pct");
+            if (fill) fill.style.width = (m.data.progress || 0) + "%";
+            if (pct) pct.textContent = Math.round(m.data.progress || 0) + "%";
+          } else this._paintSafe();
+        }
+      } else if (this._sendOverlay && this._sendOverlay.mac === m.mac) {
+        // the transfer done — the overlay lifts, the preview returns
+        this._sendOverlay = null;
+        const ov = this.querySelector(".stage-updating");
+        if (ov) ov.remove();
+      }
       return; // P506: the status push never repaints (the typing survives)
     } else if (m.kind === "discovered") {
       if (!this._data.discovered.find((x) => x.node === m.panel.node))
@@ -109,6 +132,12 @@ class NSPanelCoreApp extends HTMLElement {
     } else if (m.kind === "panels_changed" || m.kind === "rooms_changed") {
       this._refresh();
       return;
+    } else if (m.kind === "send_stage") {
+      /* P590: the Send's stages — the compile, then the panel's pull */
+      if (this._view === "studio" && this._designMac === m.mac) {
+        this._sendOverlay = {mac: m.mac, stage: m.stage, progress: 0};
+        this._paintSafe();
+      }
     } else if (m.kind === "engine_probe") {
       /* P572: the published-latest probe landed (the 30-min cache) — the
        * notice's available state goes live; the next _paintSafe renders it */
@@ -1187,6 +1216,19 @@ class NSPanelCoreApp extends HTMLElement {
         nspanel-core-ui .stage-screen { position: absolute; left: 6.238%; top: 8.955%;
           width: 87.712%; height: 80.1%; overflow: hidden; background: #030407; border-radius: 2px; }
         nspanel-core-ui .stage-active { position: absolute; inset: 0; overflow: hidden; }
+        /* P590: the SEND progress in the live preview — the 1:1: what the
+         * panel is doing shows here */
+        nspanel-core-ui .stage-updating { position: absolute; inset: 0;
+          z-index: 30; background: rgba(13, 16, 22, .88);
+          display: flex; flex-direction: column; align-items: center;
+          justify-content: center; gap: 10px; }
+        nspanel-core-ui .su-label { color: #c8cbce; font-size: 1.6em;
+          letter-spacing: 1px; }
+        nspanel-core-ui .su-bar { width: 62%; height: 12px; border-radius: 8px;
+          background: #1a2230; overflow: hidden; }
+        nspanel-core-ui .su-fill { height: 100%; border-radius: 8px;
+          background: var(--cyan, #39c8e8); transition: width .4s ease; }
+        nspanel-core-ui .su-pct { color: var(--cyan, #39c8e8); font-size: 1.4em; }
         /* P584: the STUDIO POPUP — the same look the compile bakes: the
          * cyan border, the dark fill, the controls in the baked places */
         nspanel-core-ui .nsp-popup { position: absolute; border-radius: 18px;
@@ -2321,6 +2363,12 @@ class NSPanelCoreApp extends HTMLElement {
             <div class="stage-screen" id="stage_screen">
               <div class="stage-active" id="stage_active">
                 <div class="stage-pagebg" style="background:${pageBg}"></div>
+                ${this._sendOverlay && this._sendOverlay.mac === this._designMac ? `
+                <div class="stage-updating">
+                  <div class="su-label">${this._sendOverlay.stage === "compile" ? "Compiling…" : "Updating the panel"}</div>
+                  <div class="su-bar"><div class="su-fill" style="width:${this._sendOverlay.progress || 0}%"></div></div>
+                  <div class="su-pct">${Math.round(this._sendOverlay.progress || 0)}%</div>
+                </div>` : ""}
                 <div class="stage-tiles">
                   <div class="stage-canvas" style="width:${(canvasW / 480 * 100).toFixed(2)}%">
                     ${tileHtml(mode === "preview")}
