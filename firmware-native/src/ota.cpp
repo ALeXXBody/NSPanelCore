@@ -184,6 +184,45 @@ static std::string nsp_manager_url(const char *path) {
     return std::string(url);
 }
 
+/* ---- P589: THE EVERGREEN FIRMWARE CHANNEL — the app is out of the loop ----
+ * The panels fetch the firmware's own manifest + the bin straight from the
+ * repo's raw URLs (the firmware's own versioning: 0.2.x, bumped by a
+ * commit, independent of the app's releases). The app's endpoints stay
+ * ONLY for the legacy migration panels. */
+static const char *EVG_MANIFEST =
+    "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/manifest.json";
+
+/* the manifest's "files" map: the key's object's field ("url"/"md5") */
+static bool nsp_evg_field(const std::string &manifest, const char *key,
+                          const char *field, std::string &out) {
+    size_t k = manifest.find(std::string("\"") + key + "\"");
+    if (k == std::string::npos) return false;
+    size_t obj_end = manifest.find("}", k);
+    size_t stop = (obj_end == std::string::npos) ? manifest.size() : obj_end;
+    size_t f = manifest.find(std::string("\"") + field + "\"", k);
+    if (f == std::string::npos || f > stop) return false;
+    size_t q1 = manifest.find('"', manifest.find(':', f) + 1);
+    if (q1 == std::string::npos) return false;
+    size_t q2 = manifest.find('"', q1 + 1);
+    if (q2 == std::string::npos) return false;
+    out = manifest.substr(q1 + 1, q2 - q1 - 1);
+    return out.size() >= 32 || std::string(field) == "url";
+}
+
+/* the evergreen checksum: the manifest's md5 for the panel's bin */
+static bool nsp_evg_checksum(std::string &checksum, std::string &bin_url) {
+    std::string manifest;
+    if (!nsp_http_get_small(EVG_MANIFEST, manifest) || manifest.size() < 64)
+        return false;
+    /* the sonoff and the custom keys map to the same build — take either */
+    if (!nsp_evg_field(manifest, "firmware/sonoff/firmware.bin", "md5", checksum))
+        return false;
+    if (checksum.size() < 32) return false;
+    if (!nsp_evg_field(manifest, "firmware/sonoff/firmware.bin", "url", bin_url)
+        || bin_url.size() < 12) return false;
+    return true;
+}
+
 /* ---- stream sinks ---- */
 
 typedef struct { esp_ota_handle_t handle; bool ok; size_t done; size_t total; } fw_sink_ctx;
@@ -293,19 +332,25 @@ static void nsp_ota_fw_task(void *) {
     nsp_mqtt_publish_log("OTA: task started");
     nsp_twdt_suspend_for_flash();  // P321c: the erase cannot be interrupted
 
-    std::string checksum;
-    for (int i = 0; i < 60 && checksum.empty(); i++) {
-        s_last_progress_us = esp_timer_get_time();  // legit waiting, not stalled
-        if (i < 3) {  // P184: the first three attempts log the URL being used
-            char l[160];
-            snprintf(l, sizeof(l), "OTA: checksum attempt %d url=%s", i + 1,
-                     nsp_manager_url("/checksum_firmware").c_str());
-            nsp_mqtt_publish_log(l);
+    /* P589: THE EVERGREEN FIRST — the firmware's own channel (the raw
+     * manifest on the repo, independent of the app). The app's endpoint
+     * = the fallback for the offline-GitHub moments only. */
+    std::string checksum, evg_url;
+    if (nsp_evg_checksum(checksum, evg_url)) {
+        char l[128];
+        snprintf(l, sizeof(l), "OTA: evergreen checksum %.8s… url=%s",
+                 checksum.c_str(), evg_url.c_str());
+        nsp_mqtt_publish_log(l);
+    } else {
+        checksum.clear();
+        nsp_mqtt_publish_log("OTA: the evergreen probe failed — the app fallback");
+        for (int i = 0; i < 10 && checksum.empty(); i++) {
+            s_last_progress_us = esp_timer_get_time();
+            bool ok = nsp_http_get_small(nsp_manager_url("/checksum_firmware").c_str(), checksum);
+            if (ok && checksum.size() >= 32) break;
+            vTaskDelay(pdMS_TO_TICKS(1000));
         }
-        bool ok = nsp_http_get_small(nsp_manager_url("/checksum_firmware").c_str(), checksum);
-        if (!ok && i < 3) nsp_mqtt_publish_log("OTA: checksum attempt failed");
-        if (ok && checksum.size() >= 32) break;
-        vTaskDelay(pdMS_TO_TICKS(1000));
+        evg_url = nsp_manager_url("/download_firmware");
     }
     if (checksum.size() < 32) {
         nsp_mqtt_publish_log("OTA: checksum fetch FAILED after retries");
@@ -339,7 +384,7 @@ static void nsp_ota_fw_task(void *) {
             s_progress = 0;
             nsp_ota_bar_render(true);   // P587: the panel's progress bar
             fw_sink_ctx ctx = { handle, true, 0, 0 };
-            size_t total = nsp_http_stream(nsp_manager_url("/download_firmware").c_str(),
+            size_t total = nsp_http_stream(evg_url.c_str(),
                                            fw_sink, &ctx, &ctx.total);
             {
                 char l[96];

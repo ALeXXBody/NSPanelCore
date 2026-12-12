@@ -15,7 +15,7 @@
  * migration. 0.99.x parses as the Core family (the patch <= 99). */
 #define FW_VERSION "0.99.0"
 #else
-#define FW_VERSION "0.2.17"
+#define FW_VERSION "0.2.18"
 #endif
 
 /* Publish topics (built from wifi_hostname, VERBATIM — no sanitization) */
