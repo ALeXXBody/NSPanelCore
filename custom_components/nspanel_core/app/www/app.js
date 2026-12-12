@@ -367,7 +367,10 @@ class NSPanelCoreApp extends HTMLElement {
       .then((r) => {
         this._status = r.ok ? "the engine updated to " + (r.version || "?")
           : "the engine update failed: " + (r.error || "unknown");
-        this._loadUpdates(); this._paint();
+        // P592b: THE NOTICE DISAPPEARS — the engine_status re-reads from
+        // the server (the updated engine): the banner lifts on every view
+        this._refresh();
+        this._loadUpdates();
       })
       .catch((e) => { this._status = "the engine update failed: " + (e.message || e); this._loadUpdates(); this._paint(); });
   }
@@ -1592,6 +1595,11 @@ class NSPanelCoreApp extends HTMLElement {
         this._paint();
       });
     });
+    // P592: the engine notice's button -> the Updates page (the engine
+    // update's button lives there)
+    root.querySelectorAll("[data-engnav]").forEach((b) => {
+      b.addEventListener("click", () => this._nav("updates"));
+    });
     // the popup's controls + the ✕/the outside strip
     root.querySelectorAll("[data-ppa]").forEach((el) => {
       el.addEventListener("click", () => {
@@ -2269,19 +2277,20 @@ class NSPanelCoreApp extends HTMLElement {
      * explicit action on the Updates page. */
     const es = this._data && this._data.engine_status;
     if (!es) return "";
+    const goBtn = `<button class="btn primary" data-engnav style="white-space:nowrap">Open the Updates page</button>`;
     if (es.required) return `
       <div class="card" style="border:1px solid #e5484d;background:#2a1416;margin-bottom:14px">
         <div class="row"><div>
           <div class="name">The engine update is required</div>
-          <div class="meta">The installed engine ${esc(es.disk || "is missing")} is older than what this app build needs (${esc(es.min)}). The compile will fail until it is updated — Updates → The panel engine.</div>
-        </div></div>
+          <div class="meta">The installed engine ${esc(es.disk || "is missing")} is older than what this app build needs (${esc(es.min)}). The compile will fail until it is updated.</div>
+        </div>${goBtn}</div>
       </div>`;
     if (es.available) return `
       <div class="card" style="border:1px solid var(--cyan);background:#101a20;margin-bottom:14px">
         <div class="row"><div>
           <div class="name">A new engine version is available</div>
-          <div class="meta">Installed: ${esc(es.disk)} · Published: ${esc(es.latest)}. The app works as is — the update is your choice, Updates → The panel engine.</div>
-        </div></div>
+          <div class="meta">Installed: ${esc(es.disk)} · Published: ${esc(es.latest)}. The app works as is — the update is your choice.</div>
+        </div>${goBtn}</div>
       </div>`;
     return "";
   }
