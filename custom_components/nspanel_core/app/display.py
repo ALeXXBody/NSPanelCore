@@ -106,19 +106,23 @@ def _load_zi_font(path: str, engine_dir: str | None):
     """nxwright's own reader over the compiled .zi — the SAME glyphs the
     panel draws, so the hug is exact. None when nxwright is not loadable
     here (the bake then keeps the kit's boxes)."""
+    # P594b: THE IMPORT ISOLATION — the first try imports the engine's
+    # nxwright with the engine NOT yet on sys.path: the partial package
+    # then CACHES in sys.modules and every later import reuses it ("No
+    # module named 'nxwright.project'") — the hug's measurement silently
+    # died and the compiled pages kept the kit's geometry (the user's
+    # clipped texts). The engine path goes in FIRST and a stale partial
+    # package is purged before the import.
+    if not engine_dir or not os.path.isdir(engine_dir):
+        return None
+    if engine_dir not in sys.path:
+        sys.path.insert(0, engine_dir)
+    sys.modules.pop("nxwright", None)
     try:
         from nxwright.project import zi_font
         from nxwright.project.device_settings import TextCodec
     except ImportError:
-        if not engine_dir or not os.path.isdir(engine_dir):
-            return None
-        if engine_dir not in sys.path:
-            sys.path.insert(0, engine_dir)
-        try:
-            from nxwright.project import zi_font
-            from nxwright.project.device_settings import TextCodec
-        except ImportError:
-            return None
+        return None
     try:
         return zi_font.decode_font(open(path, "rb").read()), TextCodec
     except Exception:
@@ -1188,6 +1192,7 @@ def _tile_component(index: int, tile: dict, x: int, y: int, w: int = TILE_W,
 name = "{name}"
 type = "dual-state-button"
 sendkey = 3
+font = "NotoSans24"
 txt = "{label}"
 txt_maxl = {max(len(label), 16)}
 x = {x}
@@ -1711,7 +1716,15 @@ def generate_project(design: dict, photos: dict, kit: str, out: str,
     # (the oversized spans carry to the next window); the global tile
     # indexes survive for the control-page routing
     windows = window_chunks(pages[0].get("tiles", []) or []) if pages else []
+    # P594b: the design with NO tiles still compiles ONE empty dash window —
+    # the panel's dash swipe target is the COMPILED page (the kit's stock
+    # home is never what the studio shows)
     names = [f"dash_{n + 1}" for n in range(len(windows))]
+    # P594b: the pages EXIST but hold no tiles: the one empty dash window
+    # (the panel's dash = the compiled page, not the kit's stock home).
+    # A design without pages at all compiles nothing.
+    if pages and not names:
+        names, windows = ["dash_1"], [[]]
     popup_reg = _popup_registry(design, capabilities) if capabilities else {}
     popups = {}
     # P571: the ctl pages are GONE — Rule 1: the popup lives on the
