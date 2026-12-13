@@ -195,6 +195,17 @@ class DisplayService:
             panel, _json.dumps({"command": "dash_map",
                                 "pages": self.page_ids[mac]}))
         await self._publish_cmd(panel, _json.dumps({"command": "tft_update"}))
+        # P595: THE POPUP COMPONENTS HIDE AFTER THE FLASH — the compile
+        # bakes them VISIBLE (the Nextion's vis is runtime-only), so the
+        # panel's dash showed the popup's controls open until a card press.
+        # The vis=0 for every popup comp of every window, right after the
+        # tft lands: the dash shows the cards; the press reveals the popup.
+        m = self.maps.get(mac) or {}
+        for window in m.values():
+            for pop in (window.get("popups") or {}).values():
+                for nm in pop.get("names", []):
+                    await self._publish_cmd(panel, _json.dumps(
+                        {"command": "dash", "payload": f"vis {nm},0"}))
         _LOGGER.info("The dashboard sent to %s: %s pages, the tft_update "
                      "published", panel.name, len(page_names))
         return {"ok": True, "pages": len(page_names)}
