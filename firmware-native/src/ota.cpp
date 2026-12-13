@@ -599,7 +599,13 @@ static void nsp_tft_task(void *) {
              * "display drops bytes at 115200" theory is dead: the display
              * goes SILENT mid-reply — a protocol/state problem, not byte
              * loss. No baud switching during the transfer at all. */
-            snprintf(cmd, sizeof(cmd), "whmi-wris %lld,115200,1", (long long)file_size);
+            /* P593: THE RESUME IS OFF — the display's flash write-pointer
+             * survives every power cycle, so a resumed upload never
+             * rewrites the bytes below it: the race-corrupted region
+             * persisted across every re-flash (the user's artifacts).
+             * res=0 = the pointer resets, the FULL rewrite from byte 0 —
+             * the corruption self-heals (2 MB over the LAN is seconds). */
+            snprintf(cmd, sizeof(cmd), "whmi-wris %lld,115200,0", (long long)file_size);
             nsp_display_send_now(cmd);
         }
         vTaskDelay(pdMS_TO_TICKS(120));

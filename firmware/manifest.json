@@ -1,21 +1,21 @@
 {
-    "version": "0.2.17",
-    "notes": "Firmware 0.2.17 \u2014 the vis command, the OTA/TFT race fixed, the evergreen firmware channel (the panels fetch the manifest + the bin from the repo's raw URLs, independent of the app), the update-page bar removed (the progress bar lives in the app's live preview). Carries 0.2.14.",
+    "version": "0.2.18",
+    "notes": "Firmware 0.2.18 \u2014 THE CLEAN TFT FLASH: the upload's resume flag OFF (res=0) \u2014 the display's flash pointer no longer survives the re-flashes, every Send rewrites the display from byte 0 (the corrupted region self-heals). Carries 0.2.17.",
     "files": {
         "firmware/sonoff/firmware.bin": {
-            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.17/native-firmware-0.2.17.bin",
-            "md5": "824f7bb53bdc4f898d648768f3c4f5da"
+            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.18/native-firmware-0.2.18.bin",
+            "md5": "a7e67a72b29492a226e584f3e0a057d8"
         },
         "firmware/sonoff/data_file.bin": {
-            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.17/data_file.bin",
+            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.18/data_file.bin",
             "md5": "84d04c9d6cc8ef35bf825d51a5277699"
         },
         "firmware/custom/firmware.bin": {
-            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.17/native-firmware-0.2.17.bin",
-            "md5": "824f7bb53bdc4f898d648768f3c4f5da"
+            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.18/native-firmware-0.2.18.bin",
+            "md5": "a7e67a72b29492a226e584f3e0a057d8"
         },
         "firmware/custom/data_file.bin": {
-            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.17/data_file.bin",
+            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.18/data_file.bin",
             "md5": "84d04c9d6cc8ef35bf825d51a5277699"
         },
         "tft/gui.tft": {
