@@ -432,9 +432,11 @@ void nsp_screensaver_idle_poll(void) {
  * report). The panel stores the last values and writes them the moment
  * the screensaver page opens. */
 static std::string s_last_time;
+static std::string s_last_time12;  // P603: the 12-hour string from time12
 static std::string s_last_date;
 static std::string s_last_ampm;
 static void nsp_display_set_text(const char *object, const char *value);  // P364: defined below
+static std::string nsp_display_clock_string(void);  // P603: defined below
 
 void nsp_display_show_screensaver(void) {
     if (!s_display_ready) return;
@@ -473,7 +475,8 @@ void nsp_display_show_screensaver(void) {
     /* P364: the clock shows the REAL time immediately — the page's text
      * objects otherwise hold "00:00" until the next minute-publish. */
     if (!s_last_time.empty() && nsp_screensaver_clock_visible())
-        nsp_display_set_text("screensaver.curTime", s_last_time.c_str());
+        nsp_display_set_text("screensaver.curTime",
+                             nsp_display_clock_string().c_str());  // P603
     if (!s_last_date.empty() && nsp_screensaver_date_visible())
         nsp_display_set_text("screensaver.curDay", s_last_date.c_str());
     if (!s_last_ampm.empty() && nsp_screensaver_date_visible() &&
@@ -497,9 +500,33 @@ static void nsp_display_set_text(const char *object, const char *value) {
     nsp_display_send_command(cmd.c_str());
 }
 
+/* P603: the clock string the panel SHOWS — its own clock_12h switch
+ * picks the 12-hour or the 24-hour cached string (both arrive on the
+ * status topics). Empty 12h cache (no time12 yet) falls back to 24h. */
+static std::string nsp_display_clock_string(void) {
+    extern bool nsp_screensaver_12h(void);
+    if (nsp_screensaver_12h() && !s_last_time12.empty())
+        return s_last_time12;
+    return s_last_time;
+}
+
 void nsp_display_set_clock(const std::string &time_str) {
-    /* P364: store for the immediate write on every screensaver navigation. */
+    /* P364: store for the immediate write on every screensaver navigation.
+     * P603: a 12-hour panel must not have the 24h string overwrite its
+     * 12-hour one (both topics fire) — the write picks by the flag. */
     s_last_time = time_str;
+    std::string show = nsp_display_clock_string();
+    nsp_display_set_text("screensaver.curTime", show.c_str());
+    nsp_display_set_text("mini.curTime", show.c_str());
+}
+
+void nsp_display_set_clock12(const std::string &time_str) {
+    /* P603: the 12-hour string from nspanel/status/time12 — stored and
+     * written only on a 12-hour panel (the flag comes from the
+     * screensaver payload; a 24h panel keeps its format). */
+    s_last_time12 = time_str;
+    extern bool nsp_screensaver_12h(void);
+    if (!nsp_screensaver_12h()) return;
     nsp_display_set_text("screensaver.curTime", time_str.c_str());
     nsp_display_set_text("mini.curTime", time_str.c_str());
 }

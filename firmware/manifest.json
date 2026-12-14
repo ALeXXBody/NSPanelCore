@@ -1,21 +1,21 @@
 {
-    "version": "0.2.21",
-    "notes": "Firmware 0.2.21 \u2014 the 12H/24H clock: the AM/PM element shows only when the 12-hour clock is chosen in the Studio. Carries 0.2.20.",
+    "version": "0.2.22",
+    "notes": "Firmware 0.2.22 \u2014 the 12-hour clock shows the 12-hour time: the panel picks the 12h/24h string by its own switch (nspanel/status/time12). Carries 0.2.21.",
     "files": {
         "firmware/sonoff/firmware.bin": {
-            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.21/native-firmware-0.2.21.bin",
-            "md5": "f259b0420f5557ec1e70ddcb9b682e2f"
+            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.22/native-firmware-0.2.22.bin",
+            "md5": "b90dfc2d74ae36cc8c947e0a1d16010b"
         },
         "firmware/sonoff/data_file.bin": {
-            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.21/data_file.bin",
+            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.22/data_file.bin",
             "md5": "84d04c9d6cc8ef35bf825d51a5277699"
         },
         "firmware/custom/firmware.bin": {
-            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.21/native-firmware-0.2.21.bin",
-            "md5": "f259b0420f5557ec1e70ddcb9b682e2f"
+            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.22/native-firmware-0.2.22.bin",
+            "md5": "b90dfc2d74ae36cc8c947e0a1d16010b"
         },
         "firmware/custom/data_file.bin": {
-            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.21/data_file.bin",
+            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.22/data_file.bin",
             "md5": "84d04c9d6cc8ef35bf825d51a5277699"
         },
         "tft/gui.tft": {

@@ -115,3 +115,61 @@ def test_the_payload_carries_the_twelve_hour_flag():
     assert captured[topic]
     payload = json.loads(captured[topic])
     assert payload["clock"]["twelve_hour"] is True
+
+
+def test_p603_the_12h_string_rides_its_own_topic():
+    """P603: THE FULL CHAIN — the 24h topic keeps "15:30", the time12
+    topic carries "3:30" (the leading zero stripped), the ampm carries
+    "PM". A 12-hour panel renders "3:30" + "PM"; a 24h panel "15:30"."""
+    import asyncio, datetime
+    from custom_components.nspanel_core.app import hub as hub_mod
+
+    captured = {}
+
+    class FakePanel:
+        mac = "aabb"; hostname = "aabb"; clock_12h = True
+
+    class FakeConfig:
+        panels = [FakePanel()]
+
+    class FakeHass:
+        @staticmethod
+        async def async_create_task(coro): coro.close()
+        data = {}
+
+    class FakeHub:
+        hass = FakeHass(); config = FakeConfig()
+        emit = staticmethod(lambda *a, **k: None)
+
+    hub = FakeHub()
+    hub.publish_clock = hub_mod.NSPanelCoreApp.publish_clock.__get__(hub)
+
+    import homeassistant.components.mqtt as mqtt_mod
+    async def fake_publish(hass, topic, payload, *a, **k):
+        captured[topic] = payload
+    mqtt_mod.async_publish = fake_publish
+
+    import homeassistant.util.dt as dt_util
+    orig = dt_util.now
+    dt_util.now = lambda *a, **k: datetime.datetime(
+        2026, 12, 14, 15, 30, tzinfo=datetime.timezone.utc)
+    try:
+        asyncio.run(hub.publish_clock())
+    finally:
+        dt_util.now = orig
+
+    assert captured["nspanel/status/time"] == "15:30"     # the 24h topic unchanged
+    assert captured["nspanel/status/time12"] == "3:30"    # the 12h string
+    assert captured["nspanel/status/ampm"] == "PM"
+
+
+def test_p603_the_24h_payloads_stay_untouched():
+    """P603: the default (24h) clock_payloads keeps "15:30" and the empty
+    ampm — the old firmware and the 24h panels see no change."""
+    import datetime
+    from custom_components.nspanel_core.app import display
+    now = datetime.datetime(2026, 12, 14, 15, 30)
+    time_s, _, ampm_s = display.clock_payloads(now)
+    assert time_s == "15:30" and ampm_s == ""
+    time12_s, _, ampm12_s = display.clock_payloads(now, True)
+    assert time12_s == "3:30" and ampm12_s == "PM"

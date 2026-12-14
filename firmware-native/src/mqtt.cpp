@@ -35,6 +35,7 @@ static void nsp_mqtt_connected(void *handler_args, esp_event_base_t base,
     nsp_mqtt_publish_log("stage: subscribed");
     // Screensaver clock topics (the manager publishes them every 60 s)
     esp_mqtt_client_subscribe(s_mqtt, "nspanel/status/time", 0);
+    esp_mqtt_client_subscribe(s_mqtt, "nspanel/status/time12", 0);  // P603
     esp_mqtt_client_subscribe(s_mqtt, "nspanel/status/date", 0);
     esp_mqtt_client_subscribe(s_mqtt, "nspanel/status/ampm", 0);
     // P306: retained weather + per-panel screensaver style/flags and mode
@@ -125,6 +126,9 @@ void nsp_mqtt_dispatch(const std::string &topic, const std::string &payload) {
     if (topic == "nspanel/status/time") {
         extern void nsp_display_set_clock(const std::string &);
         nsp_display_set_clock(payload);
+    } else if (topic == "nspanel/status/time12") {
+        extern void nsp_display_set_clock12(const std::string &);
+        nsp_display_set_clock12(payload);
     } else if (topic == "nspanel/status/date") {
         extern void nsp_display_set_date(const std::string &);
         nsp_display_set_date(payload);

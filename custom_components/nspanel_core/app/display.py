@@ -560,10 +560,16 @@ def weather_payload(state, forecast=None) -> dict | None:
     return payload
 
 
-def clock_payloads(now) -> tuple[str, str, str]:
+def clock_payloads(now, twelve_hour: bool = False) -> tuple[str, str, str]:
     """The three strings the panel's firmware writes to the screensaver
     (nspanel/status/{time,date,ampm}): the raw display strings. The AM/PM
-    slot stays empty on the 24-hour clock (the firmware hides it)."""
+    slot stays empty on the 24-hour clock (the firmware hides it).
+    P603: twelve_hour=True returns the 12-hour string ("3:30", the
+    leading zero stripped) — the app publishes BOTH formats and the
+    panel's firmware picks by its own clock_12h switch."""
+    if twelve_hour:
+        return (f"{now:%I:%M}".lstrip("0"), f"{now:%A} {now.day} {now:%B}",
+                f"{now:%p}")
     return (f"{now:%H:%M}", f"{now:%A} {now.day} {now:%B}", "")
 
 def _hex_color(val, default="#0d1016"):

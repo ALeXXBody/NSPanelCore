@@ -169,7 +169,13 @@ class NSPanelCoreApp:
             # clock_payloads returns the empty slot unconditionally (the
             # 24-hour default), so the 12-hour string is substituted here
             ampm_s = f"{dt_util.now():%p}"
+        # P603: the 12-hour STRING rides its own topic — the panels on
+        # 0.2.22+ pick the format by their own clock_12h switch (mixed
+        # fleets stay correct); the old firmware ignores time12 and keeps
+        # the 24h string. The 24h topic stays untouched.
+        time12_s, _, _ = _display.clock_payloads(dt_util.now(), True)
         await mqtt_mod.async_publish(self.hass, "nspanel/status/time", time_s, 1, False)
+        await mqtt_mod.async_publish(self.hass, "nspanel/status/time12", time12_s, 1, False)
         await mqtt_mod.async_publish(self.hass, "nspanel/status/date", date_s, 1, False)
         await mqtt_mod.async_publish(self.hass, "nspanel/status/ampm", ampm_s, 1, False)
 
