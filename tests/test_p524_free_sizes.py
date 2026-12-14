@@ -59,7 +59,10 @@ def test_the_boxes_hug_the_free_ink(tmp_path):
     w, h = int(m.group(1)), int(m.group(2))
     ref = display._zi_measure(proj, "NotoSans37Bold", ["88:88", "21:36", "00:00"],
                               ENGINE)
-    assert w == ref[0] and h == ref[2] - ref[1] + 1
+    # P594c: the box is the FULL CELL (the panel draws the glyphs from the
+    # box's top — an ink-band box clipped their lower half); the height
+    # must equal the font's cell height, not the ink band
+    assert w == ref[0] and h == 37
     assert w > 60  # 37px bold "88:88" is far wider than the old 24px boxes
 
 

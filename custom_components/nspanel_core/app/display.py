@@ -358,7 +358,14 @@ def ss_measure_comps(project: str, style: dict | None = None,
                 font = str(style["date_font"])
         w, ink_top, ink_bot = _zi_measure(project, font, texts, engine_dir)
         if w > 0:
-            out[name] = {"w": w, "ink_top": ink_top, "ink_bot": ink_bot}
+            entry = {"w": w, "ink_top": ink_top, "ink_bot": ink_bot}
+            # P594c: the font's FULL cell height — the box must hold the
+            # glyphs from the box's top (the panel draws the full cell)
+            comp_font = _kit_ss_comps(project).get(name, {}).get("font", "")
+            m = _SS_FONT_RE.match(str(comp_font))
+            if m:
+                entry["cell"] = int(m.group(1))
+            out[name] = entry
     return out
 
 
@@ -1276,6 +1283,18 @@ def _bake_screensaver(project: str, design: dict, engine_dir: str | None = None)
                 cur[key] = int(val)
     by_name = {b["name"]: b for b in blocks if b.get("name")}
 
+    # P594d (the user: elements deactivated from the Studio still showed on
+    # the panel): the HIDDEN groups' comps are REMOVED from the compiled
+    # page — the Studio's hidden = the panel's absent (the 1:1)
+    _hidden_groups = set(hidden.keys())
+    if _hidden_groups:
+        _hidden_names = set()
+        for grp in _hidden_groups:
+            _hidden_names.update(SS_GROUPS.get(grp, []))
+        if _hidden_names:
+            blocks = [b for b in blocks if b.get("name") not in _hidden_names]
+            by_name = {b["name"]: b for b in blocks if b.get("name")}
+
     def _write_toml():
         out = "\n".join(header).strip() + "\n"
         for b in blocks:
@@ -1616,13 +1635,17 @@ def _bake_screensaver(project: str, design: dict, engine_dir: str | None = None)
         if w > SS_PAGE_W:
             continue  # an impossible hug (e.g. a 64px date) keeps the kit box
         ink_top, ink_bot = m["ink_top"], m["ink_bot"]
-        # THE BOX IS THE INK: the height = the ink band; the box shifts down
-        # by the headroom so the glyph's blank ascent rows fall ABOVE the box
-        # (the panel clips them) — zero dead space around the text
-        h = ink_bot - ink_top + 1
+        # P594c: THE BOX IS THE FULL CELL — the panel's text rendering draws
+        # the glyphs from the BOX'S TOP (the full font cell), so an ink-band
+        # box clipped the glyphs' lower half (the user's "just the upper
+        # part is showing"). The height = the font's FULL cell height; the
+        # width = the ink's width; the y = the design's y UNCHANGED (the
+        # glyphs' ink lands at y+ink_top inside it — the same pixels the
+        # Studio's preview places at y)
+        h = m.get("cell", ink_bot - ink_top + 1)
         if "x" in b:
             b["x"] = max(0, min(b["x"], SS_PAGE_W - w))
-            b["y"] = max(0, min(b["y"] + ink_top, SS_PAGE_H - h))
+            b["y"] = max(0, min(b["y"], SS_PAGE_H - h))
             b["_moved"] = True
         b["w"], b["h"] = w, h
         b["_resized"] = True
