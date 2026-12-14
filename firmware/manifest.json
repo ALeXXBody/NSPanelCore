@@ -1,21 +1,21 @@
 {
-    "version": "0.2.18",
-    "notes": "Firmware 0.2.18 \u2014 THE CLEAN TFT FLASH: the upload's resume flag OFF (res=0) \u2014 the display's flash pointer no longer survives the re-flashes, every Send rewrites the display from byte 0 (the corrupted region self-heals). Carries 0.2.17.",
+    "version": "0.2.19",
+    "notes": "Firmware 0.2.19 \u2014 the status reports every 3 s while an update runs (the Studio's progress bar fills through the transfer instead of sitting at 0%). Carries 0.2.18.",
     "files": {
         "firmware/sonoff/firmware.bin": {
-            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.18/native-firmware-0.2.18.bin",
-            "md5": "a7e67a72b29492a226e584f3e0a057d8"
+            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.19/native-firmware-0.2.19.bin",
+            "md5": "8e90b61f628fed3217e83bf2eebc5ebf"
         },
         "firmware/sonoff/data_file.bin": {
-            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.18/data_file.bin",
+            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.19/data_file.bin",
             "md5": "84d04c9d6cc8ef35bf825d51a5277699"
         },
         "firmware/custom/firmware.bin": {
-            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.18/native-firmware-0.2.18.bin",
-            "md5": "a7e67a72b29492a226e584f3e0a057d8"
+            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.19/native-firmware-0.2.19.bin",
+            "md5": "8e90b61f628fed3217e83bf2eebc5ebf"
         },
         "firmware/custom/data_file.bin": {
-            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.18/data_file.bin",
+            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.19/data_file.bin",
             "md5": "84d04c9d6cc8ef35bf825d51a5277699"
         },
         "tft/gui.tft": {

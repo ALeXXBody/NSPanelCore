@@ -39,6 +39,10 @@ extern bool nsp_display_handshake_pub(int attempts);
 
 enum OtaState { OTA_IDLE, OTA_FW, OTA_FS };
 static volatile OtaState s_state = OTA_IDLE;
+
+/* P596: the state's ID for the main loop's report pacing — non-zero while
+ * an update runs (the reports then come every 3 s instead of 30 s) */
+int nsp_ota_state_id(void) { return (int)s_state; }
 static int s_progress = 0;
 static int s_no_reply_strikes = 0;  // P242: per-transfer no-reply counter
 static int64_t s_last_progress_us = 0;

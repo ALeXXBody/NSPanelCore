@@ -87,6 +87,7 @@ static void nsp_boot_log_line(const char *line) {
 
 extern void nsp_fault_capture_install(void);  // P317: file scope (P160)
 extern std::string nsp_fault_dump(void);
+extern int nsp_ota_state_id(void);  // P596: non-zero while an update runs
 
 extern "C" void app_main(void) {
     /* P317: capture the IDF's own death diagnostics (task_wdt names the
@@ -189,8 +190,13 @@ extern "C" void app_main(void) {
                 nsp_display_reprobe();
                 s_last_revive_us = now;
             }
-            // Status report every 30s, version included
-            if (now - s_last_report_us > (int64_t)STATUS_REPORT_PERIOD_MS * 1000) {
+            // Status report every 30s — every 3 s while an update is in
+            // progress, so the Studio's live preview shows the transfer's
+            // progress bar filling (P596: the 30 s cycle covered the whole
+            // transfer: the bar sat at 0% until it hit 100%)
+            int64_t report_period = STATUS_REPORT_PERIOD_MS;
+            if (nsp_ota_state_id() != 0) report_period = 3000;
+            if (now - s_last_report_us > report_period * 1000) {
                 {
                     char l[64];
                     snprintf(l, sizeof(l), "stage: 30s report (uptime %lld s)",
