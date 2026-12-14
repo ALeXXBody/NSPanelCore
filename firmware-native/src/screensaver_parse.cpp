@@ -369,19 +369,28 @@ std::vector<std::string> nsp_weather_commands(const NspWeatherData &data,
         cmds.push_back(base + ".vis=" + (data.icon_group == i ? "1" : "0"));
     }
     /* P364+P365: the forecast rows — the day name + the max/min temps,
-     * and the row's own glyph (the vis swaps among the stacked comps). */
+     * and the row's own glyph (the vis swaps among the stacked comps).
+     * P605 (the user's panel showed the compiled defaults): the rows now
+     * RESPECT the Studio's forecast flag AND hide every row beyond the
+     * data (the wind/temps always did; the forecast never checked). */
     const char *fglyph[4] = {"fSun", "fCloud", "fRain", "fSnow"};
-    for (int row = 0; row < 5 && row < data.day_count; row++) {
+    for (int row = 0; row < 5; row++) {
         const std::string base = "screensaver.f";
+        const bool row_show = cfg.flags.forecast && row < data.day_count;
+        cmds.push_back(base + "Day" + std::to_string(row) + ".vis=" +
+                       (row_show ? "1" : "0"));
+        cmds.push_back(base + "MM" + std::to_string(row) + ".vis=" +
+                       (row_show ? "1" : "0"));
+        for (int gi = 0; gi < 4; gi++) {
+            const std::string gbase = base + fglyph[gi] + std::to_string(row);
+            cmds.push_back(gbase + ".vis=" +
+                           (row_show && data.row_icon[row] == gi ? "1" : "0"));
+        }
+        if (!row_show) continue;
         cmds.push_back(base + "Day" + std::to_string(row) + ".txt=\"" +
                        nsp_display_clean(data.day[row], 12) + "\"");
         cmds.push_back(base + "MM" + std::to_string(row) + ".txt=\"" +
                        nsp_display_clean(data.day_maxmin[row], 16) + "\"");
-        for (int gi = 0; gi < 4; gi++) {
-            const std::string gbase = base + fglyph[gi] + std::to_string(row);
-            cmds.push_back(gbase + ".vis=" +
-                           (data.row_icon[row] == gi ? "1" : "0"));
-        }
     }
     return cmds;
 }

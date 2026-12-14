@@ -2380,7 +2380,9 @@ class NSPanelCoreApp extends HTMLElement {
         const stt = this._tileState(tl);
         const bg = tl.bg || "#141c26";
         const fg = tl.fg || "#c8cbce";
-        const litBg = tl.bg ? this._lightenHex(tl.bg) : "";
+        // P605: the default card lights up too — the compile generates the
+        // same lighten on-art for the colour-less tiles
+        const litBg = this._lightenHex(bg);
         const style = `left:${(pl.x / canvasW * 100).toFixed(2)}%;top:${(pl.y / 320 * 100).toFixed(2)}%;` +
                       `width:${(pl.wpx / canvasW * 100).toFixed(2)}%;height:${(pl.hpx / 320 * 100).toFixed(2)}%;` +
                       `background:${stt.lit && litBg ? litBg : bg};color:${fg};`;

@@ -1197,10 +1197,12 @@ def _tile_component(index: int, tile: dict, x: int, y: int, w: int = TILE_W,
         # P514: the custom tile art when the user set a color — the
         # generated rounded rect (the off + the lighter on); the kit's
         # art when not set
-        bg = _hex_color(tile.get("bg"), "")
-        if bg:
-            pic = tile.get("_pic", "btn_off")
-            pic2 = tile.get("_pic_on", "btn_on")
+        # P605b: the generated card art WINS when it exists (the default
+        # glasshouse card is generated for colour-less tiles too) — before,
+        # the empty design colour forced the kit's generic icons even when
+        # the arts were generated one block above
+        if tile.get("_pic"):
+            pic, pic2 = tile["_pic"], tile.get("_pic_on", "btn_on")
         else:
             pic, pic2 = "btn_off", "btn_on"
         parts.append(f'''[[component]]
@@ -1258,6 +1260,24 @@ def _bake_screensaver(project: str, design: dict, engine_dir: str | None = None)
     colors = design.get("ss_colors") if isinstance(design.get("ss_colors"), dict) else {}
     boxes = dict(design.get("ss_boxes")) if isinstance(design.get("ss_boxes"), dict) else {}
     bg = design.get("ss_bg") if isinstance(design.get("ss_bg"), dict) else {}
+    # P605: what the Studio hides is ABSENT — the panel's show flags
+    # (injected by the hub at Send) remove their comps at compile time;
+    # before, the flags only hid them at runtime (the compiled defaults
+    # showed whenever the payload lagged — the user's panel)
+    shows = design.get("ss_shows") if isinstance(design.get("ss_shows"), dict) else {}
+    _flag_hidden: list[str] = []
+    if shows:
+        if not shows.get("outside_temp", True): _flag_hidden.append("wOutTemp")
+        if not shows.get("room_temp", True): _flag_hidden.append("wRoomTemp")
+        if not shows.get("wind", True): _flag_hidden.append("wWind")
+        if not shows.get("rain", True): _flag_hidden.append("wPrepro")
+        if not shows.get("sunrise_sunset", True):
+            _flag_hidden += ["wSunrise", "wSunset"]
+        if not shows.get("forecast", True):
+            _flag_hidden += ([f"fDay{i}" for i in range(5)] +
+                             [f"fMM{i}" for i in range(5)] +
+                             [f"{g}{i}" for g in ("fSun", "fCloud", "fRain", "fSnow")
+                              for i in range(5)])
     style = design.get("ss_style") if isinstance(design.get("ss_style"), dict) else {}
     fams = design.get("ss_fonts") if isinstance(design.get("ss_fonts"), dict) else {}
     hidden = design.get("ss_hidden") if isinstance(design.get("ss_hidden"), dict) else {}
@@ -1700,8 +1720,9 @@ def _bake_screensaver(project: str, design: dict, engine_dir: str | None = None)
     for g, is_hidden in hidden.items():
         if is_hidden and g in SS_GROUPS:
             hidden_names.update(SS_GROUPS[g])
-    if hidden_names:
-        blocks = [b for b in blocks if b.get("name") not in hidden_names]
+    if hidden_names or _flag_hidden:
+        gone = set(hidden_names) | set(_flag_hidden)
+        blocks = [b for b in blocks if b.get("name") not in gone]
 
     # write back: the header, then every block's (mutated) lines verbatim —
     # moved blocks substitute their x/y, resized blocks their w/h
@@ -1801,6 +1822,10 @@ def generate_project(design: dict, photos: dict, kit: str, out: str,
                 continue
             _, _, wpx, hpx = placements[ti]
             tile_bg = _hex_color(tile.get("bg"), "")
+            # P605: the Studio previews a default glasshouse card for
+            # colour-less tiles ("#141c26") — the panel gets the SAME card
+            if tile.get("kind") in ("light", "switch") and not tile_bg:
+                tile_bg = "#141c26"
             if tile_bg and tile.get("kind") in ("light", "switch"):
                 corner = _hex_color(pages[0].get("bg"), "") or "#0d1016"
                 base = f"tile_{wi + 1}_{ti + 1}"

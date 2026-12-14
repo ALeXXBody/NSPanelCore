@@ -1,21 +1,21 @@
 {
-    "version": "0.2.22",
-    "notes": "Firmware 0.2.22 \u2014 the 12-hour clock shows the 12-hour time: the panel picks the 12h/24h string by its own switch (nspanel/status/time12). Carries 0.2.21.",
+    "version": "0.2.23",
+    "notes": "Firmware 0.2.23 \u2014 the forecast rows respect the Studio's show flag and hide the rows beyond the data (the compiled defaults showed otherwise). Carries 0.2.22.",
     "files": {
         "firmware/sonoff/firmware.bin": {
-            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.22/native-firmware-0.2.22.bin",
-            "md5": "b90dfc2d74ae36cc8c947e0a1d16010b"
+            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.23/native-firmware-0.2.23.bin",
+            "md5": "7852a7473bf6c13b0ec91329a77e0739"
         },
         "firmware/sonoff/data_file.bin": {
-            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.22/data_file.bin",
+            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.23/data_file.bin",
             "md5": "84d04c9d6cc8ef35bf825d51a5277699"
         },
         "firmware/custom/firmware.bin": {
-            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.22/native-firmware-0.2.22.bin",
-            "md5": "b90dfc2d74ae36cc8c947e0a1d16010b"
+            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.23/native-firmware-0.2.23.bin",
+            "md5": "7852a7473bf6c13b0ec91329a77e0739"
         },
         "firmware/custom/data_file.bin": {
-            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.22/data_file.bin",
+            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.23/data_file.bin",
             "md5": "84d04c9d6cc8ef35bf825d51a5277699"
         },
         "tft/gui.tft": {

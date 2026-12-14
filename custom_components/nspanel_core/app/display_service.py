@@ -215,6 +215,19 @@ class DisplayService:
         """P555: the generate + the compile under the semaphore."""
         with tempfile.TemporaryDirectory(prefix="nspgen") as tmp:
             project = os.path.join(tmp, "project")
+            # P605: the panel's show flags ride the design — the compile
+            # bakes ONLY what the Studio shows (the runtime flags hid the
+            # comps; the compiled defaults showed whenever the payload
+            # lagged — the user's panel)
+            design = dict(design)
+            design["ss_shows"] = {
+                "outside_temp": bool(panel.ss_outside_temp and panel.show_weather),
+                "room_temp": bool(panel.ss_room_temp),
+                "forecast": bool(panel.ss_forecast and panel.show_weather),
+                "wind": bool(panel.ss_wind and panel.show_weather),
+                "rain": bool(panel.ss_rain and panel.show_weather),
+                "sunrise_sunset": bool(panel.ss_sunrise_sunset and panel.show_weather),
+            }
             # P522b: the compiled screensaver page carries the SAME clock/
             # date fonts the runtime payload asserts (the hug matches the
             # size the panel actually shows)
