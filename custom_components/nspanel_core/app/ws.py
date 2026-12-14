@@ -361,4 +361,4 @@ HANDLERS = (ws_get_state, ws_subscribe, ws_send_command, ws_accept_panel,
 async def async_setup_ws(hass: HomeAssistant) -> None:
     for handler in HANDLERS:
         websocket_api.async_register_command(hass, handler)
-    _LOGGER.info("Cockpit websocket API registered (%s commands)", len(HANDLERS))
+    _LOGGER.info("NSPanel Core websocket API registered (%s commands)", len(HANDLERS))

@@ -474,5 +474,5 @@ async def async_register_protocol(hass: HomeAssistant) -> None:
         _LOGGER.info("The photos static path registered")
     except Exception as _err:  # noqa: BLE001
         _LOGGER.warning("The photos static path failed: %s", _err)
-    _LOGGER.info("Cockpit panel protocol registered (%s endpoints)",
+    _LOGGER.info("NSPanel Core panel protocol registered (%s endpoints)",
                  len(VIEWS))

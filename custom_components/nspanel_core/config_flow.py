@@ -1,4 +1,4 @@
-"""NSPanel Cockpit — the minimal config flow.
+"""NSPanel Core — the minimal config flow.
 
 The app needs no configuration data (the broker comes from HA's MQTT
 integration) — the flow exists so the integration can be added from the

@@ -300,4 +300,4 @@ async def async_send_command(hass, panel, command: str) -> None:
     payload = command if command.startswith("{") else json.dumps(
         {"command": command})
     await mqtt.async_publish(hass, topic, payload, 0, False)
-    _LOGGER.info("Cockpit: %s -> %s", command, topic)
+    _LOGGER.info("NSPanel Core: %s -> %s", command, topic)
