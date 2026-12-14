@@ -164,6 +164,11 @@ class NSPanelCoreApp:
         twelve = any(p.clock_12h for p in self.config.panels)
         if not twelve:
             ampm_s = ""
+        else:
+            # P600b: the 12H panels receive the actual AM/PM — the
+            # clock_payloads returns the empty slot unconditionally (the
+            # 24-hour default), so the 12-hour string is substituted here
+            ampm_s = f"{dt_util.now():%p}"
         await mqtt_mod.async_publish(self.hass, "nspanel/status/time", time_s, 1, False)
         await mqtt_mod.async_publish(self.hass, "nspanel/status/date", date_s, 1, False)
         await mqtt_mod.async_publish(self.hass, "nspanel/status/ampm", ampm_s, 1, False)
