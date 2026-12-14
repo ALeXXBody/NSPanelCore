@@ -2792,7 +2792,7 @@ class NSPanelCoreApp extends HTMLElement {
       ${this._engineNotice()}
       ${u ? `
         ${ch("The panel engine", "The compiler, the HMI kit, the stock graphics — updated by the app in one atomic swap. No restart.", u.engine.disk, u.engine.latest, u.engine.update_available)}
-        <div class="meta" style="text-align:center;margin-top:8px">The panels' firmware and display updates live on each panel's card in Your Panels — with the progress bar there.</div>` : `<div class="card"><div class="empty">Checking the update channels…</div></div>`}`;
+` : `<div class="card"><div class="empty">Checking the update channels…</div></div>`}`;
   }
   _view_logs() {
     const evs = (this._data.events || []).slice().reverse();
