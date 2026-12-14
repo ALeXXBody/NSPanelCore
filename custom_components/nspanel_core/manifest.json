@@ -1,6 +1,6 @@
 {
   "domain": "nspanel_core",
-  "name": "NSPanel Cockpit",
+  "name": "NSPanel Core",
   "codeowners": [
     "@ALeXXBody"
   ],

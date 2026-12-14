@@ -1,4 +1,4 @@
-"""NSPanel Cockpit — the rewrite from zero (P500).
+"""NSPanel Core — the rewrite from zero (P500).
 
 THE WHOLE INTEGRATION IS THIS FILE + the app/ package:
 
@@ -43,14 +43,20 @@ async def async_setup_entry(hass: HomeAssistant, entry) -> bool:
     import json as _json
     with open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
                            "manifest.json"), encoding="utf-8") as _mf:
-        hass.data[f"{DOMAIN}_version"] = _json.load(_mf).get("version", "?")
+        _manifest = _json.load(_mf)
+        hass.data[f"{DOMAIN}_version"] = _manifest.get("version", "?")
+    # P601: the config entry's title follows the manifest's name — the old
+    # branding ("NSPanel Cockpit") in the existing entries is corrected at
+    # every boot
+    if entry.title != _manifest.get("name"):
+        hass.config_entries.async_update_entry(entry, title=_manifest["name"])
 
     await async_setup_ws(hass)
     await async_register_panel(hass)
     await async_register_protocol(hass)
     entry.async_on_unload(entry.add_update_listener(_reload))
     hass.async_create_task(app.async_start())
-    _LOGGER.info("NSPanel Cockpit started (the rewrite, v%s)", "1.0.0")
+    _LOGGER.info("NSPanel Core started (the rewrite, v%s)", "1.0.0")
     return True
 
 
