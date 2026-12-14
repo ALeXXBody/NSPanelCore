@@ -946,6 +946,7 @@ class NSPanelCoreApp extends HTMLElement {
     pset("clock_color");
     pset("clock_size");
     pset("clock_bold");
+    pset("clock_12h");   // P603b: live persist — without it the re-render reverts the click
     pset("clock_hidden");
     pset("date_color");
     pset("date_size");

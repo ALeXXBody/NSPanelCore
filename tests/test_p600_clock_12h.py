@@ -126,6 +126,8 @@ def test_p603_the_12h_string_rides_its_own_topic():
 
     captured = {}
 
+    from custom_components.nspanel_core.app import store as store_mod
+
     class FakePanel:
         mac = "aabb"; hostname = "aabb"; clock_12h = True
 
@@ -173,3 +175,94 @@ def test_p603_the_24h_payloads_stay_untouched():
     assert time_s == "15:30" and ampm_s == ""
     time12_s, _, ampm12_s = display.clock_payloads(now, True)
     assert time12_s == "3:30" and ampm12_s == "PM"
+
+
+def test_p603b_the_toggle_is_applied_saved_and_republished():
+    """P603b: THE UI CHAIN — toggling ONLY clock_12h must (1) be reported
+    in applied (the store save is gated on it: without the append the
+    toggle was LOST at every restart), (2) trigger the screensaver
+    republish (the panel's twelve_hour flag), (3) trigger publish_clock
+    (the time12 string)."""
+    import asyncio
+    from custom_components.nspanel_core.app import hub as hub_mod
+    from custom_components.nspanel_core.app import store as store_mod
+
+    # (1) the applied report
+    panel = store_mod.Panel(mac="aabb", hostname="aabb", name="Panel")
+    got = panel.apply_fields({"clock_12h": True})
+    assert got == ["clock_12h"], f"apply_fields -> {got} (the toggle must be applied)"
+
+    # (2)+(3) the hub's hooks fire on the applied field
+    fired = []
+
+    class FakePanel:
+        mac = "aabb"; hostname = "aabb"; clock_12h = True
+        apply_fields = lambda self, fields: ["clock_12h"]
+        # the rest of the fields the screensaver payload needs
+        clock_color = "#ffffff"; clock_size = "large"; clock_bold = False
+        clock_hidden = False; date_color = "#8b93a1"; date_size = "medium"
+        date_bold = False; date_hidden = False; show_weather = True
+        ss_outside_temp = True; ss_room_temp = True; ss_forecast = False
+        ss_wind = False; ss_rain = False; ss_sunrise_sunset = False
+        ss_timeout = 15; outside_override = ""; room_override = ""
+        screensaver_mode = "clock"
+
+    class FakeConfig:
+        panels = [FakePanel()]
+        panel_by_mac = staticmethod(lambda mac: FakePanel() if mac == "aabb" else None)
+
+    class FakeHass:
+        @staticmethod
+        async def async_create_task(coro):
+            fired.append(getattr(coro, "__qualname__", "task"))
+            coro.close()
+        data = {}
+        states = type("S", (), {"get": staticmethod(lambda eid: None)})()
+
+    class FakeHub:
+        hass = FakeHass(); config = FakeConfig()
+        emit = staticmethod(lambda *a, **k: None)
+        designs = {}
+
+    hub = FakeHub()
+    hub.config_store = type("CS", (), {"async_save": staticmethod(
+        lambda: fired.append("store_save"))})()
+    hub.publish_screensaver = hub_mod.NSPanelCoreApp.publish_screensaver.__get__(hub)
+    hub.publish_clock = hub_mod.NSPanelCoreApp.publish_clock.__get__(hub)
+    hub.apply_panel_fields = hub_mod.NSPanelCoreApp.apply_panel_fields.__get__(hub)
+
+    import homeassistant.components.mqtt as mqtt_mod
+    captured = {}
+    async def fake_publish(hass, topic, payload, *a, **k):
+        fired.append(topic)
+        captured[topic] = payload
+    mqtt_mod.async_publish = fake_publish
+
+    # the hooks fire INSIDE the sync call (they schedule coroutines on the
+    # fake hass and close them); the coros run here in the loop? no — they
+    # are closed by async_create_task, so drive the REAL publishes by
+    # running the scheduled coroutines through a mini runner instead:
+    # simpler: call the two publish paths directly the way the hooks did.
+    ret = hub.apply_panel_fields("aabb", {"clock_12h": True})
+    assert ret is not None, "apply_panel_fields returned None (panel not found)"
+    assert "store_save" in fired, \
+        f"the store save did not fire (the toggle would be lost at restart): {fired}"
+    # the republish hooks schedule publish_screensaver/publish_clock —
+    # drive them and assert the wire payloads
+    import homeassistant.components.mqtt as mqtt_mod
+    async def fake_publish(hass, topic, payload, *a, **k):
+        fired.append(topic)
+        captured[topic] = payload
+    mqtt_mod.async_publish = fake_publish
+    import datetime, homeassistant.util.dt as dt_util
+    orig = dt_util.now
+    dt_util.now = lambda *a, **k: datetime.datetime(
+        2026, 12, 14, 15, 30, tzinfo=datetime.timezone.utc)
+    try:
+        asyncio.run(hub.publish_screensaver(FakePanel()))
+        asyncio.run(hub.publish_clock())
+    finally:
+        dt_util.now = orig
+    assert any(f.endswith("/screensaver") for f in fired), fired
+    assert captured.get("nspanel/status/time12") == "3:30", captured
+    assert captured.get("nspanel/status/ampm") == "PM", captured

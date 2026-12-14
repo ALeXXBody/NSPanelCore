@@ -152,6 +152,9 @@ class Panel:
                 applied.append(key)
             elif key == "clock_12h" and isinstance(val, bool):
                 self.clock_12h = val
+                applied.append(key)  # P603b: the missing append gated the
+                # store save AND the republish hooks — the toggle was lost
+                # at restart and the panel never received the flag
             elif key == "clock_size" and val in ("small", "medium", "large", "xlarge"):
                 self.clock_size = val
                 applied.append(key)
