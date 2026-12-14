@@ -1663,6 +1663,32 @@ def _bake_screensaver(project: str, design: dict, engine_dir: str | None = None)
         b["w"], b["h"] = w, h
         b["_resized"] = True
 
+    # P603d: THE AM/PM GLUES TO THE CLOCK — the kit parked it at 205/260
+    # (the screen's middle-bottom) no matter where the user's clock is
+    # (the user: "why is 'PM' not staying near the clock?!?!?"). The ampm
+    # = the clock's right edge + the gap, the SAME cell top (the same
+    # compiled font — the glyphs align). Clamped into the page.
+    ct, ca = by_name.get("curTime"), by_name.get("curAMPM")
+    if ct and ca and "x" in ct and "x" in ca:
+        def _num(block, key):
+            for ln in block["lines"]:
+                s = ln.strip()
+                if s.startswith(key + " ="):
+                    v = s.split("=", 1)[1].strip()
+                    return int(v) if v.lstrip("-").isdigit() else 0
+            return 0
+        # the positions ride the block DICT (the toml writer reads it;
+        # the hug's clamps prove the dict is the source of truth)
+        ct_w = ct.get("w") or _num(ct, "w")
+        am_w = ca.get("w") or _num(ca, "w")
+        gap = 8
+        nx = (ct.get("x") or _num(ct, "x")) + ct_w + gap
+        if nx + am_w > SS_PAGE_W:
+            nx = max(0, SS_PAGE_W - am_w)
+        ca["x"] = nx
+        ca["y"] = ct.get("y") or _num(ct, "y")
+        ca["_moved"] = True
+
     # the background: a photo (the uploaded gallery name) or any colour
     # (the generated solid). The bg component is the page's picture.
     bg_pic = ""

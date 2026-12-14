@@ -819,6 +819,18 @@ class NSPanelCoreApp extends HTMLElement {
       if (dim > 0) { s.style.width = (dim * k).toFixed(2) + "px";
                      s.style.height = (dim * k).toFixed(2) + "px"; }
     });
+    // P603d: the AM/PM glues to the clock — the same rule the compile
+    // bakes (the clock's right edge + 8 design px, the same top). Measured
+    // AFTER the font scaling so the widths are the panel's.
+    const clockEl = page.querySelector('[data-ssel="clock"]');
+    const ampmEl = page.querySelector('[data-ssel="ampm"]');
+    if (clockEl && ampmEl && clockEl.style.display !== "none" &&
+        !clockEl.closest(".ss-el")?.classList.contains("off")) {
+      const gap = 8 * k;
+      ampmEl.style.left = (clockEl.offsetLeft + clockEl.offsetWidth + gap) + "px";
+      ampmEl.style.top = clockEl.offsetTop + "px";
+      ampmEl.style.transform = "none";
+    }
   }
   _ssDragStart(ev, el) {
     // drag = move the group 1:1 in design pixels; a click (<4px) = select
