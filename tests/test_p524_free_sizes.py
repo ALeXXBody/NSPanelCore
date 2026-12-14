@@ -57,13 +57,14 @@ def test_the_boxes_hug_the_free_ink(tmp_path):
     m = re.search(r'name = "curTime"\ntype = "text"\n.*?w = (\d+)\nh = (\d+)',
                   toml, re.S)
     w, h = int(m.group(1)), int(m.group(2))
-    ref = display._zi_measure(proj, "NotoSans37Bold", ["88:88", "21:36", "00:00"],
-                              ENGINE)
+    # P604: the widest string includes the integrated 12-hour "88:88 PM"
+    ref = display._zi_measure(proj, "NotoSans37Bold",
+                              ["88:88", "21:36", "00:00", "88:88 PM"], ENGINE)
     # P594c: the box is the FULL CELL (the panel draws the glyphs from the
     # box's top — an ink-band box clipped their lower half); the height
     # must equal the font's cell height, not the ink band
     assert w == ref[0] and h == 37
-    assert w > 60  # 37px bold "88:88" is far wider than the old 24px boxes
+    assert w > 60  # 37px bold "88:88 PM" is far wider than the old 24px boxes
 
 
 def test_the_font_plan_is_deterministic_and_kit_aware():

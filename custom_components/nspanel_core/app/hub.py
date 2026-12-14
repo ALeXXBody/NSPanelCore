@@ -161,14 +161,10 @@ class NSPanelCoreApp:
         from homeassistant.util import dt as dt_util
         from . import display as _display
         time_s, date_s, ampm_s = _display.clock_payloads(dt_util.now())
-        twelve = any(p.clock_12h for p in self.config.panels)
-        if not twelve:
-            ampm_s = ""
-        else:
-            # P600b: the 12H panels receive the actual AM/PM — the
-            # clock_payloads returns the empty slot unconditionally (the
-            # 24-hour default), so the 12-hour string is substituted here
-            ampm_s = f"{dt_util.now():%p}"
+        # P604: the AM/PM element is RETIRED — the 12-hour time string
+        # carries its own " PM" (one element, one box); the ampm topic
+        # publishes empty so every firmware hides the element
+        ampm_s = ""
         # P603: the 12-hour STRING rides its own topic — the panels on
         # 0.2.22+ pick the format by their own clock_12h switch (mixed
         # fleets stay correct); the old firmware ignores time12 and keeps

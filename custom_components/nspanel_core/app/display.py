@@ -195,8 +195,7 @@ def ss_hug_texts(style: dict | None = None) -> dict[str, list[str]]:
     day_texts = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
     mm_texts = ["88°/88°", "-88°/-88°", "88.8°/88.8°", "100%/2mm"]
     return {
-        "curTime": ["88:88", "21:36", "00:00"],
-        "curAMPM": ["AM", "PM"],
+        "curTime": ["88:88", "21:36", "00:00", "88:88 PM"],
         "curDay": _ss_day_texts(),
         "wOutTemp": temp_texts,
         "wRoomTemp": temp_texts,
@@ -567,9 +566,11 @@ def clock_payloads(now, twelve_hour: bool = False) -> tuple[str, str, str]:
     P603: twelve_hour=True returns the 12-hour string ("3:30", the
     leading zero stripped) — the app publishes BOTH formats and the
     panel's firmware picks by its own clock_12h switch."""
+    # P604: the 12H time string INTEGRATES its own " PM" — one element,
+    # one box, no separate AM/PM comp chasing the clock (the user)
     if twelve_hour:
-        return (f"{now:%I:%M}".lstrip("0"), f"{now:%A} {now.day} {now:%B}",
-                f"{now:%p}")
+        return (f"{now:%I:%M}".lstrip("0") + f" {now:%p}",
+                f"{now:%A} {now.day} {now:%B}", "")
     return (f"{now:%H:%M}", f"{now:%A} {now.day} {now:%B}", "")
 
 def _hex_color(val, default="#0d1016"):
@@ -1409,12 +1410,10 @@ def _bake_screensaver(project: str, design: dict, engine_dir: str | None = None)
     # "wWind" vs the map's "wind" — the lookup returned nothing and the
     # four kept their dark boxes in every compile since P527); the ampm
     # joins so the 12-hour AM/PM is not a dark box over the photo
-    SS_BOX_KEYS_P527 = SS_BOX_KEYS + ("wind", "prepro", "sunrise", "sunset",
-                                      "ampm")
+    SS_BOX_KEYS_P527 = SS_BOX_KEYS + ("wind", "prepro", "sunrise", "sunset")
     SS_BOX_GROUPS_P527 = dict(SS_GROUPS)
     SS_BOX_GROUPS_P527.update({"wind": ["wWind"], "prepro": ["wPrepro"],
-                               "sunrise": ["wSunrise"], "sunset": ["wSunset"],
-                               "ampm": ["curAMPM"]})
+                               "sunrise": ["wSunrise"], "sunset": ["wSunset"]})
     for g in SS_BOX_KEYS_P527:
         _paint([n for n in SS_BOX_GROUPS_P527.get(g, [])
                 if n.startswith(("cur", "w", "fDay", "fMM"))],
@@ -1669,25 +1668,13 @@ def _bake_screensaver(project: str, design: dict, engine_dir: str | None = None)
     # = the clock's right edge + the gap, the SAME cell top (the same
     # compiled font — the glyphs align). Clamped into the page.
     ct, ca = by_name.get("curTime"), by_name.get("curAMPM")
-    if ct and ca and "x" in ct and "x" in ca:
-        def _num(block, key):
-            for ln in block["lines"]:
-                s = ln.strip()
-                if s.startswith(key + " ="):
-                    v = s.split("=", 1)[1].strip()
-                    return int(v) if v.lstrip("-").isdigit() else 0
-            return 0
-        # the positions ride the block DICT (the toml writer reads it;
-        # the hug's clamps prove the dict is the source of truth)
-        ct_w = ct.get("w") or _num(ct, "w")
-        am_w = ca.get("w") or _num(ca, "w")
-        gap = 8
-        nx = (ct.get("x") or _num(ct, "x")) + ct_w + gap
-        if nx + am_w > SS_PAGE_W:
-            nx = max(0, SS_PAGE_W - am_w)
-        ca["x"] = nx
-        ca["y"] = ct.get("y") or _num(ct, "y")
-        ca["_moved"] = True
+    if ca:
+        # P604: the separate AM/PM comp is RETIRED — the 12-hour time
+        # string carries its own " PM" in the clock's box; the compile
+        # removes the element (the runtime's empty ampm topic already
+        # hides it on the panels that still carry the block)
+        if ca:
+            blocks[:] = [b for b in blocks if b is not ca]
 
     # the background: a photo (the uploaded gallery name) or any colour
     # (the generated solid). The bg component is the page's picture.

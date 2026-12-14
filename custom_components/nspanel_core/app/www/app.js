@@ -49,10 +49,6 @@ class NSPanelCoreApp extends HTMLElement {
       forecast2: { ax: 310, ay: 200, bx: 262, by: 200, bw: 210, bh: 40 },
       forecast3: { ax: 310, ay: 240, bx: 262, by: 240, bw: 210, bh: 40 },
       forecast4: { ax: 310, ay: 280, bx: 262, by: 280, bw: 210, bh: 40 },
-      // P603c: the AM/PM indicator — the kit's own geometry (the compile
-      // keeps it: the element is not user-layoutable), the font rides
-      // the clock's
-      ampm: { ax: 205, ay: 260, bx: 205, by: 260, bw: 80, bh: 40 },
     };
     this._SS_LABELS = {
       clock: "Clock", date: "Date", wx: "Weather icon",
@@ -60,7 +56,6 @@ class NSPanelCoreApp extends HTMLElement {
       forecast0: "Forecast row 1", forecast1: "Forecast row 2",
       forecast2: "Forecast row 3", forecast3: "Forecast row 4",
       forecast4: "Forecast row 5",
-      ampm: "AM/PM indicator",
     };
     /* the .zi truth — the digit advance per compiled font size (baked from
      * the real fonts). The preview measures the SAME typeface in the
@@ -711,17 +706,12 @@ class NSPanelCoreApp extends HTMLElement {
     const svgSun = `<svg viewBox="0 0 64 64" data-ssg="64" style="display:block" fill="none"><circle cx="32" cy="32" r="14" fill="#39c8e8"/><g stroke="#39c8e8" stroke-width="3"><line x1="32" y1="4" x2="32" y2="14"/><line x1="32" y1="50" x2="32" y2="60"/><line x1="4" y1="32" x2="14" y2="32"/><line x1="50" y1="32" x2="60" y2="32"/><line x1="12" y1="12" x2="19" y2="19"/><line x1="45" y1="45" x2="52" y2="52"/><line x1="12" y1="52" x2="19" y2="45"/><line x1="45" y1="19" x2="52" y2="12"/></g></svg>`;
     const svgCloud = `<svg viewBox="0 0 64 44" data-ssg="40" style="display:block" fill="none"><path d="M20 34a10 10 0 1 1 2-19.8A14 14 0 0 1 49 18a9 9 0 0 1-1 16H20z" fill="#39c8e8"/></svg>`;
     const out = [];
-    // P603c: the preview mirrors the 12H/24H switch — the 12-hour sample
-    // is "9:36" and the AM/PM element renders (the firmware hides it on
-    // the 24-hour clock; its vis gate also requires the date visible)
-    const clockSample = p.clock_12h ? "9:36" : "21:36";
+    // P604: the 12-hour sample INTEGRATES its PM — one box, like the
+    // panel's time string ("9:36 PM"); the separate AM/PM element is gone
+    const clockSample = p.clock_12h ? "9:36 PM" : "21:36";
     out.push(el("clock", clockSample, { px: SZ.clock || PX[p.clock_size] || 48,
       css: `color:${p.clock_color};background:${boxCol("clock")};` +
            `font-weight:${p.clock_bold ? 700 : 200};`, hidden: p.clock_hidden }));
-    out.push(el("ampm", "PM", { px: SZ.clock || PX[p.clock_size] || 48,
-      css: `color:#39c8e8;background:${boxCol("ampm")};font-weight:${p.clock_bold ? 700 : 200};` +
-           `pointer-events:none;`,
-      hidden: !p.clock_12h || p.clock_hidden || p.date_hidden }));
     out.push(el("date", "Tuesday 9 December", { px: SZ.date || DPX[p.date_size] || 32,
       css: `color:${p.date_color};background:${boxCol("date")};` +
            `font-weight:${p.date_bold ? 700 : 400};`, hidden: p.date_hidden }));
@@ -819,18 +809,6 @@ class NSPanelCoreApp extends HTMLElement {
       if (dim > 0) { s.style.width = (dim * k).toFixed(2) + "px";
                      s.style.height = (dim * k).toFixed(2) + "px"; }
     });
-    // P603d: the AM/PM glues to the clock — the same rule the compile
-    // bakes (the clock's right edge + 8 design px, the same top). Measured
-    // AFTER the font scaling so the widths are the panel's.
-    const clockEl = page.querySelector('[data-ssel="clock"]');
-    const ampmEl = page.querySelector('[data-ssel="ampm"]');
-    if (clockEl && ampmEl && clockEl.style.display !== "none" &&
-        !clockEl.closest(".ss-el")?.classList.contains("off")) {
-      const gap = 8 * k;
-      ampmEl.style.left = (clockEl.offsetLeft + clockEl.offsetWidth + gap) + "px";
-      ampmEl.style.top = clockEl.offsetTop + "px";
-      ampmEl.style.transform = "none";
-    }
   }
   _ssDragStart(ev, el) {
     // drag = move the group 1:1 in design pixels; a click (<4px) = select

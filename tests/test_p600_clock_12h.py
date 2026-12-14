@@ -16,7 +16,8 @@ async def test_publish_clock_24h_hides_the_ampm(tmp_path, monkeypatch):
 
 
 def test_publish_clock_12h_sends_the_ampm():
-    """The 12H chosen: the publish substitutes the actual AM/PM."""
+    """P604: the 12H chosen — the integrated "3:30 PM" rides time12; the
+    ampm topic publishes EMPTY (the element is retired on every firmware)."""
     from custom_components.nspanel_core.app import hub as hub_mod
 
     captured = {}
@@ -61,10 +62,8 @@ def test_publish_clock_12h_sends_the_ampm():
     finally:
         dt_util.now = orig
 
-    ampm = json.loads(captured["nspanel/status/ampm"]) if captured.get(
-        "nspanel/status/ampm", "").startswith("{") else captured.get(
-        "nspanel/status/ampm")
-    assert ampm == "PM"  # 15:30 → PM
+    assert captured.get("nspanel/status/ampm") == ""  # the element retired
+    assert captured.get("nspanel/status/time12") == "3:30 PM"
     time_s = captured["nspanel/status/time"]
     assert "15:30" in time_s or "03:30" in time_s
 
@@ -161,8 +160,8 @@ def test_p603_the_12h_string_rides_its_own_topic():
         dt_util.now = orig
 
     assert captured["nspanel/status/time"] == "15:30"     # the 24h topic unchanged
-    assert captured["nspanel/status/time12"] == "3:30"    # the 12h string
-    assert captured["nspanel/status/ampm"] == "PM"
+    assert captured["nspanel/status/time12"] == "3:30 PM"  # P604: integrated
+    assert captured["nspanel/status/ampm"] == ""           # the element retired
 
 
 def test_p603_the_24h_payloads_stay_untouched():
@@ -174,7 +173,7 @@ def test_p603_the_24h_payloads_stay_untouched():
     time_s, _, ampm_s = display.clock_payloads(now)
     assert time_s == "15:30" and ampm_s == ""
     time12_s, _, ampm12_s = display.clock_payloads(now, True)
-    assert time12_s == "3:30" and ampm12_s == "PM"
+    assert time12_s == "3:30 PM" and ampm12_s == ""
 
 
 def test_p603b_the_toggle_is_applied_saved_and_republished():
@@ -264,5 +263,27 @@ def test_p603b_the_toggle_is_applied_saved_and_republished():
     finally:
         dt_util.now = orig
     assert any(f.endswith("/screensaver") for f in fired), fired
-    assert captured.get("nspanel/status/time12") == "3:30", captured
-    assert captured.get("nspanel/status/ampm") == "PM", captured
+    assert captured.get("nspanel/status/time12") == "3:30 PM", captured
+    assert captured.get("nspanel/status/ampm") == "", captured
+
+
+def test_p604_the_separate_ampm_comp_is_retired():
+    """P604: the compile REMOVES the separate curAMPM element — the 12-hour
+    time string carries its own ' PM' in the clock's box. The retired
+    element must not exist on any compiled screensaver page (no dark box,
+    no fixed stray position)."""
+    import os, sys, tempfile, json
+    sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..",
+                                    "custom_components"))
+
+    class FakeConfig:
+        config_dir = "/tmp"
+    class FakeHass:
+        config = FakeConfig()
+    from custom_components.nspanel_core.app import display as D
+    kit = os.path.join(os.path.dirname(__file__), "..", "engine", "hmi_kit")
+    with tempfile.TemporaryDirectory() as tmp:
+        D.generate_project({"pages": [], "ss_bg": {"color": "#0d1016"}}, {},
+                           kit, tmp)
+        toml = open(os.path.join(tmp, "pages", "screensaver.page.toml")).read()
+        assert 'name = "curAMPM"' not in toml, "the retired comp still bakes"

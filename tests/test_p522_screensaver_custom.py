@@ -108,7 +108,9 @@ def test_generate_bakes_layout(tmp_path):
     # the box = the ink band — no dead space
     assert comps["curTime"]["x"] == 40
     assert comps["curTime"]["w"] > 0 and comps["curTime"]["h"] > 0
-    assert comps["curTime"]["w"] < 200          # hugged, not the kit's 200
+    # P604: the hug fits "88:88 PM" (the integrated 12-hour string) —
+    # wider than the kit's 200 box, still the text's exact extent
+    assert 200 < comps["curTime"]["w"] < 260
     assert comps["curTime"]["y"] >= 30          # the ink shift only moves down
     # forecast1: the anchor (fDay1) moved to x=300; the glyph stack and the
     # max/min keep the kit's authored deltas inside the group
@@ -132,8 +134,10 @@ def test_generate_hugs_always(tmp_path):
     design = {"mac": "aabb", "pages": []}
     _generate(design, tmp_path)
     comps = _read_comps(tmp_path / "pages" / "screensaver.page.toml")
-    for name, kit_w in (("curTime", 200), ("wOutTemp", 190), ("fDay0", 160)):
+    for name, kit_w in (("wOutTemp", 190), ("fDay0", 160)):
         assert comps[name]["w"] < kit_w, name     # hugged tighter than the kit
+    # P604: the clock's hug fits "88:88 PM" — its exact extent, not the kit's
+    assert comps["curTime"]["w"] > 200
     # the boxes default to the background colour only when a bg colour is
     # set; with none, the kit's dark bco stays
     assert comps["curTime"]["bco"] == "#0d1016"
@@ -148,9 +152,11 @@ def test_generate_hugs_with_send_style(tmp_path):
     comps = _read_comps(tmp_path / "pages" / "screensaver.page.toml")
     assert comps["curTime"]["font"] == "NotoSans32"
     assert comps["curDay"]["font"] == "NotoSans24Bold"
-    assert comps["curAMPM"]["font"] == "NotoSans32"
-    # the hugged clock at 32px is smaller than at the kit's 64px
-    assert comps["curTime"]["w"] < 100
+    # P604: the separate curAMPM comp is retired — the clock's string
+    # carries its own PM; the hugged clock at 32px (the widest "88:88 PM")
+    # is smaller than at the kit's 64px
+    assert "curAMPM" not in comps
+    assert comps["curTime"]["w"] < 150
 
 
 def test_generate_bakes_colors_boxes_bg(tmp_path):
@@ -270,19 +276,23 @@ def test_edge_positions_reach_the_margins(tmp_path):
     root = tempfile.mkdtemp()
     os.symlink(REPO / "engine", os.path.join(root, "nspanel_core_engine"))
     # the layout clamp with the measured sizes: the clock (NotoSans64,
-    # hugged 121 wide) may reach x = 480-121 = 359
+    # hugged 204 wide — P604: the widest "88:88 PM") may reach
+    # x = 480-204 = 276
     kit = str(KIT)
     sizes = display.ss_measure_comps(kit, {}, str(REPO / "engine"))
-    assert sizes.get("curTime", {}).get("w") == 121, sizes.get("curTime")
-    out = display.normalize_ss_layout(kit, {"clock": {"x": 359, "y": 0}}, sizes)
-    assert out["clock"]["x"] == 359, out
+    assert sizes.get("curTime", {}).get("w") == 204, sizes.get("curTime")
+    out = display.normalize_ss_layout(kit, {"clock": {"x": 276, "y": 0}}, sizes)
+    assert out["clock"]["x"] == 276, out
     # without the sizes the old kit-bbox clamp still guards (safety net)
     out2 = display.normalize_ss_layout(kit, {"clock": {"x": 359, "y": 0}})
     assert out2["clock"]["x"] == 280, out2
+    # the sizes-driven clamp guards the WIDER hug: 359 would overflow
+    out3 = display.normalize_ss_layout(kit, {"clock": {"x": 359, "y": 0}}, sizes)
+    assert out3["clock"]["x"] == 276, out3
     # the BAKE honours the edge position: the compiled curTime's right
     # edge = the page's right edge
     design = {"mac": "aabb", "pages": [],
-              "ss_layout": {"clock": {"x": 359, "y": 0}}}
+              "ss_layout": {"clock": {"x": 276, "y": 0}}}
     proj = tmp_path / "p"
     display.generate_project(design, {}, kit, str(proj),
                              engine_dir=str(REPO / "engine"))
