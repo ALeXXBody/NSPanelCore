@@ -34,6 +34,34 @@ def _component_dir() -> str:
     return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
+# P599: THE EVERGREEN PROXY — the app's firmware endpoints serve the REPO'S
+# current firmware (fetched fresh, cache-busted), not the app's bundled copy:
+# the app's version never gates the panel firmware's version. The bundled
+# copy stays only for the 0.4.4 migration panels (the special line).
+_EVG_MANIFEST = ("https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/"
+                 "main/firmware/manifest.json")
+
+
+def _evg_manifest() -> dict | None:
+    """The evergreen manifest, fetched fresh (the cache-busted URL)."""
+    import time as _t
+    import urllib.request
+    try:
+        with urllib.request.urlopen(
+                f"{_EVG_MANIFEST}?v={int(_t.time())}", timeout=20) as resp:
+            return json.loads(resp.read().decode())
+    except Exception:
+        return None
+
+
+def _evg_field(manifest: dict, key: str, field: str) -> str | None:
+    """The manifest's files[key][field] ('url'/'md5')."""
+    try:
+        return str(manifest["files"][key][field])
+    except Exception:
+        return None
+
+
 def _fw_path(model: str, filename: str) -> str | None:
     if model not in ("sonoff", "custom"):
         return None
@@ -103,10 +131,17 @@ class ChecksumFirmwareView(_PanelView):
                          "is not an identified Core panel)", remote)
             return self.text_response(_md5_file(special))
         name = identified.name if identified else remote
+        # P599: the evergreen first — the repo's current firmware, fresh
+        evg = _evg_manifest()
+        if evg:
+            md5s = _evg_field(evg, "firmware/sonoff/firmware.bin", "md5")
+            if md5s:
+                _LOGGER.info("OTA checksum: the evergreen build (for %s)", name)
+                return self.text_response(md5s)
         normal = _fw_path("sonoff", "firmware.bin")
         if not normal:
             return self.text_response("")
-        _LOGGER.info("OTA checksum: the normal build (for %s)", name)
+        _LOGGER.info("OTA checksum: the bundled build (for %s)", name)
         return self.text_response(_md5_file(normal))
 
     def text_response(self, text):
@@ -135,6 +170,27 @@ class DownloadFirmwareView(_PanelView):
             _LOGGER.info("OTA download: the SPECIAL build (the requester %s "
                          "is not an identified Core panel)", remote)
             return web.FileResponse(special)
+        # P599: the evergreen first — stream the repo's current bin
+        evg = await hass.async_add_executor_job(_evg_manifest)
+        if evg:
+            bin_url = _evg_field(evg, "firmware/sonoff/firmware.bin", "url")
+            if bin_url:
+                _LOGGER.info("OTA download: the evergreen build (for %s)", name
+                             if (name := identified.name if identified else remote) else remote)
+                try:
+                    import aiohttp as _aio
+                    import time as _t
+                    timeout = _aio.ClientTimeout(total=600)
+                    async with _aio.ClientSession(timeout=timeout) as session:
+                        async with session.get(
+                                f"{bin_url}?v={int(_t.time())}") as upstream:
+                            if upstream.status != 200:
+                                return web.Response(status=502, text="the evergreen fetch failed")
+                            body = await upstream.read()
+                        return web.Response(body=body,
+                                            content_type="application/octet-stream")
+                except Exception:
+                    _LOGGER.exception("the evergreen download failed — the bundled fallback")
         normal = _fw_path("sonoff", "firmware.bin")
         if not normal:
             return web.Response(status=404, text="no firmware")
