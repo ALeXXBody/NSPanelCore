@@ -17,6 +17,7 @@
 #include "esp_ota_ops.h"
 #include "esp_task_wdt.h"
 #include "esp_http_client.h"
+#include <esp_crt_bundle.h>
 #include "esp_timer.h"
 #include "mbedtls/md5.h"
 #include <cstring>
@@ -91,6 +92,7 @@ OtaState nsp_ota_state(void) { return s_state; }
  * below (open -> fetch_headers -> read) keeps caching ON, so read() works. */
 static bool nsp_http_get_small(const char *url, std::string &out) {
     esp_http_client_config_t cfg = {};
+    cfg.crt_bundle_attach = esp_crt_bundle_attach;  // P598: TLS for the evergreen HTTPS
     cfg.url = url;
     cfg.timeout_ms = 10000;
     esp_http_client_handle_t client = esp_http_client_init(&cfg);
@@ -120,6 +122,7 @@ typedef bool (*nsp_stream_sink)(void *ctx, const uint8_t *data, size_t len);
 static size_t nsp_http_stream(const char *url, nsp_stream_sink sink, void *ctx,
                               size_t *content_len = nullptr) {
     esp_http_client_config_t cfg = {};
+    cfg.crt_bundle_attach = esp_crt_bundle_attach;  // P598: TLS for the evergreen HTTPS
     cfg.url = url;
     cfg.timeout_ms = 60000;  // P176: weak links need > 5 s per stage
     esp_http_client_handle_t client = esp_http_client_init(&cfg);
@@ -198,9 +201,35 @@ static bool nsp_evg_checksum(std::string &checksum, std::string &bin_url) {
 
 /* ---- stream sinks ---- */
 
-typedef struct { esp_ota_handle_t handle; bool ok; size_t done; size_t total; } fw_sink_ctx;
+typedef struct { esp_ota_handle_t handle; bool ok; size_t done; size_t total;
+                 bool version_checked; } fw_sink_ctx;
 static bool fw_sink(void *vctx, const uint8_t *data, size_t len) {
     fw_sink_ctx *c = (fw_sink_ctx *)vctx;
+    /* P598: THE DOWNGRADE GUARD — the first bytes carry the served firmware's
+     * FW_VERSION; a served firmware OLDER than the panel's running one is
+     * refused (the app's fallback must never regress a panel) */
+    if (!c->version_checked) {
+        c->version_checked = true;
+        static char seen[80] = {0};
+        size_t n = len < sizeof(seen) - 1 ? len : sizeof(seen) - 1;
+        memcpy(seen, data, n); seen[n] = 0;
+        const char *running = FW_VERSION;
+        const char *s = strstr(seen, "0.");
+        if (s) {
+            int served_minor = 0;
+            if (sscanf(s, "0.%d", &served_minor) == 1) {
+                int run_minor = 0;
+                if (sscanf(running, "0.%d", &run_minor) == 1 && served_minor < run_minor) {
+                    char l[96];
+                    snprintf(l, sizeof(l), "OTA: refusing the downgrade 0.%d -> 0.%d",
+                             run_minor, served_minor);
+                    nsp_mqtt_publish_log(l);
+                    c->ok = false;
+                    return false;
+                }
+            }
+        }
+    }
     if (esp_ota_write(c->handle, data, len) != ESP_OK) { c->ok = false; return false; }
     if (c->total > 0) {
         c->done += len;
@@ -572,6 +601,7 @@ static void nsp_tft_task(void *) {
         long long file_size = 0;
         {
             esp_http_client_config_t cfg = {};
+    cfg.crt_bundle_attach = esp_crt_bundle_attach;  // P598: TLS for the evergreen HTTPS
             std::string url = nsp_manager_url(url_path);
             cfg.url = url.c_str();
             cfg.timeout_ms = 15000;
@@ -656,6 +686,7 @@ static void nsp_tft_task(void *) {
 
             /* ranged GET for this block */
             esp_http_client_config_t cfg = {};
+    cfg.crt_bundle_attach = esp_crt_bundle_attach;  // P598: TLS for the evergreen HTTPS
             std::string url = nsp_manager_url(url_path);
             cfg.url = url.c_str();
             cfg.timeout_ms = 15000;

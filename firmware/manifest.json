@@ -1,21 +1,21 @@
 {
-    "version": "0.2.19",
-    "notes": "Firmware 0.2.19 \u2014 the status reports every 3 s while an update runs (the Studio's progress bar fills through the transfer instead of sitting at 0%). Carries 0.2.18.",
+    "version": "0.2.20",
+    "notes": "Firmware 0.2.20 \u2014 the TLS certificates for the evergreen channel (the panels fetch the firmware from the repo's HTTPS URLs); the downgrade guard (a panel refuses any firmware older than what it runs). Carries 0.2.18.",
     "files": {
         "firmware/sonoff/firmware.bin": {
-            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.19/native-firmware-0.2.19.bin",
-            "md5": "8e90b61f628fed3217e83bf2eebc5ebf"
+            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.20/native-firmware-0.2.20.bin",
+            "md5": "db0398dfc1d1d235883b894c798b1186"
         },
         "firmware/sonoff/data_file.bin": {
-            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.19/data_file.bin",
+            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.20/data_file.bin",
             "md5": "84d04c9d6cc8ef35bf825d51a5277699"
         },
         "firmware/custom/firmware.bin": {
-            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.19/native-firmware-0.2.19.bin",
-            "md5": "8e90b61f628fed3217e83bf2eebc5ebf"
+            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.20/native-firmware-0.2.20.bin",
+            "md5": "db0398dfc1d1d235883b894c798b1186"
         },
         "firmware/custom/data_file.bin": {
-            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.19/data_file.bin",
+            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.20/data_file.bin",
             "md5": "84d04c9d6cc8ef35bf825d51a5277699"
         },
         "tft/gui.tft": {
