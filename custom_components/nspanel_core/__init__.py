@@ -8,8 +8,8 @@ THE WHOLE INTEGRATION IS THIS FILE + the app/ package:
 - the MQTT = HA's mqtt integration (the broker from HA's config);
 - the store migrates once from the old app (.storage/nspanel_core_config).
 
-The ledger non-negotiables live in rewrite/BLUEPRINT.md. Every one of them
-is enforced by a test in tests/test_p5xx_rewrite.py.
+The ledger non-negotiables live in LEDGER.md (THE DESIGN RULES). Every one of them
+is enforced by the tests in tests/.
 """
 from __future__ import annotations
 
@@ -46,7 +46,7 @@ async def async_setup_entry(hass: HomeAssistant, entry) -> bool:
         _manifest = _json.load(_mf)
         hass.data[f"{DOMAIN}_version"] = _manifest.get("version", "?")
     # P601: the config entry's title follows the manifest's name — the old
-    # branding ("NSPanel Cockpit") in the existing entries is corrected at
+    # the old branding in the existing entries is corrected at
     # every boot
     if entry.title != _manifest.get("name"):
         hass.config_entries.async_update_entry(entry, title=_manifest["name"])

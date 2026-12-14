@@ -13,7 +13,7 @@ def test_the_architecture_files_exist():
               "www/app.js"):
         assert (base / f).exists(), f
     # the const lives at the package root (ONE const for the whole
-    # integration — the cockpit/const shadowing was the live bug)
+    # integration — the const shadowing was the live bug)
     assert (REPO / "custom_components" / "nspanel_core" / "const.py").exists()
 
 
@@ -24,7 +24,7 @@ def test_the_config_flow_exists():
             "config_flow.py").exists()
 
 
-def test_no_auth_code_anywhere_in_the_cockpit():
+def test_no_auth_code_anywhere_in_the_app():
     """The app must never carry its OWN auth layer (P410 closed it for
     good). HA's standard view attribute (`requires_auth = True` on a
     HomeAssistantView) is NOT the app's auth — P526's user-facing upload
@@ -53,7 +53,7 @@ def test_the_panel_registration_is_the_hcc_pattern():
 
 
 def test_n2_the_explicit_updates_only():
-    """The cockpit publishes to a panel ONLY via the explicit actions
+    """The app publishes to a panel ONLY via the explicit actions
     (send_command, the studio's send, the touch routing, the mirroring) —
     no auto-trigger exists in the rewrite: the publishes all live behind
     the user's actions or the design delivery."""
