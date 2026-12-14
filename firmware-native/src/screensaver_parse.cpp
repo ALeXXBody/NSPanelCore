@@ -199,6 +199,9 @@ bool nsp_screensaver_parse(const std::string &payload, NspScreensaverConfig &out
     NspScreensaverConfig r;
     parse_style(clock, false, r.clock);
     parse_style(date, true, r.date);
+    /* P600: the 12H clock — the AM/PM element shows only when the user
+     * chose the 12-hour format; the 24-hour clock hides it */
+    json_bool(clock, "twelve_hour", r.clock.twelve_hour);
     json_bool(weather, "outside_temp", r.flags.outside_temp);
     json_bool(weather, "room_temp", r.flags.room_temp);
     json_bool(weather, "forecast", r.flags.forecast);

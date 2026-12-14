@@ -73,6 +73,7 @@ class Panel:
     # contract from screensaver_parse.cpp): the clock/date styles
     clock_color: str = "#c8cbce"
     clock_size: str = "large"        # small | medium | large | xlarge
+    clock_12h: bool = False          # P600: the 12H/24H switch (the AM/PM shows only on 12H)
     clock_bold: bool = False
     clock_hidden: bool = False
     date_color: str = "#8b93a1"
@@ -149,6 +150,8 @@ class Panel:
             elif key == "date_color" and isinstance(val, str) and _HEX_RE.match(val):
                 self.date_color = val
                 applied.append(key)
+            elif key == "clock_12h" and isinstance(val, bool):
+                self.clock_12h = val
             elif key == "clock_size" and val in ("small", "medium", "large", "xlarge"):
                 self.clock_size = val
                 applied.append(key)

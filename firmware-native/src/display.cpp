@@ -461,10 +461,14 @@ void nsp_display_show_screensaver(void) {
     vis += nsp_screensaver_date_visible() ? "1" : "0";
     nsp_display_send_command(vis.c_str());
     vis = "screensaver.curAMPM.vis=";
-    /* P372: the ampm comp shows only with a date AND an actual ampm
-     * string - a 24h clock has none, the comp must be hidden on every
+    /* P372 + P600: the ampm comp shows only with a date AND an actual
+     * ampm string, and only on the 12-hour clock (the Studio's switch —
+     * the user: "the panel showing AM/PM if there is no way to select the
+     * clock 12H/24H"). The 24-hour clock hides the comp on every
      * navigation (the vis is runtime-only). */
-    vis += (nsp_screensaver_date_visible() && !s_last_ampm.empty()) ? "1" : "0";
+    extern bool nsp_screensaver_12h(void);
+    vis += (nsp_screensaver_date_visible() && nsp_screensaver_12h() &&
+            !s_last_ampm.empty()) ? "1" : "0";
     nsp_display_send_command(vis.c_str());
     /* P364: the clock shows the REAL time immediately — the page's text
      * objects otherwise hold "00:00" until the next minute-publish. */
@@ -472,7 +476,8 @@ void nsp_display_show_screensaver(void) {
         nsp_display_set_text("screensaver.curTime", s_last_time.c_str());
     if (!s_last_date.empty() && nsp_screensaver_date_visible())
         nsp_display_set_text("screensaver.curDay", s_last_date.c_str());
-    if (!s_last_ampm.empty() && nsp_screensaver_date_visible())
+    if (!s_last_ampm.empty() && nsp_screensaver_date_visible() &&
+        nsp_screensaver_12h())
         nsp_display_set_text("screensaver.curAMPM", s_last_ampm.c_str());
 }
 

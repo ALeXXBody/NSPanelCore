@@ -2565,10 +2565,13 @@ class NSPanelCoreApp extends HTMLElement {
         const pre = sel === "clock" ? "clock" : "date";
         const cur = (this._design.ss_sizes || {})[pre];
         const defPx = pre === "clock" ? 64 : 24;
+        const clockRow = pre === "clock" ? `
+            <label class="inline"><input type="checkbox" data-ss="clock_12h" ${p.clock_12h ? "checked" : ""}> 12-hour clock (shows AM/PM)</label>` : "";
         body += sizeRow(pre, cur || defPx) + fontRow(pre) + `
             <label>Colour</label>
             <input type="color" data-ss="${pre}_color" value="${p[pre + "_color"]}">
             <label class="inline"><input type="checkbox" data-ss="${pre}_bold" ${p[pre + "_bold"] ? "checked" : ""}> bold</label>
+            ${clockRow}
             ${showHideRow(pre, !(pre === "clock" ? p.clock_hidden : p.date_hidden))}`;
       } else if (sel === "wx") {
         const hid = this._design.ss_hidden || {};

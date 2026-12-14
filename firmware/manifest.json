@@ -1,21 +1,21 @@
 {
-    "version": "0.2.20",
-    "notes": "Firmware 0.2.20 \u2014 the TLS certificates for the evergreen channel (the panels fetch the firmware from the repo's HTTPS URLs); the downgrade guard (a panel refuses any firmware older than what it runs). Carries 0.2.18.",
+    "version": "0.2.21",
+    "notes": "Firmware 0.2.21 \u2014 the 12H/24H clock: the AM/PM element shows only when the 12-hour clock is chosen in the Studio. Carries 0.2.20.",
     "files": {
         "firmware/sonoff/firmware.bin": {
-            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.20/native-firmware-0.2.20.bin",
-            "md5": "db0398dfc1d1d235883b894c798b1186"
+            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.21/native-firmware-0.2.21.bin",
+            "md5": "f259b0420f5557ec1e70ddcb9b682e2f"
         },
         "firmware/sonoff/data_file.bin": {
-            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.20/data_file.bin",
+            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.21/data_file.bin",
             "md5": "84d04c9d6cc8ef35bf825d51a5277699"
         },
         "firmware/custom/firmware.bin": {
-            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.20/native-firmware-0.2.20.bin",
-            "md5": "db0398dfc1d1d235883b894c798b1186"
+            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.21/native-firmware-0.2.21.bin",
+            "md5": "f259b0420f5557ec1e70ddcb9b682e2f"
         },
         "firmware/custom/data_file.bin": {
-            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.20/data_file.bin",
+            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.21/data_file.bin",
             "md5": "84d04c9d6cc8ef35bf825d51a5277699"
         },
         "tft/gui.tft": {

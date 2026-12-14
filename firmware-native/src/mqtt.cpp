@@ -393,6 +393,7 @@ bool nsp_screensaver_enabled(void) {
 /* P365 (user order): show/hide the clock and the date on the screensaver. */
 bool nsp_screensaver_clock_visible(void) { return s_screensaver_cfg.clock.visible; }
 bool nsp_screensaver_date_visible(void) { return s_screensaver_cfg.date.visible; }
+bool nsp_screensaver_12h(void) { return s_screensaver_cfg.clock.twelve_hour; }  // P600
 
 /* P368 (user photo: black bars + white blobs on the bottom third after the
  * display's power cycle): the screensaver page's weather row - the dark

@@ -153,13 +153,17 @@ class NSPanelCoreApp:
         self.hass.async_create_task(self.publish_clock())
 
     async def publish_clock(self) -> None:
-        """P522: the three display strings (time, date, ampm) the panel
-        writes to the screensaver/mini clocks — immediately and on every
-        screensaver open (the firmware caches them)."""
+        """P522: the display strings the panel writes to the screensaver —
+        immediately and on every screensaver open (the firmware caches them).
+        P600: the AM/PM only when a panel runs the 12-hour clock; the 24-hour
+        panels get the empty string and the firmware hides the element."""
         from homeassistant.components import mqtt as mqtt_mod
         from homeassistant.util import dt as dt_util
         from . import display as _display
         time_s, date_s, ampm_s = _display.clock_payloads(dt_util.now())
+        twelve = any(p.clock_12h for p in self.config.panels)
+        if not twelve:
+            ampm_s = ""
         await mqtt_mod.async_publish(self.hass, "nspanel/status/time", time_s, 1, False)
         await mqtt_mod.async_publish(self.hass, "nspanel/status/date", date_s, 1, False)
         await mqtt_mod.async_publish(self.hass, "nspanel/status/ampm", ampm_s, 1, False)
@@ -782,8 +786,11 @@ class NSPanelCoreApp:
         if applied:
             self.hass.async_create_task(self.config_store.async_save())
             self.emit({"kind": "panels_changed"})
-            if any(k.startswith("ss_") or k == "show_weather" for k in applied):
+            if any(k.startswith("ss_") or k == "show_weather" or
+                   k == "clock_12h" for k in applied):
                 self.hass.async_create_task(self.publish_screensaver(panel))
+            if "clock_12h" in applied:
+                self.hass.async_create_task(self.publish_clock())
             # P551: the button modes + the relay positions reach the panel
             # (the set_button_config push never existed — the studio's
             # detach never actually reached the firmware)
@@ -830,7 +837,8 @@ class NSPanelCoreApp:
         payload = json.dumps({
             "clock": {"color": panel.clock_color, "font": clock_font,
                       "weight": "bold" if panel.clock_bold else "normal",
-                      "hidden": "true" if panel.clock_hidden else "false"},
+                      "hidden": "true" if panel.clock_hidden else "false",
+                      "twelve_hour": panel.clock_12h},
             "date": {"color": panel.date_color, "font": date_font,
                      "weight": "bold" if panel.date_bold else "normal",
                      "hidden": "true" if panel.date_hidden else "false"},
