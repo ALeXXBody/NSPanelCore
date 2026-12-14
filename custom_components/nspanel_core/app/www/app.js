@@ -97,7 +97,20 @@ class NSPanelCoreApp extends HTMLElement {
   _onPush(m) {
     if (m.kind === "status") {
       const p = this._data.panels.find((x) => x.mac === m.mac);
-      if (p) { p.online = true; p.version = m.data.version || p.version; }
+      if (p) { p.online = true; p.version = m.data.version || p.version;
+        // P597: the panel's update state on the panel object — the card's
+        // progress bar renders from it
+        p.state = m.data.state || "";
+        p.progress = m.data.progress || 0;
+        // P597: the cards' bars fill in place when the Panels view is open
+        if (this._view === "panels") {
+          const fill = this.querySelector(`[data-panelfill="${m.mac}"]`);
+          if (fill) {
+            fill.style.width = Math.round(m.data.progress || 0) + "%";
+            const pct = fill.parentElement.parentElement.querySelector(".pu-pct");
+            if (pct) pct.textContent = Math.round(m.data.progress || 0) + "%";
+          }
+        } }
       if (this._detailMac === m.mac && this._detail) this._detail.telemetry = m.data;
       // P590: THE PROGRESS BAR IN THE LIVE PREVIEW — the panel's real
       // transfer progress (the state + the percent) drives the overlay
@@ -1229,6 +1242,16 @@ class NSPanelCoreApp extends HTMLElement {
           letter-spacing: 1px; }
         nspanel-core-ui .su-bar { width: 62%; height: 12px; border-radius: 8px;
           background: #1a2230; overflow: hidden; }
+        /* P597: the panel cards' update progress — the Your Panels cards */
+        nspanel-core-ui .panel-updating { margin-top: 10px; }
+        nspanel-core-ui .pu-row { display: flex; justify-content: space-between;
+          margin-bottom: 4px; }
+        nspanel-core-ui .pu-label { color: var(--cyan, #39c8e8); font-size: 1.2em; }
+        nspanel-core-ui .pu-pct { color: var(--txt2, #8b93a1); font-size: 1.2em; }
+        nspanel-core-ui .pu-bar { width: 100%; height: 10px; border-radius: 6px;
+          background: #1a2230; overflow: hidden; }
+        nspanel-core-ui .pu-fill { height: 100%; border-radius: 6px;
+          background: var(--cyan, #39c8e8); transition: width .4s ease; }
         nspanel-core-ui .su-fill { height: 100%; border-radius: 8px;
           background: var(--cyan, #39c8e8); transition: width .4s ease; }
         nspanel-core-ui .su-pct { color: var(--cyan, #39c8e8); font-size: 1.4em; }
@@ -2139,7 +2162,15 @@ class NSPanelCoreApp extends HTMLElement {
       </div>`}
       <h2 class="sec">Your panels</h2>
       ${accepted.length === 0 ? `<div class="card"><div class="empty">No panels yet — new panels appear here the moment they join the network.</div></div>`
-        : accepted.map((p) => `
+        : accepted.map((p) => {
+          // P597: the update state computed before the template — the
+          // nested ternary inside the nested template broke the parser
+          const upd = p.state && p.state.startsWith("updating");
+          const updLabel = upd
+            ? (p.state === "updating_fw" ? "Updating firmware"
+               : p.state === "updating_fs" ? "Updating display" : "Updating")
+            : "";
+          return `
           <div class="card">
             <div class="row">
               <div><div class="name">${esc(p.name)} <span class="pill ${p.online ? "on" : "off"}">${p.online ? "online" : "offline"}</span>
@@ -2150,7 +2181,13 @@ class NSPanelCoreApp extends HTMLElement {
                 <button class="btn" data-studio="${esc(p.mac)}">Studio</button>
               </div>
             </div>
-          </div>`).join("")}`;
+            ${upd ? `
+            <div class="panel-updating" data-panelupdating="${esc(p.mac)}">
+              <div class="pu-row"><span class="pu-label">${esc(updLabel)}</span><span class="pu-pct">${Math.round(p.progress || 0)}%</span></div>
+              <div class="pu-bar"><div class="pu-fill" data-panelfill="${esc(p.mac)}" style="width:${Math.round(p.progress || 0)}%"></div></div>
+            </div>` : ""}
+          </div>`;
+        }).join("")}`;
   }
   _view_detail() {
     if (!this._detail) return `<div class="card"><div class="empty">Loading…</div></div>`;
@@ -2755,20 +2792,7 @@ class NSPanelCoreApp extends HTMLElement {
       ${this._engineNotice()}
       ${u ? `
         ${ch("The panel engine", "The compiler, the HMI kit, the stock graphics — updated by the app in one atomic swap. No restart.", u.engine.disk, u.engine.latest, u.engine.update_available)}
-        <h2 class="sec">Panel firmware</h2>
-        ${this._data.panels.filter((x) => !x.denied).length === 0
-          ? `<div class="card"><div class="empty">No panels yet.</div></div>`
-          : this._data.panels.filter((x) => !x.denied).map((x) => `
-            <div class="card">
-              <div class="row">
-                <div><div class="name">${esc(x.name)} <span class="pill ${x.online ? "on" : "off"}">${x.online ? "online" : "offline"}</span></div>
-                <div class="meta">${x.mac} · ${x.version ? "v" + x.version : "no version reported"} · ${x.auto_update ? "auto-update ON" : "manual"}</div></div>
-                <div class="btns">
-                  <button class="btn" data-open="${x.mac}">Open</button>
-                </div>
-              </div>
-            </div>`).join("")}
-` : `<div class="card"><div class="empty">Checking the update channels…</div></div>`}`;
+        <div class="meta" style="text-align:center;margin-top:8px">The panels' firmware and display updates live on each panel's card in Your Panels — with the progress bar there.</div>` : `<div class="card"><div class="empty">Checking the update channels…</div></div>`}`;
   }
   _view_logs() {
     const evs = (this._data.events || []).slice().reverse();
