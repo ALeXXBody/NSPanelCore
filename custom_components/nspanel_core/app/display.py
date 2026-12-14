@@ -79,7 +79,8 @@ SS_GROUPS: dict[str, list[str]] = {
 SS_COLOR_KEYS = ("outtemp", "roomtemp", "forecast")
 # the text box colours (bco): every text element's box — over a colour
 # background it matches it seamlessly; over a photo the user tunes it.
-SS_BOX_KEYS = ("clock", "date", "outtemp", "roomtemp", "forecast0", "forecast1")
+SS_BOX_KEYS = ("clock", "date", "outtemp", "roomtemp", "forecast0", "forecast1",
+               "forecast2", "forecast3", "forecast4")  # P602: ALL the forecast rows
 
 # the studio's size keys -> the real .zi font assets (the px ARE the font
 # cell heights; bold is its own compiled font)
@@ -1398,10 +1399,16 @@ def _bake_screensaver(project: str, design: dict, engine_dir: str | None = None)
     for g in SS_BOX_KEYS:
         if not boxes.get(g) and bg.get("color") and not bg.get("photo"):
             boxes[g] = bg["color"]
-    SS_BOX_KEYS_P527 = SS_BOX_KEYS + ("wWind", "wPrepro", "wSunrise", "wSunset")
+    # P602b: the extras' KEYS now match the group map's keys (they were
+    # "wWind" vs the map's "wind" — the lookup returned nothing and the
+    # four kept their dark boxes in every compile since P527); the ampm
+    # joins so the 12-hour AM/PM is not a dark box over the photo
+    SS_BOX_KEYS_P527 = SS_BOX_KEYS + ("wind", "prepro", "sunrise", "sunset",
+                                      "ampm")
     SS_BOX_GROUPS_P527 = dict(SS_GROUPS)
     SS_BOX_GROUPS_P527.update({"wind": ["wWind"], "prepro": ["wPrepro"],
-                               "sunrise": ["wSunrise"], "sunset": ["wSunset"]})
+                               "sunrise": ["wSunrise"], "sunset": ["wSunset"],
+                               "ampm": ["curAMPM"]})
     for g in SS_BOX_KEYS_P527:
         _paint([n for n in SS_BOX_GROUPS_P527.get(g, [])
                 if n.startswith(("cur", "w", "fDay", "fMM"))],

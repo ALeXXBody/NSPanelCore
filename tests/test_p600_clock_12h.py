@@ -67,3 +67,51 @@ def test_publish_clock_12h_sends_the_ampm():
     assert ampm == "PM"  # 15:30 → PM
     time_s = captured["nspanel/status/time"]
     assert "15:30" in time_s or "03:30" in time_s
+
+
+def test_the_payload_carries_the_twelve_hour_flag():
+    """P600b: THE WHOLE CHAIN — the payload's clock.twelve_hour = the
+    panel's setting: the firmware's parse reads it and gates the AM/PM."""
+    import asyncio
+    from custom_components.nspanel_core.app import hub as hub_mod
+
+    captured = {}
+
+    class FakePanel:
+        mac = "aabb"; hostname = "aabb"; name = "Panel"
+        clock_12h = True
+        clock_color = "#ffffff"; clock_size = "large"; clock_bold = False
+        clock_hidden = False; date_color = "#8b93a1"; date_size = "medium"
+        date_bold = False; date_hidden = False
+        show_weather = True; ss_outside_temp = True; ss_room_temp = True
+        ss_forecast = False; ss_wind = False; ss_rain = False
+        ss_sunrise_sunset = False; ss_timeout = 15
+        outside_override = ""; room_override = ""; screensaver_mode = "clock"
+
+    class FakeConfig:
+        panels = [FakePanel()]
+
+    class FakeHass:
+        @staticmethod
+        async def async_create_task(coro): coro.close()
+        data = {}
+
+    class FakeHub:
+        hass = FakeHass(); config = FakeConfig()
+        emit = staticmethod(lambda *a, **k: None)
+        designs = {}
+
+    hub = FakeHub()
+    hub.publish_screensaver = hub_mod.NSPanelCoreApp.publish_screensaver.__get__(hub)
+
+    import homeassistant.components.mqtt as mqtt_mod
+    async def fake_publish(hass, topic, payload, *a, **k):
+        captured[topic] = payload
+    mqtt_mod.async_publish = fake_publish
+
+    asyncio.run(hub.publish_screensaver(FakePanel()))
+
+    topic = "nspanel/aabb/screensaver"
+    assert captured[topic]
+    payload = json.loads(captured[topic])
+    assert payload["clock"]["twelve_hour"] is True
