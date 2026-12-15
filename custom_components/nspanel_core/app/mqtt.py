@@ -42,7 +42,14 @@ async def async_subscribe_panels(hass, app_obj) -> None:
         if not isinstance(data, dict) or data.get("command") != "register_request":
             return
         ident = parts[1]
-        panel = app_obj.resolve_identity(ident)
+        # P612b: ALL the panels publish the register to the SAME topic
+        # (nspanel/mqttmanager/command) — the topic's ident is the fixed
+        # "mqttmanager" string, never the panel's. The identity lives in
+        # the payload (mac_origin / friendly_name); resolving by the topic
+        # dropped EVERY register before its truth was read.
+        panel = app_obj.resolve_identity(
+            str(data.get("mac_origin") or "") or
+            str(data.get("friendly_name") or "") or ident)
         if panel is None or not panel.accepted:
             _LOGGER.info("NSPanel Core: the register_request from %s — not an "
                          "accepted panel, ignoring", ident)
