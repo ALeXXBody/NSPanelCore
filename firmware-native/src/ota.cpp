@@ -865,6 +865,12 @@ static void nsp_tft_task(void *) {
                         snprintf(l, sizeof(l), "TFT: display asks to resume at %u — catching up",
                                  req_off);
                         nsp_mqtt_publish_log(l);
+                        /* P612: the resume is KNOWN here — the progress
+                         * reports it immediately (the display already holds
+                         * req_off of the file: the bar shows the truth from
+                         * the first report, not 0% while the catch-up runs) */
+                        s_progress = (int)(100ULL * req_off /
+                                           (unsigned long long)file_size);
                         long long p = offset;
                         bool catchup_failed = false;
                         while (p < (long long)req_off && !catchup_failed) {

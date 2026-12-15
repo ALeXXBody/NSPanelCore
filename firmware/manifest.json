@@ -1,21 +1,21 @@
 {
-    "version": "0.2.26",
-    "notes": "Firmware 0.2.26 \u2014 the display transfer's success path clears the streaming flag (after one successful transfer the firmware self-updates died and the panel STALL-rebooted 3 min later). Carries 0.2.25.",
+    "version": "0.2.27",
+    "notes": "Firmware 0.2.27 \u2014 the resume reports its progress the moment it is known (the display kept most of the file: the bar shows the truth immediately). Carries 0.2.26.",
     "files": {
         "firmware/sonoff/firmware.bin": {
-            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.26/native-firmware-0.2.26.bin",
-            "md5": "ea6ca7f0f509e4e83b6f90d2c66cba7c"
+            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.27/native-firmware-0.2.27.bin",
+            "md5": "3b9d8224e5e0107c730ccbc2ab672516"
         },
         "firmware/sonoff/data_file.bin": {
-            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.26/data_file.bin",
+            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.27/data_file.bin",
             "md5": "84d04c9d6cc8ef35bf825d51a5277699"
         },
         "firmware/custom/firmware.bin": {
-            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.26/native-firmware-0.2.26.bin",
-            "md5": "ea6ca7f0f509e4e83b6f90d2c66cba7c"
+            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.27/native-firmware-0.2.27.bin",
+            "md5": "3b9d8224e5e0107c730ccbc2ab672516"
         },
         "firmware/custom/data_file.bin": {
-            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.26/data_file.bin",
+            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.27/data_file.bin",
             "md5": "84d04c9d6cc8ef35bf825d51a5277699"
         },
         "tft/gui.tft": {
