@@ -29,7 +29,7 @@ from ..const import DOMAIN
 _LOGGER = logging.getLogger(__name__)
 
 # the widgets that carry the on/off state as .val
-_TOGGLE_WIDGETS = ("light", "switch")
+_TOGGLE_WIDGETS = ("light", "switch", "fan")  # P609b: the fan toggles
 
 
 def _cmd_topic(panel) -> str:
@@ -426,28 +426,42 @@ class DisplayService:
         vobj = f"v{i}"
         kind = tile.get("kind")
         st = (state.state or "").lower()
+        lit = False
+        stmts = []
         if kind in _TOGGLE_WIDGETS:
             if st in ("on", "off"):
-                return [f"{obj}.val={1 if st == 'on' else 0}",
-                        f'{vobj}.txt="{"ON" if st == "on" else "OFF"}"']
-            return []
-        if kind == "climate":
-            temp = state.attributes.get("current_temperature")
-            if temp is not None:
-                return [f'{vobj}.txt="{display._dash_text(f"{float(temp):.1f}")}"']
-            return []
-        if kind == "cover":
+                lit = st == "on"
+                stmts = [f"{obj}.val={1 if st == 'on' else 0}",
+                         f'{vobj}.txt="{"ON" if st == "on" else "OFF"}"']
+            else:
+                stmts = []
+        elif kind == "cover":
             if st in ("open", "closed"):
-                return [f'{vobj}.txt="{"OPEN" if st == "open" else "CLOSED"}"']
-            return []
-        if kind == "sensor":
+                lit = st == "open"
+                stmts = [f'{vobj}.txt="{"OPEN" if st == "open" else "CLOSED"}"']
+            else:
+                stmts = []
+        elif kind == "climate":
+            temp = state.attributes.get("current_temperature")
+            stmts = ([f'{vobj}.txt="{display._dash_text(f"{float(temp):.1f}")}"']
+                     if temp is not None else [])
+        elif kind == "sensor":
             value = str(state.state)
             if value in ("unknown", "unavailable", "none"):
-                return []
-            unit = state.attributes.get("unit_of_measurement") or ""
-            text = display._dash_text((value + unit))[:20]
-            return [f'{vobj}.txt="{text}"']
-        return []
+                stmts = []
+            else:
+                unit = state.attributes.get("unit_of_measurement") or ""
+                # P609b: the Studio slices the sensor value to 8 chars
+                stmts = [f'{vobj}.txt="{display._dash_text((value + unit))[:8]}"']
+        else:
+            # P609b: the Studio's fallback branch — ON when on, — otherwise
+            stmts = ([f'{vobj}.txt="ON"'] if st == "on" else [])
+            lit = st == "on"
+        # P609b: the LIT value is AMBER (#f5bc69 — the Studio's --amber);
+        # the unlit is the txt colour — the colour rides the same mirror
+        stmts.append(f'{vobj}.pco={"#f5bc69" if lit else "#e2e9ee"}')
+        return stmts
+
 
     async def refresh_listeners(self) -> None:
         """P507: re-registered after the relay/button bindings change."""

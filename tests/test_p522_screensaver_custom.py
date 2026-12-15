@@ -204,7 +204,9 @@ def test_generate_without_ss_fields_keeps_the_kit_positions(tmp_path):
         # top = the ink top — zero dead space), never up
         assert kit[name]["y"] <= gen[name]["y"] <= kit[name]["y"] + 16, name
     assert gen["curDay"]["bco"] == kit["curDay"]["bco"]
-    assert gen["bg"]["pic"] == kit["bg"]["pic"] == "bg_plain"
+    # P609b: the no-photo no-colour bg = #0f1921 (the Studio's default) —
+    # not the kit's bg_plain (different pixels)
+    assert gen["bg"]["pic"] == "ss_default_bg"
 
 
 def test_runtime_kit_matches_the_source_kit():

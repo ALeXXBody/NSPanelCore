@@ -1195,7 +1195,7 @@ def _tile_component(index: int, tile: dict, x: int, y: int, w: int = TILE_W,
     label_up = label.upper()[:16]          # P609: the Studio's label
     label_full = label[:24]
     parts = []
-    toggle = kind in ("light", "switch")
+    toggle = kind in ("light", "switch", "fan")  # P609b: the fan toggles
     if toggle:
         # the button carries the ON art only — the label/value ride their
         # own comps (the Studio shows both; the button's txt never had a
@@ -1249,7 +1249,7 @@ w = {w - 24}
 h = 20
 font = "NotoSans16"
 bco = "#141c26"
-pco = "#6d7480"
+pco = "#7d8892"
 xcen = 0
 txt = "{label_up}"
 txt_maxl = 16''')
@@ -1262,7 +1262,7 @@ w = {w - 24}
 h = 28
 font = "NotoSans22Bold"
 bco = "#141c26"
-pco = "#e9edf1"
+pco = "#e2e9ee"
 xcen = 0
 txt = ""
 txt_maxl = 20''')
@@ -1731,6 +1731,13 @@ def _bake_screensaver(project: str, design: dict, engine_dir: str | None = None)
         fname = _solid_png((SS_PAGE_W, SS_PAGE_H), color,
                            os.path.join(project, "pictures", "ss_bg.png"))
         bg_pic = fname[:-4]
+    if not bg_pic and not photo:
+        # P609b: the Studio's default screensaver bg is #0f1921 — the kit's
+        # bg_plain is (14,21,28), DIFFERENT pixels (not 1:1)
+        fname = _solid_png((SS_PAGE_W, SS_PAGE_H), "#0f1921",
+                           os.path.join(project, "pictures", "ss_default_bg.png"))
+        bg_pic = "ss_default_bg"
+        _register_pictures(project, ["ss_default_bg"])
     if bg_pic:
         b = by_name.get("bg")
         if b and any(ln.strip().startswith("type = \"picture\"") for ln in b["lines"]):
@@ -1891,7 +1898,13 @@ def generate_project(design: dict, photos: dict, kit: str, out: str,
         elif 0 in page_pics:
             bg = page_pics[0]
         else:
-            bg = "bg_plain"
+            # P609b: the Studio's default page bg is #0f1921 — the kit's
+            # bg_plain is (14,21,28), DIFFERENT pixels (not 1:1)
+            fname = _solid_png((PAGE_W, PAGE_H), "#0f1921",
+                               os.path.join(photos_dir, "page_default_bg.png"))
+            if "page_default_bg" not in extra_pics:
+                extra_pics.append("page_default_bg")
+            bg = "page_default_bg"
         placements = _place_tiles(tiles)
         components = [f'''[page]
 name = "{name}"
