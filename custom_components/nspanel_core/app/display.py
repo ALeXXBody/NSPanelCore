@@ -1219,6 +1219,17 @@ h = {h}
 pic = "{pic}"
 pic2 = "{pic2}"''')
     else:
+        # P608: the card ART first (the same glasshouse card the Studio
+        # previews), the touch hotspot over it, the label riding the card
+        if tile.get("_pic"):
+            parts.append(f'''[[component]]
+name = "{name}_card"
+type = "picture"
+x = {x}
+y = {y}
+w = {w}
+h = {h}
+pic = "{tile["_pic"]}"''')
         parts.append(f'''[[component]]
 name = "{name}"
 type = "hotspot"
@@ -1228,7 +1239,9 @@ y = {y}
 w = {w}
 h = {h}''')
         fg = _hex_color(tile.get("fg"), "#c8cbce")
-        bg = _hex_color(tile.get("bg"), "#0d1016")
+        # the label's box sits INSIDE the card — its colour = the card's,
+        # so the label rides the card with no dead flat rectangle
+        bg = _hex_color(tile.get("bg"), "") or (tile.get("_pic") and "#141c26") or "#0d1016"
         parts.append(f'''[[component]]
 name = "t{index}"
 type = "text"
@@ -1822,11 +1835,15 @@ def generate_project(design: dict, photos: dict, kit: str, out: str,
                 continue
             _, _, wpx, hpx = placements[ti]
             tile_bg = _hex_color(tile.get("bg"), "")
-            # P605: the Studio previews a default glasshouse card for
-            # colour-less tiles ("#141c26") — the panel gets the SAME card
-            if tile.get("kind") in ("light", "switch") and not tile_bg:
+            # P608: EVERY tile kind gets the card — the Studio previews a
+            # default glasshouse card for every tile ("#141c26" when the
+            # user set no colour); before, the climate/sensor tiles fell to
+            # the kit's generic icons (the user's Dressing dashboard)
+            if tile.get("kind") in ("light", "switch", "climate", "cover",
+                                    "sensor", "fan", "media_player",
+                                    "humidifier") and not tile_bg:
                 tile_bg = "#141c26"
-            if tile_bg and tile.get("kind") in ("light", "switch"):
+            if tile_bg:
                 corner = _hex_color(pages[0].get("bg"), "") or "#0d1016"
                 base = f"tile_{wi + 1}_{ti + 1}"
                 off = _round_rect_png((wpx, hpx), tile_bg, corner,
