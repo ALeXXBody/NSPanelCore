@@ -1,21 +1,21 @@
 {
-    "version": "0.2.28",
-    "notes": "Firmware 0.2.28 \u2014 the progress bar is this transfer's work: it climbs smoothly over the streamed blocks (the display keeping part of the file is a log fact, not a 0-95 jump on the glass). Carries 0.2.27.",
+    "version": "0.2.29",
+    "notes": "Firmware 0.2.29 \u2014 the wake lands on YOUR dashboard (the map's first dash window \u2014 the old menu-contract count sent one-window designs to the stock home); the screensaver paints no '00:00'/'date' on entry (the compiled defaults empty, the cache in the same burst). Carries 0.2.28.",
     "files": {
         "firmware/sonoff/firmware.bin": {
-            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.28/native-firmware-0.2.28.bin",
-            "md5": "c89cfdbe2cfaf240946aa25023e9d02b"
+            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.29/native-firmware-0.2.29.bin",
+            "md5": "ae15cc6b0108eb59282c5491e142c41e"
         },
         "firmware/sonoff/data_file.bin": {
-            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.28/data_file.bin",
+            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.29/data_file.bin",
             "md5": "84d04c9d6cc8ef35bf825d51a5277699"
         },
         "firmware/custom/firmware.bin": {
-            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.28/native-firmware-0.2.28.bin",
-            "md5": "c89cfdbe2cfaf240946aa25023e9d02b"
+            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.29/native-firmware-0.2.29.bin",
+            "md5": "ae15cc6b0108eb59282c5491e142c41e"
         },
         "firmware/custom/data_file.bin": {
-            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.28/data_file.bin",
+            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.29/data_file.bin",
             "md5": "84d04c9d6cc8ef35bf825d51a5277699"
         },
         "tft/gui.tft": {

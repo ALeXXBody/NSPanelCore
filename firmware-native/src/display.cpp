@@ -440,17 +440,16 @@ static std::string nsp_display_clock_string(void);  // P603: defined below
 
 void nsp_display_show_screensaver(void) {
     if (!s_display_ready) return;
-    /* P606 (the user: "after the screensaver timeout, the clock shows
-     * '00:00' and the date shows 'date' for a few seconds"): the cache
-     * writes land BEFORE the page switch — every write is name-prefixed
-     * (cross-page safe), so the page then PAINTS with the cached values.
-     * The old order painted the compiled defaults first. */
+    /* P613b (the user's photo: "00:00" and "date" STILL on the entry):
+     * the cross-page writes NEVER work on this display (the P364 proof —
+     * the 0.2.24 pre-switch order was dead on arrival). The compiled
+     * defaults are EMPTY now (the bake), so the page paints BLANK clock/
+     * date — and the cache writes run RIGHT AFTER the page switch, in the
+     * same UART burst: the real values land within one frame. */
+    std::string cmd = std::string("page ") + SCREENSAVER_PAGE;
+    nsp_display_send_command(cmd.c_str());
     extern void nsp_screensaver_reassert(void);
     nsp_screensaver_reassert();
-    /* P365 (user order): the clock/date VISIBILITY — the hidden comps get
-     * vis=0 on every navigation (the TJC vis is runtime-only: after a
-     * display reboot the page's compiled defaults return, so the vis
-     * state must be re-asserted each time the page opens). */
     extern bool nsp_screensaver_clock_visible(void);
     extern bool nsp_screensaver_date_visible(void);
     std::string vis = "screensaver.curTime.vis=";
@@ -459,20 +458,15 @@ void nsp_display_show_screensaver(void) {
     vis = "screensaver.curDay.vis=";
     vis += nsp_screensaver_date_visible() ? "1" : "0";
     nsp_display_send_command(vis.c_str());
-    /* P604: the ampm comp is retired — the 12-hour time string carries
-     * its own PM; the vis=0 keeps it hidden on the panels that still
-     * carry the block (and the old firmware's compiled element). */
+    /* P604: the ampm comp is retired — the vis=0 keeps it hidden on the
+     * panels that still carry the block. */
     nsp_display_send_command("screensaver.curAMPM.vis=0");
     nsp_display_send_command("mini.curAMPM.vis=0");
-    /* P364: the clock shows the REAL time immediately — the page's text
-     * objects otherwise hold "00:00" until the next minute-publish. */
     if (!s_last_time.empty() && nsp_screensaver_clock_visible())
         nsp_display_set_text("screensaver.curTime",
                              nsp_display_clock_string().c_str());  // P603
     if (!s_last_date.empty() && nsp_screensaver_date_visible())
         nsp_display_set_text("screensaver.curDay", s_last_date.c_str());
-    std::string cmd = std::string("page ") + SCREENSAVER_PAGE;
-    nsp_display_send_command(cmd.c_str());
 }
 
 /* P208#1: Nextion text objects take .txt= — the v1 did exactly this;
@@ -701,15 +695,16 @@ void nsp_display_touch_task(void *) {
              * the old code navigated on press from EVERY page (mid-
              * interaction jumps) and ignored screensaver releases. */
             if ((page == 1 || page == 3) && !pressed) {
-                /* P356b: with a delivered design, the wake lands on the
-                 * USER'S dashboard — the first dash page (the map's second
-                 * entry; the contract is [menu, dash…, details], P234
-                 * page_ids) — not the stock home with its placeholder
-                 * buttons (the user's screenshot: kit-default "newtxt").
-                 * Without an adopted map: the stock home, as before. */
+                /* P356b + P613b: with a delivered design, the wake lands on
+                 * the USER'S dashboard — THE MAP'S FIRST DASH WINDOW. The
+                 * old contract ([menu, dash…]) counted a menu entry that
+                 * no longer exists: the map holds the dash windows ONLY,
+                 * so a one-window design had count=1 < 2 and the wake fell
+                 * to the STOCK home (the user's photo: the kit's
+                 * placeholder cards + the room/scenes buttons). */
                 int map_count = nsp_dash_page_count();
-                if (map_count >= 2) {
-                    int target = nsp_dash_page_id(1);
+                if (map_count >= 1) {
+                    int target = nsp_dash_page_id(0);
                     if (target >= 0) {
                         char wcmd[24];
                         snprintf(wcmd, sizeof(wcmd), "dp=%d", target);

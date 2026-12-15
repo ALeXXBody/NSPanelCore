@@ -1711,6 +1711,15 @@ def _bake_screensaver(project: str, design: dict, engine_dir: str | None = None)
     # (the user: "why is 'PM' not staying near the clock?!?!?"). The ampm
     # = the clock's right edge + the gap, the SAME cell top (the same
     # compiled font — the glyphs align). Clamped into the page.
+    # P613b: THE COMPILED DEFAULTS ARE EMPTY — the kit's "00:00"/"date"
+    # showed on every screensaver entry (the cross-page writes are dead on
+    # this display: the P364 proof; the firmware fills the real values in
+    # the same burst as the page switch — within one frame)
+    for name in ("curTime", "curDay"):
+        b = by_name.get(name)
+        if b:
+            b["lines"] = ['txt = ""' if ln.strip().startswith("txt = ")
+                          else ln for ln in b["lines"]]
     ct, ca = by_name.get("curTime"), by_name.get("curAMPM")
     if ca:
         # P604: the separate AM/PM comp is RETIRED — the 12-hour time
@@ -1996,6 +2005,14 @@ h = 40''')
                                            ("NotoSans22Bold", 22, True, "sans")])
         except Exception as _err:
             _LOGGER.warning("the dash fonts did not generate: %s", _err)
+
+    # P613b: the mini page's clock/date defaults empty too
+    mini_path = os.path.join(out, "pages", "mini.page.toml")
+    if os.path.isfile(mini_path):
+        mini = open(mini_path).read()
+        mini = re.sub(r'(name = "curTime"\n[^[]*?txt = ")[^"]*(")', r'\1\2', mini, flags=re.S)
+        mini = re.sub(r'(name = "curDay"\n[^[]*?txt = ")[^"]*(")', r'\1\2', mini, flags=re.S)
+        open(mini_path, "w").write(mini)
 
     # P522: the free screensaver — the layout, the colours, the boxes and
     # the background bake into the kit's screensaver page (the last step:
