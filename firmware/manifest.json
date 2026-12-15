@@ -1,21 +1,21 @@
 {
-    "version": "0.2.25",
-    "notes": "Firmware 0.2.25 \u2014 the display transfer reports itself as updating_tft (it lied as updating_fs). Carries 0.2.24.",
+    "version": "0.2.26",
+    "notes": "Firmware 0.2.26 \u2014 the display transfer's success path clears the streaming flag (after one successful transfer the firmware self-updates died and the panel STALL-rebooted 3 min later). Carries 0.2.25.",
     "files": {
         "firmware/sonoff/firmware.bin": {
-            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.25/native-firmware-0.2.25.bin",
-            "md5": "a2b68a733eba9d0638d6a41f574568ab"
+            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.26/native-firmware-0.2.26.bin",
+            "md5": "ea6ca7f0f509e4e83b6f90d2c66cba7c"
         },
         "firmware/sonoff/data_file.bin": {
-            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.25/data_file.bin",
+            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.26/data_file.bin",
             "md5": "84d04c9d6cc8ef35bf825d51a5277699"
         },
         "firmware/custom/firmware.bin": {
-            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.25/native-firmware-0.2.25.bin",
-            "md5": "a2b68a733eba9d0638d6a41f574568ab"
+            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.26/native-firmware-0.2.26.bin",
+            "md5": "ea6ca7f0f509e4e83b6f90d2c66cba7c"
         },
         "firmware/custom/data_file.bin": {
-            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.25/data_file.bin",
+            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.26/data_file.bin",
             "md5": "84d04c9d6cc8ef35bf825d51a5277699"
         },
         "tft/gui.tft": {
