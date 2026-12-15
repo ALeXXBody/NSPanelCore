@@ -47,6 +47,20 @@ async def async_subscribe_panels(hass, app_obj) -> None:
             _LOGGER.info("NSPanel Core: the register_request from %s — not an "
                          "accepted panel, ignoring", ident)
             return
+        # P611b: THE REGISTER CARRIES THE PANEL'S TRUTH — the firmware and
+        # the display hashes ride it; the handler ignored them entirely
+        # (the only md5 update lived in the status path, which never
+        # carries md5 fields — the panel's display hash in the Studio was
+        # STALE FOREVER: the monitored Send's recorded c4b82498 never
+        # reached the state, the panel kept reporting the old 407b781c)
+        if data.get("md5_firmware"):
+            panel.fw_md5 = str(data["md5_firmware"])
+        if data.get("md5_tft_file"):
+            panel.tft_md5 = str(data["md5_tft_file"])
+        if data.get("version"):
+            panel.version = str(data["version"])
+        if data.get("address"):
+            panel.ip = str(data["address"])
         # P504 audit B3: the address the panel re-points to MUST be the HA
         # instance's URL — the old "core:8000" placeholder pointed the
         # panels at a dead address (they could never fetch the config or

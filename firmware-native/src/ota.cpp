@@ -1012,11 +1012,18 @@ static void nsp_tft_task(void *) {
             } else {
                 nsp_display_set_raw_mode(false);
             }
-            s_progress = 100;
+            s_progress = 0;  // P611b: the idle reports carry 0, not a stale 100
             extern void nsp_display_set_tft_baud(int baud);  // P347
             nsp_display_set_tft_baud(115200);
             nsp_twdt_resume_after_stream();  // P321c: the crash protection is back
             s_state = OTA_IDLE;
+            /* P611b: THE SUCCESS PATH NEVER CLEARED THE STREAMING FLAG —
+             * only the failure path did. After one successful transfer the
+             * flag stayed true forever: the firmware self-update skipped on
+             * every poll ("OTA: skipped — the TFT is streaming") and the
+             * flows ended in the STALL reboot (the user's monitored Send:
+             * the panel rebooted 3 min after a perfect transfer). */
+            s_tft_streaming = false;
             vTaskDelete(nullptr);
             return;
         }
