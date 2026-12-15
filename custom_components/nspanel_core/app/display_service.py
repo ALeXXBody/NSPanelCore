@@ -195,6 +195,20 @@ class DisplayService:
             panel, _json.dumps({"command": "dash_map",
                                 "pages": self.page_ids[mac]}))
         await self._publish_cmd(panel, _json.dumps({"command": "tft_update"}))
+        # P609: the VALUE flush — the tiles' value comps start "—" on the
+        # freshly flashed display; push the entities' CURRENT states right
+        # after (the Studio shows them immediately, the panel must too)
+        for design_pg in (design.get("pages") or []):
+            for tile in (design_pg.get("tiles") or []):
+                eid = tile.get("entity_id")
+                if not eid:
+                    continue
+                st = self.hass.states.get(eid)
+                if st is None:
+                    continue
+                for stmt in self._item_statement(tile, st):
+                    self.hass.async_create_task(self._publish_cmd(
+                        panel, _json.dumps({"command": "dash", "payload": stmt})))
         # P595: THE POPUP COMPONENTS HIDE AFTER THE FLASH — the compile
         # bakes them VISIBLE (the Nextion's vis is runtime-only), so the
         # panel's dash showed the popup's controls open until a card press.
@@ -280,12 +294,16 @@ class DisplayService:
             for ti, (gi, tile) in enumerate(chunk):
                 kind = str(tile.get("entity_id", "")).split(".")[0] or "unbound"
                 if kind in ("light", "switch"):
+                    # P609: the button + the label + the value comps
                     tile_components[f"b{ti + 1}"] = comps
-                    comps += 1
+                    comps += 3
                 else:
-                    # the hotspot + the label text: the touch = the hotspot
-                    tile_components[f"b{ti + 1}"] = comps
-                    comps += 2
+                    # P608/P609: the card picture + the hotspot (the touch)
+                    # + the label + the value — the order the generator
+                    # emits; b23's map missed the card comp (the touches
+                    # were off by one on the climate/sensor tiles)
+                    tile_components[f"b{ti + 1}"] = comps + 1
+                    comps += 4
             comps += 1  # the back hotspot
             the_map[name] = {"page_id": 7 + wi, "components": [],
                              "tile_components": tile_components,
@@ -360,8 +378,7 @@ class DisplayService:
                             continue
                         if cur_name is None or not cur_name.startswith("dash_"):
                             continue
-                        stmt = self._item_statement(tile, new_state)
-                        if stmt:
+                        for stmt in self._item_statement(tile, new_state):
                             self.hass.async_create_task(
                                 self._publish_cmd(panel, json.dumps(
                                     {"command": "dash", "payload": stmt})))
@@ -382,12 +399,15 @@ class DisplayService:
         self._unsub_state = async_track_state_change_event(
             self.hass, list(entities), _on_state)
 
-    def _item_statement(self, tile: dict, state) -> str | None:
-        """The HA state -> the dash statement for the tile. P555: the
+    def _item_statement(self, tile: dict, state) -> list[str]:
+        """The HA state -> the dash statements for the tile. P555: the
         object is the tile's WINDOW-LOCAL b{n} — the dash windows carry
         b1..b4 each (the components are numbered per window), so the
         global tile index wrote objects that do not exist on the panel
-        (the cards 5+ never mirrored)."""
+        (the cards 5+ never mirrored).
+        P609: the VALUE line is its own comp (v{n}) — the label (t{n})
+        stays; the Studio shows BOTH. The toggles get the ON/OFF text
+        beside the button state."""
         i = None
         for design in self.delivered.values():
             for pg in design.get("pages", []):
@@ -401,32 +421,33 @@ class DisplayService:
             if i is not None:
                 break
         if i is None:
-            return None
+            return []
         obj = f"b{i}"
+        vobj = f"v{i}"
         kind = tile.get("kind")
         st = (state.state or "").lower()
         if kind in _TOGGLE_WIDGETS:
             if st in ("on", "off"):
-                return f"{obj}.val={1 if st == 'on' else 0}"
-            return None
-        # P555: the VALUE text lives in t{i} (the generator's non-toggle
-        # tile = the hotspot b{i} for the touch + the text t{i} for the
-        # display) — b{i}.txt wrote to the invisible hotspot and the
-        # sensor/climate values never showed
-        obj = f"t{i}"
+                return [f"{obj}.val={1 if st == 'on' else 0}",
+                        f'{vobj}.txt="{"ON" if st == "on" else "OFF"}"']
+            return []
         if kind == "climate":
             temp = state.attributes.get("current_temperature")
             if temp is not None:
-                return f'{obj}.txt="{display._dash_text(f"{float(temp):.1f}")}"'
-            return None
+                return [f'{vobj}.txt="{display._dash_text(f"{float(temp):.1f}")}"']
+            return []
+        if kind == "cover":
+            if st in ("open", "closed"):
+                return [f'{vobj}.txt="{"OPEN" if st == "open" else "CLOSED"}"']
+            return []
         if kind == "sensor":
             value = str(state.state)
             if value in ("unknown", "unavailable", "none"):
-                return None
+                return []
             unit = state.attributes.get("unit_of_measurement") or ""
-            text = display._dash_text((value + unit))[:32]
-            return f'{obj}.txt="{text}"'
-        return None
+            text = display._dash_text((value + unit))[:20]
+            return [f'{vobj}.txt="{text}"']
+        return []
 
     async def refresh_listeners(self) -> None:
         """P507: re-registered after the relay/button bindings change."""

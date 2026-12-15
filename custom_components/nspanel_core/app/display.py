@@ -1180,27 +1180,26 @@ def _iso(text) -> str:
 
 def _tile_component(index: int, tile: dict, x: int, y: int, w: int = TILE_W,
                     h: int = TILE_H) -> str:
-    """One tile: the dual-state button (the light/switch) or the text tile
-    (the sensor/climate), + the label. The component ORDER defines the
-    touch ids — the generator keeps the strict order. P536b: the card's
-    TYPE is the ENTITY's own domain — never a manual choice (the user:
-    "in TYPE OF CARD what represents Test Relay 1?" — nothing: the type
-    follows the entity)."""
+    """One tile: the card (the art), the touch, the LABEL and the VALUE —
+    the exact Studio look. P609: the Studio shows the UPPERCASE 16-char
+    label at the card's top and a VALUE line under it ("ON/OFF", "21.5°",
+    the sensor reading); the panel showed the as-typed label at 24px and
+    the value OVERWROTE it — not 1:1. The component ORDER defines the
+    touch ids — the map mirrors it exactly (the map's contract)."""
     name = f"b{index}"
     entity_id = str(tile.get("entity_id", "") or "")
     # P542: the unbound card (the "+ Add card" placeholder) — a neutral
     # text tile until the user binds an entity via the search
     kind = entity_id.split(".")[0] or "unbound"
-    label = _iso(str(tile.get("label", ""))).replace("\\", "").replace('"', "")[:24]
+    label = _iso(str(tile.get("label", ""))).replace("\\", "").replace('"', "")
+    label_up = label.upper()[:16]          # P609: the Studio's label
+    label_full = label[:24]
     parts = []
-    if kind in ("light", "switch"):
-        # P514: the custom tile art when the user set a color — the
-        # generated rounded rect (the off + the lighter on); the kit's
-        # art when not set
-        # P605b: the generated card art WINS when it exists (the default
-        # glasshouse card is generated for colour-less tiles too) — before,
-        # the empty design colour forced the kit's generic icons even when
-        # the arts were generated one block above
+    toggle = kind in ("light", "switch")
+    if toggle:
+        # the button carries the ON art only — the label/value ride their
+        # own comps (the Studio shows both; the button's txt never had a
+        # value line)
         if tile.get("_pic"):
             pic, pic2 = tile["_pic"], tile.get("_pic_on", "btn_on")
         else:
@@ -1209,9 +1208,9 @@ def _tile_component(index: int, tile: dict, x: int, y: int, w: int = TILE_W,
 name = "{name}"
 type = "dual-state-button"
 sendkey = 3
-font = "NotoSans24"
-txt = "{label}"
-txt_maxl = {max(len(label), 16)}
+font = "NotoSans16"
+txt = ""
+txt_maxl = 16
 x = {x}
 y = {y}
 w = {w}
@@ -1220,7 +1219,7 @@ pic = "{pic}"
 pic2 = "{pic2}"''')
     else:
         # P608: the card ART first (the same glasshouse card the Studio
-        # previews), the touch hotspot over it, the label riding the card
+        # previews), the touch hotspot over it
         if tile.get("_pic"):
             parts.append(f'''[[component]]
 name = "{name}_card"
@@ -1238,23 +1237,35 @@ x = {x}
 y = {y}
 w = {w}
 h = {h}''')
-        fg = _hex_color(tile.get("fg"), "#c8cbce")
-        # the label's box sits INSIDE the card — its colour = the card's,
-        # so the label rides the card with no dead flat rectangle
-        bg = _hex_color(tile.get("bg"), "") or (tile.get("_pic") and "#141c26") or "#0d1016"
-        parts.append(f'''[[component]]
+    # P609: the LABEL (the uppercase 16 chars, the muted 16px — the
+    # Studio's .t) and the VALUE line under it (the 22px semibold — the
+    # Studio's .v; the runtime mirrors the entity's state into it)
+    parts.append(f'''[[component]]
 name = "t{index}"
 type = "text"
-x = {x + 10}
+x = {x + 12}
 y = {y + 8}
-w = {w - 20}
-h = 30
-font = "NotoSans24"
-bco = "{bg}"
-pco = "{fg}"
-xcen = 1
-txt = "{label}"
-txt_maxl = 32''')
+w = {w - 24}
+h = 20
+font = "NotoSans16"
+bco = "#141c26"
+pco = "#6d7480"
+xcen = 0
+txt = "{label_up}"
+txt_maxl = 16''')
+    parts.append(f'''[[component]]
+name = "v{index}"
+type = "text"
+x = {x + 12}
+y = {y + h - 32}
+w = {w - 24}
+h = 28
+font = "NotoSans22Bold"
+bco = "#141c26"
+pco = "#e9edf1"
+xcen = 0
+txt = ""
+txt_maxl = 20''')
     return "\n\n".join(parts)
 
 
@@ -1959,6 +1970,19 @@ h = 40''')
         if m in app_toml:
             app_toml = app_toml.replace(m, m + "\n" + pic_lines, 1)
     open(os.path.join(out, "app.toml"), "w").write(app_toml)
+
+    # P609: the dash's label/value fonts (the Studio's .t/.v sizes) —
+    # AFTER the app.toml write (the whole file is rebuilt from the KIT's
+    # text above: a registration before it was silently wiped — the
+    # compile failed "no font is named NotoSans16")
+    if any((pg.get("tiles") for pg in (design.get("pages") or []))):
+        try:
+            ss_generate_fonts(out, dict(SS_SIZE_DEFAULTS), False, False,
+                              engine_dir,
+                              extra_specs=[("NotoSans16", 16, False, "sans"),
+                                           ("NotoSans22Bold", 22, True, "sans")])
+        except Exception as _err:
+            _LOGGER.warning("the dash fonts did not generate: %s", _err)
 
     # P522: the free screensaver — the layout, the colours, the boxes and
     # the background bake into the kit's screensaver page (the last step:
