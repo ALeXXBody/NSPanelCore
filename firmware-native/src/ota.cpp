@@ -541,6 +541,7 @@ static void nsp_tft_task(void *) {
      * display answers after a power cycle. The first TFT attempt should
      * do the same instead of relying on a serial that's been idle. */
     bool power_cycle_needed = true;
+    long long resume_from = 0;  // P613: the session's streamed base
     for (int attempt = 0; attempt < 3; attempt++) {
         /* P361 (audit CRITICAL C1): the raw-mode ownership was set ONCE
          * before this loop, but three retry paths inside it (the HTTP init
@@ -745,7 +746,15 @@ static void nsp_tft_task(void *) {
              * through the TX ring. */
             nsp_display_send((const char *)block, got);
             offset += (long long)got;
-            s_progress = (int)(100ULL * offset / (unsigned long long)file_size);
+            {
+                /* P613: the session-relative progress — the bar climbs
+                 * smoothly over the blocks THIS transfer streamed (the
+                 * resumed part is excluded; a no-resume transfer is
+                 * identical: resume_from = 0) */
+                long long denom = file_size - resume_from;
+                s_progress = denom <= 0 ? 100 :
+                    (int)(100ULL * (offset - resume_from) / (unsigned long long)denom);
+            }
             s_last_progress_us = esp_timer_get_time();
 
             /* per-block handshake: 0x05 next / 0x08+LE-offset resend */
@@ -865,12 +874,13 @@ static void nsp_tft_task(void *) {
                         snprintf(l, sizeof(l), "TFT: display asks to resume at %u — catching up",
                                  req_off);
                         nsp_mqtt_publish_log(l);
-                        /* P612: the resume is KNOWN here — the progress
-                         * reports it immediately (the display already holds
-                         * req_off of the file: the bar shows the truth from
-                         * the first report, not 0% while the catch-up runs) */
-                        s_progress = (int)(100ULL * req_off /
-                                           (unsigned long long)file_size);
+                        /* P613: THE BAR IS THIS TRANSFER'S WORK — the
+                         * display already holding req_off is a fact for
+                         * the LOG (the resume line), not a 0→95 jump on
+                         * the glass. The bar restarts and climbs smoothly
+                         * over the streamed part. */
+                        resume_from = (long long)req_off;
+                        s_progress = 0;
                         long long p = offset;
                         bool catchup_failed = false;
                         while (p < (long long)req_off && !catchup_failed) {
