@@ -38,7 +38,7 @@ extern bool nsp_display_handshake_pub(int attempts);
 #define OTA_MAX_ATTEMPTS   3
 #define OTA_STALL_TIMEOUT_MS 120000
 
-enum OtaState { OTA_IDLE, OTA_FW, OTA_FS };
+enum OtaState { OTA_IDLE, OTA_FW, OTA_FS, OTA_TFT };  // P611: the display transfer is its own state
 static volatile OtaState s_state = OTA_IDLE;
 
 /* P596: the state's ID for the main loop's report pacing — non-zero while
@@ -63,6 +63,7 @@ const char *nsp_ota_state_name(void) {
     switch (s_state) {
     case OTA_FW: return "updating_fw";
     case OTA_FS: return "updating_fs";
+    case OTA_TFT: return "updating_tft";  // P611: the display transfer named
     default: return "";
     }
 }
@@ -519,7 +520,7 @@ static void nsp_tft_task(void *) {
     const std::string tft_path = std::string("/download_tft_eu") +
                                  "?panel=" + g_cfg.wifi_hostname;
     const char *url_path = tft_path.c_str();
-    s_state = OTA_FS;
+    s_state = OTA_TFT;  // P611: the display transfer, honestly named
     s_progress = 0;
     s_last_progress_us = esp_timer_get_time();
     nsp_mqtt_publish_log("TFT: update started (block protocol)");

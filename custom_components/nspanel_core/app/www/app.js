@@ -140,8 +140,14 @@ class NSPanelCoreApp extends HTMLElement {
       if (!this._data.discovered.find((x) => x.node === m.panel.node))
         this._data.discovered.push(m.panel);
     } else if (m.kind === "log") {
+      // P611: the log line lands in place — the detail view appends, the
+      // logs view re-renders there ONLY. The old fall-through repainted
+      // the WHOLE app on every panel log line (the panel logs heavily
+      // during updates — the user's blinking scroll bar).
       if (this._detailMac && this._detail && this._detail.panel.mac === m.ident)
         this._detail.logs.push(m.line);
+      if (this._view === "logs") this._paintSafe();
+      return;
     } else if (m.kind === "panels_changed" || m.kind === "rooms_changed") {
       this._refresh();
       return;

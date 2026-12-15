@@ -1,21 +1,21 @@
 {
-    "version": "0.2.24",
-    "notes": "Firmware 0.2.24 \u2014 the screensaver paints the cached time/date before the page switch (no more '00:00'/'date' flash on entry). Carries 0.2.23.",
+    "version": "0.2.25",
+    "notes": "Firmware 0.2.25 \u2014 the display transfer reports itself as updating_tft (it lied as updating_fs). Carries 0.2.24.",
     "files": {
         "firmware/sonoff/firmware.bin": {
-            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.24/native-firmware-0.2.24.bin",
-            "md5": "306a8e0682a277482479ada1119ef6c8"
+            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.25/native-firmware-0.2.25.bin",
+            "md5": "a2b68a733eba9d0638d6a41f574568ab"
         },
         "firmware/sonoff/data_file.bin": {
-            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.24/data_file.bin",
+            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.25/data_file.bin",
             "md5": "84d04c9d6cc8ef35bf825d51a5277699"
         },
         "firmware/custom/firmware.bin": {
-            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.24/native-firmware-0.2.24.bin",
-            "md5": "306a8e0682a277482479ada1119ef6c8"
+            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.25/native-firmware-0.2.25.bin",
+            "md5": "a2b68a733eba9d0638d6a41f574568ab"
         },
         "firmware/custom/data_file.bin": {
-            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.24/data_file.bin",
+            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.25/data_file.bin",
             "md5": "84d04c9d6cc8ef35bf825d51a5277699"
         },
         "tft/gui.tft": {
