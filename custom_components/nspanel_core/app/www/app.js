@@ -349,8 +349,12 @@ class NSPanelCoreApp extends HTMLElement {
     const states = this._hass ? this.hass.states : {};
     const out = [];
     // P606b: the domain filter — the room-temp picker searches only the
-    // temperature sensors
+    // temperature sensors. P610: the P538 rule holds here too — NOTHING
+    // renders until the search is typed (the empty query listed ALL the
+    // entities — the user: "delete the source that is telling you to
+    // display all entities")
     if (domainFilter === "temperature") {
+      if (!q) return out;
       for (const eid in states) {
         const st = states[eid];
         if (eid.startsWith("sensor.") &&
@@ -360,7 +364,7 @@ class NSPanelCoreApp extends HTMLElement {
           continue;
         if (st.state === "unknown" || st.state === "unavailable") continue;
         const name = st.attributes && st.attributes.friendly_name ? st.attributes.friendly_name : eid;
-        if (!q || eid.toLowerCase().includes(q) || name.toLowerCase().includes(q)) {
+        if (eid.toLowerCase().includes(q) || name.toLowerCase().includes(q)) {
           out.push({ entity_id: eid, name, domain: "sensor" });
           if (out.length >= 30) break;
         }
@@ -1758,7 +1762,9 @@ class NSPanelCoreApp extends HTMLElement {
     root.querySelectorAll("[data-roomsrch]").forEach((inp) => {
       inp.addEventListener("input", () => {
         this._roomSearchQ = inp.value;
-        // the list re-renders in place (the whole column would lose focus)
+        // P610: the keystroke re-renders ONLY the list — no preview update
+        // (it scheduled a panel save per key: "stuck on refresh, always
+        // saving something"), no save, no loop
         const list = inp.parentElement.querySelector(".entlist");
         if (!list) return;
         const p = this._data.panels.find((x) => x.mac === this._designMac) || {};
