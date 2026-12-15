@@ -47,8 +47,15 @@ async def async_subscribe_panels(hass, app_obj) -> None:
         # "mqttmanager" string, never the panel's. The identity lives in
         # the payload (mac_origin / friendly_name); resolving by the topic
         # dropped EVERY register before its truth was read.
+        # P612c: the mac FORMATS differ — the register's mac_origin carries
+        # the colons and the uppercase ("E4:65:B8:49:A1:00"); the panels'
+        # store mac is colonless lowercase ("e465b849a100"). Normalize
+        # before the resolution (the colonful form matched nothing and the
+        # register dropped again).
+        mac_raw = str(data.get("mac_origin") or "")
+        mac_norm = mac_raw.replace(":", "").replace("-", "").strip().lower()
         panel = app_obj.resolve_identity(
-            str(data.get("mac_origin") or "") or
+            mac_norm or
             str(data.get("friendly_name") or "") or ident)
         if panel is None or not panel.accepted:
             _LOGGER.info("NSPanel Core: the register_request from %s — not an "
