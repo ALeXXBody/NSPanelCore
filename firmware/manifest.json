@@ -1,21 +1,21 @@
 {
-    "version": "0.2.23",
-    "notes": "Firmware 0.2.23 \u2014 the forecast rows respect the Studio's show flag and hide the rows beyond the data (the compiled defaults showed otherwise). Carries 0.2.22.",
+    "version": "0.2.24",
+    "notes": "Firmware 0.2.24 \u2014 the screensaver paints the cached time/date before the page switch (no more '00:00'/'date' flash on entry). Carries 0.2.23.",
     "files": {
         "firmware/sonoff/firmware.bin": {
-            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.23/native-firmware-0.2.23.bin",
-            "md5": "7852a7473bf6c13b0ec91329a77e0739"
+            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.24/native-firmware-0.2.24.bin",
+            "md5": "306a8e0682a277482479ada1119ef6c8"
         },
         "firmware/sonoff/data_file.bin": {
-            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.23/data_file.bin",
+            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.24/data_file.bin",
             "md5": "84d04c9d6cc8ef35bf825d51a5277699"
         },
         "firmware/custom/firmware.bin": {
-            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.23/native-firmware-0.2.23.bin",
-            "md5": "7852a7473bf6c13b0ec91329a77e0739"
+            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.24/native-firmware-0.2.24.bin",
+            "md5": "306a8e0682a277482479ada1119ef6c8"
         },
         "firmware/custom/data_file.bin": {
-            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.23/data_file.bin",
+            "url": "https://raw.githubusercontent.com/ALeXXBody/NSPanelCore/main/firmware/releases/v0.2.24/data_file.bin",
             "md5": "84d04c9d6cc8ef35bf825d51a5277699"
         },
         "tft/gui.tft": {

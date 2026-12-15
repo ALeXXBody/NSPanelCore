@@ -129,7 +129,7 @@ def test_the_hub_wires_the_numeric_font_id(tmp_path, monkeypatch):
     panel = {"mac": "aabb", "hostname": "aabb", "screensaver_mode": "clock",
              "clock_color": "#ffffff", "clock_size": "large",
              "clock_bold": True, "clock_hidden": False,
-             "clock_12h": False,
+             "clock_12h": False, "room_sensor_entity": "",
              "date_color": "#8b93a1", "date_size": "medium",
              "date_bold": False, "date_hidden": False,
              "show_weather": True, "ss_outside_temp": True,

@@ -287,3 +287,56 @@ def test_p604_the_separate_ampm_comp_is_retired():
                            kit, tmp)
         toml = open(os.path.join(tmp, "pages", "screensaver.page.toml")).read()
         assert 'name = "curAMPM"' not in toml, "the retired comp still bakes"
+
+
+def test_p606b_the_room_sensor_state_rides_the_override():
+    """P606b: the room temp source — the bound HA sensor's LIVE state
+    replaces the panel's internal probe (the NTC reads the panel's own
+    heat: ~33 °C in a ~21 °C room). The empty binding keeps the probe."""
+    import asyncio
+    from custom_components.nspanel_core.app import hub as hub_mod
+
+    captured = {}
+
+    class FakePanel:
+        mac = "aabb"; hostname = "aabb"; name = "Panel"
+        room_sensor_entity = "sensor.living_room_temperature"
+        room_override = ""
+        # the payload's other fields
+        clock_12h = False; clock_color = "#ffffff"; clock_size = "large"
+        clock_bold = False; clock_hidden = False; date_color = "#8b93a1"
+        date_size = "medium"; date_bold = False; date_hidden = False
+        show_weather = True; ss_outside_temp = True; ss_room_temp = True
+        ss_forecast = False; ss_wind = False; ss_rain = False
+        ss_sunrise_sunset = False; ss_timeout = 15
+        outside_override = ""; screensaver_mode = "clock"
+        ss_sizes = None; ss_layout = None; ss_fonts = None
+
+    class FakeConfig:
+        panels = [FakePanel()]
+
+    class FakeHass:
+        data = {}
+        states = type("S", (), {"get": staticmethod(
+            lambda eid: type("St", (), {"state": "21.4"})() if eid ==
+            "sensor.living_room_temperature" else None)})()
+
+        @staticmethod
+        async def async_create_task(coro): coro.close()
+
+    class FakeHub:
+        hass = FakeHass(); config = FakeConfig()
+        emit = staticmethod(lambda *a, **k: None)
+        designs = {}
+
+    hub = FakeHub()
+    hub.publish_screensaver = hub_mod.NSPanelCoreApp.publish_screensaver.__get__(hub)
+
+    import homeassistant.components.mqtt as mqtt_mod
+    async def fake_publish(hass, topic, payload, *a, **k):
+        captured[topic] = payload
+    mqtt_mod.async_publish = fake_publish
+
+    asyncio.run(hub.publish_screensaver(FakePanel()))
+    payload = json.loads(captured["nspanel/aabb/screensaver"])
+    assert payload["weather"]["room_temp_override"] == "21.4°", payload["weather"]

@@ -53,7 +53,9 @@ class Panel:
     screensaver_mode: str = "clock"  # clock | photo | blank
     screen_dim: int = 20             # 5..100
     dim_after_min: int = 15          # 1..120
-    temp_unit: str = "c"             # c | f
+    temp_unit: str = "c"
+    room_sensor_entity: str = ""    # P606b: the room temp source (the HA
+                                    # sensor; empty = the panel's NTC probe)             # c | f
     show_weather: bool = True
     # P507: the physical hardware bindings (the relays + the buttons) and
     # the screensaver detail — the validated, explicit-only settings
@@ -127,6 +129,10 @@ class Panel:
                 applied.append(key)
             elif key == "model" and val in ("eu", "us", ""):
                 self.model = val
+                applied.append(key)
+            elif key == "room_sensor_entity" and isinstance(val, str) \
+                    and (val == "" or _ENTITY_RE.match(val)):
+                self.room_sensor_entity = val  # P606b: the room temp source
                 applied.append(key)
             elif key in ("r1_entity", "r2_entity", "button1_entity", "button2_entity") \
                     and isinstance(val, str) and (val == "" or _ENTITY_RE.match(val)):

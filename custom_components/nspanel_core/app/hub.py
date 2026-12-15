@@ -120,6 +120,9 @@ class NSPanelCoreApp:
             pass
         self.unsubs.append(async_track_time_interval(
             self.hass, self._cb_weather, timedelta(minutes=30)))
+        # P606b: the room-sensor watcher (the bindings follow the panels)
+        self._room_unsubs: list = []
+        self._room_tracker_rebuild()
         # the boot-order catch-up: some weather integrations evaluate their
         # forecast after the config entries' setup, so the first boot publish
         # can carry no forecast rows — one re-publish shortly after
@@ -151,6 +154,33 @@ class NSPanelCoreApp:
     @callback
     def _cb_clock(self, _now) -> None:
         self.hass.async_create_task(self.publish_clock())
+
+    # P606b: the room-sensor watcher — the bound sensor's change republishes
+    # that panel's screensaver payload (the room value on the glass follows
+    # HA, not the panel's internal probe). One tracker over all the bound
+    # entity ids; rebuilt whenever the panels change.
+    def _room_tracker_rebuild(self) -> None:
+        for unsub in getattr(self, "_room_unsubs", []):
+            try:
+                unsub()
+            except Exception:
+                pass
+        self._room_unsubs = []
+        ids = {p.room_sensor_entity for p in self.config.panels
+               if getattr(p, "room_sensor_entity", "")}
+        if not ids:
+            return
+        from homeassistant.helpers.event import async_track_state_change_event
+        def _cb(event):
+            eid = event.data.get("entity_id")
+            for p in self.config.panels:
+                if getattr(p, "room_sensor_entity", "") == eid:
+                    self.hass.async_create_task(self.publish_screensaver(p))
+        self._room_unsubs.append(async_track_state_change_event(
+            self.hass, list(ids), _cb))
+
+    def _cb_panels_changed(self, _event=None) -> None:
+        self._room_tracker_rebuild()
 
     async def publish_clock(self) -> None:
         """P522: the display strings the panel writes to the screensaver —
@@ -792,6 +822,8 @@ class NSPanelCoreApp:
         applied = panel.apply_fields(fields)
         if applied:
             self.hass.async_create_task(self.config_store.async_save())
+            if "room_sensor_entity" in applied:
+                self._room_tracker_rebuild()
             self.emit({"kind": "panels_changed"})
             if any(k.startswith("ss_") or k == "show_weather" or
                    k == "clock_12h" for k in applied):
@@ -831,6 +863,20 @@ class NSPanelCoreApp:
         from homeassistant.components import mqtt as mqtt_mod
         from . import display as _display
         host = panel.hostname or panel.mac
+        # P606b: the room temp source — the bound HA sensor's LIVE state
+        # (the panel's internal NTC reads the panel's own heat: ~33 °C in a
+        # ~21 °C room — "temperatures are hardcoded... they don't show the
+        # reality"). Empty binding = the panel's probe (the old behavior).
+        room_src = str(getattr(panel, "room_sensor_entity", "") or "")
+        room_val = panel.room_override
+        if room_src:
+            st = self.hass.states.get(room_src)
+            try:
+                num = float(str(st.state)) if st and st.state not in (
+                    "unknown", "unavailable", "") else None
+            except (TypeError, ValueError):
+                num = None
+            room_val = (f"{num:.1f}°" if num is not None else "")
         wire_mode = _display.mode_wire(panel.screensaver_mode)
         design = self.designs.get(panel.mac) or {}
         sizes = _display.ss_sizes(design) if design.get("ss_sizes") else None
@@ -857,7 +903,7 @@ class NSPanelCoreApp:
                 "rain": panel.ss_rain and panel.show_weather,
                 "sunrise_sunset": panel.ss_sunrise_sunset and panel.show_weather,
                 "outside_temp_override": panel.outside_override,
-                "room_temp_override": panel.room_override,
+                "room_temp_override": room_val,
             },
             "activation_timeout": str(panel.ss_timeout),
         })

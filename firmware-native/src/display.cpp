@@ -440,14 +440,11 @@ static std::string nsp_display_clock_string(void);  // P603: defined below
 
 void nsp_display_show_screensaver(void) {
     if (!s_display_ready) return;
-    std::string cmd = std::string("page ") + SCREENSAVER_PAGE;
-    nsp_display_send_command(cmd.c_str());
-    /* P368: re-assert the FULL screensaver state from the cached payloads -
-     * the style commands (the fonts/colors of the clock/date row) AND the
-     * weather row (the vis of every comp + the stacked glyph swaps + the
-     * texts). A fresh/flashed display boots with the compiled defaults;
-     * without this the bottom third stayed empty-dark-boxes-plus-blobs
-     * until the next weather poll (up to 30 min). */
+    /* P606 (the user: "after the screensaver timeout, the clock shows
+     * '00:00' and the date shows 'date' for a few seconds"): the cache
+     * writes land BEFORE the page switch — every write is name-prefixed
+     * (cross-page safe), so the page then PAINTS with the cached values.
+     * The old order painted the compiled defaults first. */
     extern void nsp_screensaver_reassert(void);
     nsp_screensaver_reassert();
     /* P365 (user order): the clock/date VISIBILITY — the hidden comps get
@@ -462,16 +459,11 @@ void nsp_display_show_screensaver(void) {
     vis = "screensaver.curDay.vis=";
     vis += nsp_screensaver_date_visible() ? "1" : "0";
     nsp_display_send_command(vis.c_str());
-    vis = "screensaver.curAMPM.vis=";
-    /* P372 + P600: the ampm comp shows only with a date AND an actual
-     * ampm string, and only on the 12-hour clock (the Studio's switch —
-     * the user: "the panel showing AM/PM if there is no way to select the
-     * clock 12H/24H"). The 24-hour clock hides the comp on every
-     * navigation (the vis is runtime-only). */
-    extern bool nsp_screensaver_12h(void);
-    vis += (nsp_screensaver_date_visible() && nsp_screensaver_12h() &&
-            !s_last_ampm.empty()) ? "1" : "0";
-    nsp_display_send_command(vis.c_str());
+    /* P604: the ampm comp is retired — the 12-hour time string carries
+     * its own PM; the vis=0 keeps it hidden on the panels that still
+     * carry the block (and the old firmware's compiled element). */
+    nsp_display_send_command("screensaver.curAMPM.vis=0");
+    nsp_display_send_command("mini.curAMPM.vis=0");
     /* P364: the clock shows the REAL time immediately — the page's text
      * objects otherwise hold "00:00" until the next minute-publish. */
     if (!s_last_time.empty() && nsp_screensaver_clock_visible())
@@ -479,9 +471,8 @@ void nsp_display_show_screensaver(void) {
                              nsp_display_clock_string().c_str());  // P603
     if (!s_last_date.empty() && nsp_screensaver_date_visible())
         nsp_display_set_text("screensaver.curDay", s_last_date.c_str());
-    if (!s_last_ampm.empty() && nsp_screensaver_date_visible() &&
-        nsp_screensaver_12h())
-        nsp_display_set_text("screensaver.curAMPM", s_last_ampm.c_str());
+    std::string cmd = std::string("page ") + SCREENSAVER_PAGE;
+    nsp_display_send_command(cmd.c_str());
 }
 
 /* P208#1: Nextion text objects take .txt= — the v1 did exactly this;

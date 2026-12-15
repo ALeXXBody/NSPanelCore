@@ -344,10 +344,29 @@ class NSPanelCoreApp extends HTMLElement {
       },
     };
   }
-  _entities(query) {
+  _entities(query, domainFilter) {
     const q = (query !== undefined ? query : (this._entityQuery || "")).toLowerCase().trim();
     const states = this._hass ? this.hass.states : {};
     const out = [];
+    // P606b: the domain filter — the room-temp picker searches only the
+    // temperature sensors
+    if (domainFilter === "temperature") {
+      for (const eid in states) {
+        const st = states[eid];
+        if (eid.startsWith("sensor.") &&
+            !String(st.attributes?.device_class || "").includes("temperature") &&
+            !eid.includes("temp") &&
+            !(st.attributes?.friendly_name || "").toLowerCase().includes("temp"))
+          continue;
+        if (st.state === "unknown" || st.state === "unavailable") continue;
+        const name = st.attributes && st.attributes.friendly_name ? st.attributes.friendly_name : eid;
+        if (!q || eid.toLowerCase().includes(q) || name.toLowerCase().includes(q)) {
+          out.push({ entity_id: eid, name, domain: "sensor" });
+          if (out.length >= 30) break;
+        }
+      }
+      return out;
+    }
     // P538 (the user: "WHY DO YOU SHOW THE LIST OF ENTITIES, AGAIN?!"): the
     // picker is the SEARCH BOX — nothing renders until the search is typed;
     // the matches appear as the user types
@@ -1735,6 +1754,34 @@ class NSPanelCoreApp extends HTMLElement {
     });
     // P551: the DETACHED button's entity = the SEARCH (the dropdown list is
     // gone — the same picker the cards use); the click binds the button
+    // P606b: the room-temp source picker (the search + the bind)
+    root.querySelectorAll("[data-roomsrch]").forEach((inp) => {
+      inp.addEventListener("input", () => {
+        this._roomSearchQ = inp.value;
+        // the list re-renders in place (the whole column would lose focus)
+        const list = inp.parentElement.querySelector(".entlist");
+        if (!list) return;
+        const p = this._data.panels.find((x) => x.mac === this._designMac) || {};
+        list.innerHTML = `${p.room_sensor_entity ? `
+          <div class="ent" data-roombind="" title="Clear — back to the panel's probe">
+            <span>✕ the panel's own probe (no sensor)</span><span class="d">clear</span>
+          </div>` : ""}
+          ${this._entities(this._roomSearchQ || "", "temperature").map((e) => `
+            <div class="ent" data-roombind="${e.entity_id}" title="Use this for the room temperature">
+              <span>${esc(e.name)}</span><span class="d">${esc(e.domain)}</span>
+            </div>`).join("")}`;
+        list.querySelectorAll("[data-roombind]").forEach((b) => {
+          b.addEventListener("click", () => {
+            this._savePanelFields(this._designMac, {room_sensor_entity: b.dataset.roombind}, true);
+          });
+        });
+      });
+    });
+    root.querySelectorAll("[data-roombind]").forEach((b) => {
+      b.addEventListener("click", () => {
+        this._savePanelFields(this._designMac, {room_sensor_entity: b.dataset.roombind}, true);
+      });
+    });
     root.querySelectorAll("[data-btnsearch]").forEach((inp) => {
       inp.addEventListener("input", () => { this._btnSearchQ = inp.value; this._paint(); });
     });
@@ -2544,7 +2591,19 @@ class NSPanelCoreApp extends HTMLElement {
                 <label class="inline"><input type="checkbox" data-ss="ss_sunrise_sunset" ${p.ss_sunrise_sunset ? "checked" : ""}> sunrise / sunset detail</label>
                 <label>Outside temp override (max 24)</label>
                 <input type="text" data-ss="outside_override" value="${p.outside_override || ""}" maxlength="24">
-                <label>Room temp override (max 24)</label>
+                <label>Room temperature source — search a temperature sensor</label>
+                <input type="text" data-roomsrch placeholder="Search a temperature sensor (empty = the panel's probe)">
+                <div class="entlist" style="margin-top:8px;max-height:180px">
+                  ${(p.room_sensor_entity ? `
+                    <div class="ent" data-roombind="" title="Clear — back to the panel's probe">
+                      <span>✕ the panel's own probe (no sensor)</span><span class="d">clear</span>
+                    </div>` : "")}
+                  ${this._entities(this._roomSearchQ || "", "temperature").map((e) => `
+                    <div class="ent" data-roombind="${e.entity_id}" title="Use this for the room temperature">
+                      <span>${esc(e.name)}</span><span class="d">${esc(e.domain)}</span>
+                    </div>`).join("")}
+                </div>
+                <label>Room temp override (max 24 — beats the sensor)</label>
                 <input type="text" data-ss="room_override" value="${esc(p.room_override || "")}" maxlength="24">
               </div>
             </div>
