@@ -60,6 +60,23 @@ def main():
     if missing:
         fail(f"the notes claim {missing} but the shipped bytes never mention them")
 
+    # 4b. RULE-R1 (PERMANENT, user-ordered): every touched user-facing path
+    #     is verified BEFORE the release. The enforcement: every P-claim in
+    #     the notes must have a PINNING TEST in tests/ — the claim's number
+    #     appears in a test's name or body. A claim without a test = a
+    #     user-facing path shipped blind (the b33 placement lie).
+    tests_dir = Path("tests")
+    all_tests = ""
+    for tf in tests_dir.glob("test_*.py"):
+        all_tests += tf.read_text() + tf.name
+    untested = [c for c in sorted(claims)
+                if not any(c in tf_name or c in tf_text
+                           for tf_name, tf_text in
+                           [(tf.name, tf.read_text()) for tf in tests_dir.glob("test_*.py")])]
+    if untested:
+        fail(f"RULE-R1: the claims {untested} have no pinning test in tests/ — "
+             "the user-facing paths shipped blind. Write the test, then release.")
+
     # 5. THE BRANCH: the tag's commit is pushed (the evergreen serves main)
     head = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
     tag_commit = subprocess.run(["git", "rev-list", "-1", tag], capture_output=True, text=True).stdout.strip()
