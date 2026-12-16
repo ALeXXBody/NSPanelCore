@@ -1360,12 +1360,22 @@ def _bake_screensaver(project: str, design: dict, engine_dir: str | None = None)
     # the project (the vendored Noto Sans via nxwright) and the file is
     # written BEFORE the measurement, so the hug is exact for ANY size the
     # user typed. A design without ss_sizes keeps the legacy preset fonts.
-    if design.get("ss_sizes"):
-        sizes_px = ss_sizes(design)
-        clock_bold = "Bold" in str(style.get("clock_font", "") or "")
-        date_bold = "Bold" in str(style.get("date_font", "") or "")
+    # P614: the fonts generate in ONE call — the plan's extras FIRST, the
+    # dash's label/value fonts appended AFTER (the registration order IS
+    # the display's font-id table; the b24 dash fonts registered first and
+    # SHIFTED every id — the runtime's "the clock's font = 8" hit
+    # NotoSans16 and the clock/date rendered tiny)
+    sizes_px = ss_sizes(design) if design.get("ss_sizes") else dict(SS_SIZE_DEFAULTS)
+    clock_bold = "Bold" in str(style.get("clock_font", "") or "")
+    date_bold = "Bold" in str(style.get("date_font", "") or "")
+    try:
         ss_generate_fonts(project, sizes_px, clock_bold, date_bold, engine_dir,
-                          families=fams)
+                          families=fams,
+                          extra_specs=[("NotoSans16", 16, False, "sans"),
+                                       ("NotoSans22Bold", 22, True, "sans")])
+    except Exception as _err:
+        _LOGGER.warning("the fonts did not generate: %s", _err)
+    if design.get("ss_sizes"):
         fonts = {
             "curTime": ss_font_name(sizes_px["clock"], clock_bold, fams.get("clock", "sans")),
             "curAMPM": ss_font_name(sizes_px["clock"], clock_bold, fams.get("clock", "sans")),
@@ -1992,19 +2002,6 @@ h = 40''')
         if m in app_toml:
             app_toml = app_toml.replace(m, m + "\n" + pic_lines, 1)
     open(os.path.join(out, "app.toml"), "w").write(app_toml)
-
-    # P609: the dash's label/value fonts (the Studio's .t/.v sizes) —
-    # AFTER the app.toml write (the whole file is rebuilt from the KIT's
-    # text above: a registration before it was silently wiped — the
-    # compile failed "no font is named NotoSans16")
-    if any((pg.get("tiles") for pg in (design.get("pages") or []))):
-        try:
-            ss_generate_fonts(out, dict(SS_SIZE_DEFAULTS), False, False,
-                              engine_dir,
-                              extra_specs=[("NotoSans16", 16, False, "sans"),
-                                           ("NotoSans22Bold", 22, True, "sans")])
-        except Exception as _err:
-            _LOGGER.warning("the dash fonts did not generate: %s", _err)
 
     # P613b: the mini page's clock/date defaults empty too
     mini_path = os.path.join(out, "pages", "mini.page.toml")

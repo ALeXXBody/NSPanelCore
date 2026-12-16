@@ -100,7 +100,8 @@ def test_a_design_without_sizes_behaves_as_before(tmp_path):
     assert fonts["curTime"] == "NotoSans48Bold"
     assert not [f for f in os.listdir(os.path.join(proj, "fonts"))
                 if "Bold" in f and f != "NotoSans48Bold.zi" and f != "NotoSans24Bold.zi"
-                and f != "NotoSans32Bold.zi" and f != "NotoSans64Bold.zi"]
+                and f != "NotoSans32Bold.zi" and f != "NotoSans64Bold.zi"
+                and f != "NotoSans22Bold.zi"]  # P614: the tile value's font
 
 
 def test_the_hub_wires_the_numeric_font_id(tmp_path, monkeypatch):
