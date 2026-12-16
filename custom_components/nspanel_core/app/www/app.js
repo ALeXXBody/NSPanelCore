@@ -2805,6 +2805,8 @@ class NSPanelCoreApp extends HTMLElement {
 
     return `
       ${this._top("Studio", "", "")}
+      ${engineCard}
+      ${engineNote}
       <div class="card">
         <div class="row">
           <select id="studio_panel" style="width:auto;min-width:190px">${panelOpts}</select>
@@ -2824,9 +2826,7 @@ class NSPanelCoreApp extends HTMLElement {
         ${column}
       </div>` : `
       ${stage}
-      <div class="meta" style="text-align:center;margin-top:4px">This is what the panel will show after Send — the pages, the screensaver, the tiles, the colours and the presses, exactly as compiled. Switch to Customise to edit.</div>`}
-      ${engineCard}
-      ${engineNote}`;
+      <div class="meta" style="text-align:center;margin-top:4px">This is what the panel will show after Send — the pages, the screensaver, the tiles, the colours and the presses, exactly as compiled. Switch to Customise to edit.</div>`}`;
   }
   _lightenHex(hex, amount = 0.22) {
     const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || ""));
