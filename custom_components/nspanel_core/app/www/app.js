@@ -90,7 +90,6 @@ class NSPanelCoreApp extends HTMLElement {
         this._unsubStates = await this.hass.connection.subscribeEvents(
           (e) => this._onHassState(e), "state_changed");
       } catch (e2) {}
-      if (this._view === "updates") this._loadUpdates();
       this._paint();
     } catch (e) { this._status = "error: " + (e.message || e); this._paint(); }
   }
@@ -255,7 +254,6 @@ class NSPanelCoreApp extends HTMLElement {
 
   _nav(view) {
     this._view = view;
-    if (view === "updates") this._loadUpdates();
     if (view === "studio" && !this._design && this._data.panels.length)
       this._openStudio(this._data.panels[0].mac);
     this._paint();
@@ -399,9 +397,12 @@ class NSPanelCoreApp extends HTMLElement {
     return out;
   }
   _loadUpdates() {
+    // P615: the probe refreshes the engine card's data WITHOUT the whole
+    // view repaint (the card renders from the engine_status anyway)
     this._ws({ type: "nspanel_core/update_status" }).then((u) => {
-      this._updates = u; this._paint();
-    }).catch(() => { this._updates = null; this._paint(); });
+      this._updates = u;
+      this._refresh();
+    }).catch(() => { this._updates = null; });
   }
   _updateEngine() {
     this._status = "updating the engine…"; this._paint();
@@ -1455,7 +1456,6 @@ class NSPanelCoreApp extends HTMLElement {
         <div class="app-nav-item" data-v="panels">Panels</div>
         <div class="app-nav-item" data-v="studio">Studio</div>
         <div class="app-nav-item" data-v="rooms">Rooms</div>
-        <div class="app-nav-item" data-v="updates">Updates</div>
         <div class="app-nav-item" data-v="logs">Logs</div>
       </div>
       <div class="status"></div>
@@ -1653,9 +1653,6 @@ class NSPanelCoreApp extends HTMLElement {
     });
     // P592: the engine notice's button -> the Updates page (the engine
     // update's button lives there)
-    root.querySelectorAll("[data-engnav]").forEach((b) => {
-      b.addEventListener("click", () => this._nav("updates"));
-    });
     // the popup's controls + the ✕/the outside strip
     root.querySelectorAll("[data-ppa]").forEach((el) => {
       el.addEventListener("click", () => {
@@ -2377,7 +2374,10 @@ class NSPanelCoreApp extends HTMLElement {
      * explicit action on the Updates page. */
     const es = this._data && this._data.engine_status;
     if (!es) return "";
-    const goBtn = `<button class="btn primary" data-engnav style="white-space:nowrap">Open the Updates page</button>`;
+    /* P615: THE UPDATES PAGE IS GONE — the notice's button IS the
+     * update action, in place (the user: move the update engine card to
+     * the Studio and delete the Updates page) */
+    const goBtn = `<button class="btn primary" data-updengine style="white-space:nowrap">Update engine</button>`;
     if (es.required) return `
       <div class="card" style="border:1px solid #e5484d;background:#2a1416;margin-bottom:14px">
         <div class="row"><div>
@@ -2398,6 +2398,19 @@ class NSPanelCoreApp extends HTMLElement {
     if (!this._design) return `<div class="card"><div class="empty">Loading the design…</div></div>`;
     this._loadPhotoNames();
     const engineNote = this._engineNotice();
+    // P615: THE ENGINE CARD LIVES HERE — the Studio's top (the user's
+    // order; the Updates page is deleted). The state from the engine
+    // status the app reads with every get_state.
+    const es = this._data && this._data.engine_status;
+    const engineCard = es ? `
+      <div class="card" style="margin-bottom:14px">
+        <div class="row"><div>
+          <div class="name">The panel engine</div>
+          <div class="meta">The compiler, the HMI kit, the stock graphics.<br>installed: ${esc(es.disk || "—")}${es.latest ? " · available: " + esc(es.latest) : ""}</div>
+        </div>${es.required || es.available
+          ? `<button class="btn primary" data-updengine>Update engine</button>`
+          : `<span class="pill on">current</span>`}</div>
+      </div>` : "";
     const pages = this._design.pages || [];
     const ssSel = this._ssSel === true;
     const page = ssSel ? null : pages[this._selPage];
@@ -2812,6 +2825,7 @@ class NSPanelCoreApp extends HTMLElement {
       </div>` : `
       ${stage}
       <div class="meta" style="text-align:center;margin-top:4px">This is what the panel will show after Send — the pages, the screensaver, the tiles, the colours and the presses, exactly as compiled. Switch to Customise to edit.</div>`}
+      ${engineCard}
       ${engineNote}`;
   }
   _lightenHex(hex, amount = 0.22) {
@@ -2852,27 +2866,6 @@ class NSPanelCoreApp extends HTMLElement {
           <button class="btn primary" id="room_add" style="flex:0 0 auto">Add room</button>
         </div>
       </div>`;
-  }
-  _view_updates() {
-    const u = this._updates;
-    const ch = (title, meta, disk, latest, available) => `
-      <div class="card">
-        <div class="row">
-          <div><div class="name">${title}</div>
-          <div class="meta">${meta}<br>installed: ${disk || "—"} ${latest ? "· available: " + latest : ""}</div></div>
-          ${available
-            ? (title.includes("engine")
-                ? `<button class="btn primary" data-updengine>Update engine</button>`
-                : `<span class="pill amber">update via the Marketplace</span>`)
-            : `<span class="pill on">current</span>`}
-        </div>
-      </div>`;
-    return `
-      ${this._top("Updates", "The engine, the graphics and the panel firmware — explicit actions only.", "")}
-      ${this._engineNotice()}
-      ${u ? `
-        ${ch("The panel engine", "The compiler, the HMI kit, the stock graphics — updated by the app in one atomic swap. No restart.", u.engine.disk, u.engine.latest, u.engine.update_available)}
-` : `<div class="card"><div class="empty">Checking the update channels…</div></div>`}`;
   }
   _view_logs() {
     const evs = (this._data.events || []).slice().reverse();
