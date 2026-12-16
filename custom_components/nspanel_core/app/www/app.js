@@ -1455,7 +1455,6 @@ class NSPanelCoreApp extends HTMLElement {
       <div class="app-nav">
         <div class="app-nav-item" data-v="panels">Panels</div>
         <div class="app-nav-item" data-v="studio">Studio</div>
-        <div class="app-nav-item" data-v="rooms">Rooms</div>
         <div class="app-nav-item" data-v="logs">Logs</div>
       </div>
       <div class="status"></div>
@@ -1544,15 +1543,22 @@ class NSPanelCoreApp extends HTMLElement {
         if (p) this._savePanelFields(p.mac, { auto_update: !p.auto_update });
       });
     });
-    root.querySelectorAll("[data-delroom]").forEach((b) => {
-      b.addEventListener("click", () => {
-        const room = this._data.rooms.find((r) => r.id === parseInt(b.dataset.delroom, 10));
-        const panels = this._data.panels.filter((p) => p.room_id === room?.id && !p.denied);
-        const warn = panels.length
-          ? `Delete the room "${room?.name}"? The ${panels.length} panel(s) in it will be unassigned.`
-          : `Delete the room "${room?.name}"?`;
-        if (confirm(warn)) this._delRoom(parseInt(b.dataset.delroom, 10));
-      });
+    // P616c: the room add/delete ride the panel settings (the Rooms page
+    // is gone); the delete keeps the assigned-panels warning
+    const roomAdd = root.querySelector("#room_add");
+    if (roomAdd) roomAdd.addEventListener("click", () => this._addRoom());
+    const roomName = root.querySelector("#room_name");
+    if (roomName) roomName.addEventListener("keydown", (e) => { if (e.key === "Enter") this._addRoom(); });
+    const roomDel = root.querySelector("#room_del");
+    if (roomDel) roomDel.addEventListener("click", () => {
+      const p = this._data.panels.find((x) => x.mac === this._detailMac);
+      const room = this._data.rooms.find((r) => r.id === p?.room_id);
+      if (!room) return;
+      const panels = this._data.panels.filter((x) => x.room_id === room.id && !x.denied);
+      const warn = panels.length
+        ? `Delete the room "${room.name}"? The ${panels.length} panel(s) in it will be unassigned.`
+        : `Delete the room "${room.name}"?`;
+      if (confirm(warn)) this._delRoom(room.id);
     });
     // P551: the Delete panel button (the Panels/detail view) — it did
     // NOTHING before (the markup existed, the binding never did)
@@ -1563,10 +1569,6 @@ class NSPanelCoreApp extends HTMLElement {
           this._delPanel(b.dataset.delpanel);
       });
     });
-    const roomAdd = root.querySelector("#room_add");
-    if (roomAdd) roomAdd.addEventListener("click", () => this._addRoom());
-    const roomName = root.querySelector("#room_name");
-    if (roomName) roomName.addEventListener("keydown", (e) => { if (e.key === "Enter") this._addRoom(); });
     // the detail's tabs
     root.querySelectorAll("[data-tab]").forEach((t) => {
       t.addEventListener("click", () => { this._detailTab = t.dataset.tab; this._paint(); });
@@ -2262,7 +2264,15 @@ class NSPanelCoreApp extends HTMLElement {
       settings: `
         <div class="grid2">
           <div><label>Display name</label><input type="text" data-f="name" value="${esc(p.name)}"></div>
-          <div><label>Room</label><select data-f="room_id">${roomOpts.join("")}</select></div>
+          <div><label>Room</label><select data-f="room_id">${roomOpts.join("")}</select>
+            <!-- P616c: the room create/delete lives HERE (the Rooms page is
+                 gone) — the rooms are SHARED: a room created on any panel's
+                 settings page appears on every panel's selector -->
+            <div class="row" style="margin-top:8px;gap:8px">
+              <input type="text" id="room_name" placeholder="New room name" style="flex:1 1 auto;min-width:0">
+              <button class="btn" id="room_add" style="flex:0 0 auto">Add</button>
+              <button class="btn danger" id="room_del" style="flex:0 0 auto" ${p.room_id ? "" : "disabled"}>Delete selected</button>
+            </div></div>
         </div>
         <div class="grid2" style="margin-top:14px">
           <div><div class="meta" style="margin-top:0">Hostname: <b style="color:var(--txt2)">${p.hostname || p.mac}</b></div>
@@ -2835,37 +2845,6 @@ class NSPanelCoreApp extends HTMLElement {
     const f = (c) => Math.min(255, Math.round(c + (255 - c) * amount));
     const r = f((n >> 16) & 255), g = f((n >> 8) & 255), b = f(n & 255);
     return "#" + ((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1);
-  }
-  _view_rooms() {
-    const byRoom = {};
-    for (const p of this._data.panels) {
-      if (p.denied) continue;
-      byRoom[p.room_id] = byRoom[p.room_id] || [];
-      byRoom[p.room_id].push(p);
-    }
-    return `
-      ${this._top("Rooms", "", "")}
-      <div class="card">
-        ${this._data.rooms.length === 0 ? `<div class="empty" style="padding:14px 0">No rooms yet — create the first one below.</div>`
-          : this._data.rooms.map((r) => {
-              const panels = byRoom[r.id] || [];
-              return `
-                <div class="row" style="margin-top:10px">
-                  <div>
-                    <div class="name" style="font-size:13.5px">${esc(r.name)}
-                      <span class="pill" style="margin-left:6px">${panels.length} panel${panels.length === 1 ? "" : "s"}</span></div>
-                    <div class="meta">${panels.length ? panels.map((x) => `<span class="chip">${esc(x.name)}</span>`).join("") : "No panels assigned yet."}</div>
-                  </div>
-                  <div class="btns">
-                    <button class="btn danger" data-delroom="${r.id}">Delete</button>
-                  </div>
-                </div><hr class="thin">`;
-            }).join("")}
-        <div class="row" style="margin-top:14px">
-          <input type="text" id="room_name" placeholder="New room name — type and press Enter or Add room">
-          <button class="btn primary" id="room_add" style="flex:0 0 auto">Add room</button>
-        </div>
-      </div>`;
   }
   _view_logs() {
     const evs = (this._data.events || []).slice().reverse();
