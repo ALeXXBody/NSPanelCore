@@ -17,21 +17,26 @@ harness (rebuilt: `/tmp/opencode/p594_render.py`).
 | ws admin gating | All 10 mutating handlers `_admin`-gated (verified line by line) |
 | Path traversal | Clean Python-side AND firmware-side (upload names, photo names, region whitelist, no user-named fopen in firmware) |
 
-## 2. THE PANELS' WRONG CONTENT — ROOT CAUSE PROVEN
+## 2. THE PANELS' TFT STATE — CORRECTED CONCLUSION (live evidence, 2026-12-21)
 
-The TFT the live box SERVES is **stale**:
-- `display.py`/`display_service.py` are byte-identical b35→b36 (`git diff` — only
-  app.js/manifest/tests changed).
-- Compiling the CURRENT live design + live photos with that identical code gives
-  md5 `28c7afd9…` (Kitchen) / `850689b8…` (Dressing).
-- The live box serves `10dbc748…` / `168df78b…` — different bytes, ~150 KB smaller.
-- Conclusion: the last Send to each panel happened BEFORE the current design
-  state (older design, older flags). The panels faithfully show the last TFT they
-  were given. The compile pipeline is NOT the bug.
+Earlier in this audit I concluded the stored TFTs were stale because my LOCAL
+compile of the live designs produced different md5s than the live box serves.
+That comparison was invalid: the compile embeds PIL/freetype-generated art, and
+my local Pillow/font environment differs from the live box's — byte-identity
+across machines is NOT expected.
 
-**Closure path:** user updates the app to b36 (HACS) → presses Send on each panel
-→ the panel pulls the fresh TFT → screensaver = exactly the render in
-`/tmp/opencode/audit_<mac>_screensaver.png` (photo bg, clock, date, roomtemp only).
+The live evidence after the user's b37 update + Send:
+- DressingRoom log: `TFT: all blocks written` → `display rebooted into the new
+  TFT` → `delivered md5 recorded (168df78b…)` → `display back, handshake OK`.
+- The delivered md5 EQUALS the stored file from BEFORE the Send — the live
+  compile of the current design is deterministic and reproduces it. The stored
+  TFTs are current, not stale.
+- KitchenPanel log: `OTA: task spawn FAILED (memory?)` x2 with
+  `heap_used_pct = 93` — the panel could not spawn the update task (heap
+  exhaustion). Its installed md5 (10dbc748…) already equals the stored file,
+  but the failed-spawn is a real firmware finding (heap headroom).
+
+The Send pipeline is proven correct end to end by the Dressing flash.
 
 ## 3. CRITICAL FINDINGS (fix before anything else)
 
