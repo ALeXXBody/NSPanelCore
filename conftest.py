@@ -19,3 +19,14 @@ try:
         _cc.__path__.insert(0, ours)
 except ImportError:  # pragma: no cover
     pass
+
+import asyncio
+
+
+def pytest_runtest_setup(item):
+    """Python 3.13 removed the implicit main-thread loop; the HA plugin's
+    fixtures still call asyncio.get_event_loop(). Guarantee one exists."""
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        asyncio.set_event_loop(asyncio.new_event_loop())

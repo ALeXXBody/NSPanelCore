@@ -132,7 +132,11 @@ class ChecksumFirmwareView(_PanelView):
             return self.text_response(_md5_file(special))
         name = identified.name if identified else remote
         # P599: the evergreen first — the repo's current firmware, fresh
-        evg = _evg_manifest()
+        # P617: the offload — EVERY panel hits this view at EVERY boot; the
+        # blocking urlopen(timeout=20) froze HA's whole event loop when
+        # GitHub was slow or the LAN was offline (the sibling
+        # DownloadFirmwareView already offloads — this one was left behind)
+        evg = await hass.async_add_executor_job(_evg_manifest)
         if evg:
             md5s = _evg_field(evg, "firmware/sonoff/firmware.bin", "md5")
             if md5s:

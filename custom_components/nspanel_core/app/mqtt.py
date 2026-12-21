@@ -10,6 +10,10 @@ import json
 import logging
 
 from homeassistant.components import mqtt
+# P617 (audit C1): the broker-drop excepts below referenced this name for
+# its whole life without ever importing it — on the exact path they guard
+# the except clause itself raised NameError.
+from homeassistant.exceptions import HomeAssistantError
 
 from ..const import TOPIC_PANEL_COMMAND, TOPIC_PANEL_STATUS, TOPIC_PANEL_LOG
 
@@ -172,12 +176,18 @@ async def async_subscribe_panels(hass, app_obj) -> None:
     # P506: the REAL firmware topic (protocol.h topic_status_report):
     # nspanel/<hostname>/status_report — the "/status" filter never matched
     # (the panels never came online, the mirroring/the touch were dead).
-    unsub_status = await mqtt.async_subscribe(
-        hass, "nspanel/+/status_report", _on_status_report, 0)
-    unsub_log = await mqtt.async_subscribe(
-        hass, "nspanel/+/log", _on_log, 0)
-    unsub_cmd = await mqtt.async_subscribe(
-        hass, "nspanel/+/command", _on_command, 0)
+    unsub_status = unsub_log = unsub_cmd = None
+    try:
+        unsub_status = await mqtt.async_subscribe(
+            hass, "nspanel/+/status_report", _on_status_report, 0)
+        unsub_log = await mqtt.async_subscribe(
+            hass, "nspanel/+/log", _on_log, 0)
+        unsub_cmd = await mqtt.async_subscribe(
+            hass, "nspanel/+/command", _on_command, 0)
+    except HomeAssistantError as _err:  # noqa: BLE001 — the broker dropped mid-boot
+        _LOGGER.warning("NSPanel Core: the broker dropped during the panel "
+                        "subscriptions — the panel flows wait for the next "
+                        "restart: %s", _err)
 
     async def _on_touch(msg):
         """The panel's touch: {"page":N,"component":N,"event":N} ->
